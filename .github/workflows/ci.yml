@@ -60,10 +60,11 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node apps/cli/src/index.ts --help
       # What npm would get: each public package packed as pnpm publish packs it
-      # (prepack builds dist/), then checked: exports and types point at dist/
-      # files in the tarball, no workspace: range is left, and nothing but
-      # dist/, package.json, README.md and LICENSE is in it. release.yml runs
-      # the same script before it publishes.
+      # (prepack builds dist/), then checked: exports and types, or the CLI's
+      # bin, point at dist/ files in the tarball, no workspace: range is left,
+      # and nothing but dist/, package.json, README.md and LICENSE is in it.
+      # The release runs the same script before it publishes; it runs in One
+      # Brain's private repository, so nothing here publishes (README.md).
       - name: npm packages pack
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/check-packs.mjs

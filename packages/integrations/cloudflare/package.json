@@ -1,6 +1,6 @@
 {
   "name": "@useonebrain/cloudflare",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One Brain for Cloudflare Agents: your team's skills, recall and memory in a few lines, and each finished turn captured for the learning loop.",
   "license": "MIT",
   "type": "module",
@@ -28,7 +28,6 @@
   ],
   "publishConfig": {
     "access": "public",
-    "provenance": true,
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",

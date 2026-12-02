@@ -1,13 +1,28 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { ApiError, CliError, getClient, storedLogin, unwrap } from '../src/client.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ApiError,
+  apiUrl,
+  CliError,
+  getClient,
+  RenewalNeeded,
+  storedLogin,
+  unwrap,
+} from '../src/client.ts';
 import { writeConfig } from '../src/config.ts';
 import { createCredentialStore, type StoredLogin } from '../src/credentials.ts';
-import { type FakeCall, fakeFetch, rotatingIssuer, serveFake } from './helpers.ts';
+import { type FakeCall, type FakeReply, fakeFetch, rotatingIssuer, serveFake } from './helpers.ts';
 
 const home = () => mkdtempSync(join(tmpdir(), 'onebrain-client-'));
 const me = (slug: string | null, workspaces = ['kenso']) => ({
@@ -69,6 +84,261 @@ describe('getClient', () => {
 
   it('says how to sign in when there is no credential', async () => {
     await expect(getClient({ env: { PATH: '' }, home: home() })).rejects.toThrow(/onebrain login/);
+  });
+
+  it('refuses a key or token an HTTP header cannot carry with a line naming where it came from, and sends nothing (DEV-17725)', async () => {
+    const calls: FakeCall[] = [];
+    const fetchFn = fakeFetch({ 'GET /v1/me': () => ({ body: me('kenso') }) }, calls);
+    const client = (env: Record<string, string>, dir = home()) =>
+      getClient({ env: { PATH: '', ...env }, home: dir, fetch: fetchFn });
+    const unsendable =
+      'holds a character an HTTP header cannot carry, such as a space or a curly quote';
+
+    // A pasted curly quote: fetch would throw its own TypeError, a stack trace, not a line.
+    await expect(client({ ONEBRAIN_API_KEY: 'ob_“key”' })).rejects.toThrow(
+      new CliError(
+        `ONEBRAIN_API_KEY ${unsendable}: set it to the key exactly as One Brain showed it.`,
+      ),
+    );
+    await expect(client({ ONEBRAIN_API_KEY: 'ob_ key' })).rejects.toBeInstanceOf(CliError);
+    await expect(client({ ONEBRAIN_TOKEN: 'tokén' })).rejects.toThrow(
+      new CliError(`ONEBRAIN_TOKEN ${unsendable}: set it to the token exactly as it was issued.`),
+    );
+    const dir = home();
+    const API = 'http://localhost:8787';
+    await createCredentialStore({ home: dir, env: { PATH: '' } }).save({
+      url: API,
+      issuer: 'https://issuer.test',
+      clientId: 'cli',
+      audience: null,
+      accessToken: 'at—1',
+      refreshToken: 'rt-1',
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    await expect(client({ ONEBRAIN_URL: API }, dir)).rejects.toThrow(
+      new CliError(`The saved sign-in ${unsendable}: run onebrain login again.`),
+    );
+    expect(calls).toEqual([]);
+
+    // Whitespace around it is what a header drops anyway: the key works as it did.
+    expect((await client({ ONEBRAIN_API_KEY: 'ob_key\n' })).workspace).toBe('kenso');
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer ob_key');
+  });
+});
+
+describe('apiUrl', () => {
+  const fixEnv = 'set it to the One Brain API address, such as https://api.useonebrain.com';
+  const saved = 'The server URL onebrain login saved in ~/.config/onebrain/config.json';
+  const fixSaved = 'set ONEBRAIN_URL to the One Brain API address and run onebrain login again';
+
+  it('names the URL as given, and the setting it came from, when it is not an http(s) URL (DEV-17725)', async () => {
+    expect(() => apiUrl({ ONEBRAIN_URL: 'localhost:3000' }, home())).toThrow(
+      new CliError(
+        `ONEBRAIN_URL (localhost:3000) must start with https:// (or http:// for a local server): ${fixEnv}.`,
+      ),
+    );
+    expect(() => apiUrl({ ONEBRAIN_URL: 'not a url' }, home())).toThrow(
+      new CliError(
+        `ONEBRAIN_URL (not a url) must start with https:// (or http:// for a local server): ${fixEnv}.`,
+      ),
+    );
+    expect(() => apiUrl({ ONEBRAIN_URL: 'https://brain .test' }, home())).toThrow(
+      new CliError(`ONEBRAIN_URL (https://brain .test) is not a valid URL: ${fixEnv}.`),
+    );
+    const dir = home();
+    writeConfig(dir, { url: 'ftp://brain.test' });
+    expect(() => apiUrl({}, dir)).toThrow(
+      new CliError(
+        `${saved} (ftp://brain.test) must start with https:// (or http:// for a local server): ${fixSaved}.`,
+      ),
+    );
+    // ONEBRAIN_URL wins over the saved one, and getClient says the same line before sending.
+    expect(apiUrl({ ONEBRAIN_URL: 'https://brain.test/' }, dir)).toBe('https://brain.test');
+    expect(apiUrl({}, home())).toBe('http://localhost:8787');
+    const calls: FakeCall[] = [];
+    await expect(
+      getClient({ env: { ONEBRAIN_API_KEY: 'ob_key' }, home: dir, fetch: fakeFetch({}, calls) }),
+    ).rejects.toThrow(
+      new CliError(
+        `${saved} (ftp://brain.test) must start with https:// (or http:// for a local server): ${fixSaved}.`,
+      ),
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses whitespace inside the URL, from either setting, before any request (DEV-17725)', async () => {
+    // URL.canParse takes a space in the path, and the request then went to /a%20b/v1/me.
+    expect(() => apiUrl({ ONEBRAIN_URL: ' http://127.0.0.1:8787/a b\n' }, home())).toThrow(
+      new CliError(`ONEBRAIN_URL (http://127.0.0.1:8787/a b) is not a valid URL: ${fixEnv}.`),
+    );
+    expect(() => apiUrl({ ONEBRAIN_URL: 'https://brain.test/a\tb' }, home())).toThrow(
+      new CliError(`ONEBRAIN_URL (https://brain.test/a\tb) is not a valid URL: ${fixEnv}.`),
+    );
+    const dir = home();
+    writeConfig(dir, { url: 'https://brain.test/a b ' });
+    expect(() => apiUrl({}, dir)).toThrow(
+      new CliError(`${saved} (https://brain.test/a b) is not a valid URL: ${fixSaved}.`),
+    );
+    const calls: FakeCall[] = [];
+    await expect(
+      getClient({ env: { ONEBRAIN_API_KEY: 'ob_key' }, home: dir, fetch: fakeFetch({}, calls) }),
+    ).rejects.toThrow(
+      new CliError(`${saved} (https://brain.test/a b) is not a valid URL: ${fixSaved}.`),
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it('takes the URL inside the whitespace around it, from either setting (DEV-17725)', async () => {
+    // URL.canParse trims, so a trailing space passed the checks, and the request then failed with
+    // a message that named neither the setting nor where it came from.
+    expect(apiUrl({ ONEBRAIN_URL: 'http://127.0.0.1:8787 ' }, home())).toBe(
+      'http://127.0.0.1:8787',
+    );
+    expect(apiUrl({ ONEBRAIN_URL: ' https://brain.test/\n' }, home())).toBe('https://brain.test');
+    const dir = home();
+    writeConfig(dir, { url: 'https://brain.test:8443 ' });
+    expect(apiUrl({}, dir)).toBe('https://brain.test:8443');
+    const calls: FakeCall[] = [];
+    const client = await getClient({
+      env: { ONEBRAIN_API_KEY: 'ob_key' },
+      home: dir,
+      fetch: fakeFetch({ 'GET /v1/me': () => ({ body: me('kenso') }) }, calls),
+    });
+    expect(client.workspace).toBe('kenso');
+    expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
+  });
+});
+
+describe('a 503 busy', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 503 busy, as the API sends it (DEV-17150), with or without Retry-After. */
+  const busy = (seconds?: string): FakeReply => ({
+    status: 503,
+    body: { error: { code: 'busy', message: 'Busy' } },
+    ...(seconds === undefined ? {} : { headers: { 'Retry-After': seconds } }),
+  });
+  const MEMORIES = 'POST /v1/workspaces/kenso/memories';
+  /** A client for workspace kenso whose POST memories answers `answer` on each try. */
+  async function client(answer: (n: number) => FakeReply, options: { retryBusy?: boolean } = {}) {
+    const calls: FakeCall[] = [];
+    let tries = 0;
+    const fetchFn = fakeFetch({ [MEMORIES]: () => answer(++tries) }, calls);
+    const { api } = await getClient({
+      env: { ONEBRAIN_TOKEN: 'tok', ONEBRAIN_WORKSPACE: 'kenso' },
+      home: home(),
+      fetch: fetchFn,
+      ...options,
+    });
+    const remember = () =>
+      api.POST('/v1/workspaces/{workspace}/memories', {
+        params: { path: { workspace: 'kenso' } },
+        body: { text: 'Renewal is in March' },
+      });
+    return { remember, calls };
+  }
+  const stored = { status: 201, body: { id: 'm1' } };
+
+  it('is sent again up to 3 times after Retry-After, with the same body and token', async () => {
+    const { remember, calls } = await client((n) => (n <= 3 ? busy('0') : stored));
+    expect((await remember()).response.status).toBe(201);
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(call.body).toEqual({ text: 'Renewal is in March' });
+      expect(call.headers.get('authorization')).toBe('Bearer tok');
+      expect(call.headers.get('x-onebrain-via')).toBe('cli');
+    }
+  });
+
+  it('comes back as it is after the third retry', async () => {
+    const { remember, calls } = await client(() => busy('0'));
+    const result = await remember();
+    expect(calls).toHaveLength(4);
+    expect(() => unwrap(result)).toThrow(expect.objectContaining({ status: 503, code: 'busy' }));
+  });
+
+  it('waits Retry-After, at most 10 seconds, and 1 second when the answer has none', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const { remember, calls } = await client((n) =>
+      n === 1 ? busy('30') : n === 2 ? busy() : stored,
+    );
+    /** Lets the fake fetch and the client run until `done` holds: they wait on no timer. */
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 1_000 && !done(); i++) await new Promise((r) => setImmediate(r));
+      expect(done()).toBe(true);
+    };
+    const remembering = remember();
+    await until(() => vi.getTimerCount() === 1);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => calls.length === 2 && vi.getTimerCount() === 1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await remembering).response.status).toBe(201);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('is the only answer sent again: not another 503, a 500 or a 429', async () => {
+    for (const answer of [
+      { status: 503, body: { error: { code: 'unavailable', message: 'Down' } } },
+      { status: 503, text: 'Bad gateway' },
+      { status: 500, body: { error: { code: 'internal_error', message: 'Boom' } } },
+      { status: 429, body: { error: { code: 'too_many_requests', message: 'Slow' } } },
+    ]) {
+      const { remember, calls } = await client(() => answer);
+      expect((await remember()).response.status).toBe(answer.status);
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  it('is not sent again with retryBusy: false', async () => {
+    const { remember, calls } = await client(() => busy('0'), { retryBusy: false });
+    expect((await remember()).response.status).toBe(503);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("is sent again for getClient's own /v1/me lookup with retryBusy: false, not with retryLookup: false", async () => {
+    // capture leaves a busy upload to uploadSession, but uploads nothing without its workspace
+    // (DEV-17725). An agent key, and a person with no workspace chosen, look it up first.
+    for (const env of [{ ONEBRAIN_API_KEY: 'ob_key' }, { ONEBRAIN_TOKEN: 'tok' }]) {
+      for (const retryLookup of [undefined, false]) {
+        const calls: FakeCall[] = [];
+        let lookups = 0;
+        const fetchFn = fakeFetch(
+          {
+            'GET /v1/me': () => (++lookups <= 3 ? busy('0') : { body: me('kenso') }),
+            [MEMORIES]: () => busy('0'),
+          },
+          calls,
+        );
+        const getting = getClient({
+          env,
+          home: home(),
+          fetch: fetchFn,
+          retryBusy: false,
+          retryLookup,
+        });
+        if (retryLookup === false) {
+          await expect(getting).rejects.toMatchObject({ status: 503, code: 'busy' });
+          expect(calls).toHaveLength(1);
+          continue;
+        }
+        const { api, workspace } = await getting;
+        expect(workspace).toBe('kenso');
+        expect(calls).toHaveLength(4);
+        for (const call of calls) expect(call.headers.get('x-onebrain-via')).toBe('cli');
+        // Every other request still goes once: the caller sends a busy one again itself.
+        await api.POST('/v1/workspaces/{workspace}/memories', {
+          params: { path: { workspace } },
+          body: { text: 'Renewal is in March' },
+        });
+        expect(calls).toHaveLength(5);
+      }
+    }
   });
 });
 
@@ -193,6 +463,51 @@ describe('the refresh lock shared with the Mac app', () => {
     });
     expect(existsSync(lockFile(dir))).toBe(false);
     expect(await store.load(API)).toMatchObject({ accessToken: 'at-1', refreshToken: 'rt-1' });
+  });
+
+  it('with renew: false an expired login throws RenewalNeeded at once: no lock, no issuer', async () => {
+    const dir = home();
+    const store = createCredentialStore({ home: dir, env });
+    await store.save(login());
+    mkdirSync(join(dir, '.config/onebrain'), { recursive: true });
+    const held = JSON.stringify({ pid: 1, at: new Date().toISOString() }); // another process
+    writeFileSync(lockFile(dir), held);
+    const issuer = rotatingIssuer();
+    const calls: FakeCall[] = [];
+    const started = Date.now();
+    await expect(
+      getClient({
+        env,
+        home: dir,
+        fetch: fakeFetch(issuer.routes, calls),
+        workspace: 'kenso',
+        renew: false,
+      }),
+    ).rejects.toBeInstanceOf(RenewalNeeded);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(calls).toEqual([]);
+    expect(readFileSync(lockFile(dir), 'utf8')).toBe(held);
+    expect(await store.load(API)).toMatchObject({ accessToken: 'at-1', refreshToken: 'rt-1' });
+  });
+
+  it('with renew: false a 401 throws RenewalNeeded instead of refreshing', async () => {
+    const dir = home();
+    const store = createCredentialStore({ home: dir, env });
+    await store.save(login({ expiresAt: inAnHour() }));
+    const issuer = rotatingIssuer();
+    const calls: FakeCall[] = [];
+    const fetchFn = fakeFetch({ ...issuer.routes, 'GET /v1/me': () => unauthorized }, calls);
+    const client = await getClient({
+      env,
+      home: dir,
+      fetch: fetchFn,
+      workspace: 'kenso',
+      renew: false,
+    });
+    await expect(client.api.GET('/v1/me')).rejects.toBeInstanceOf(RenewalNeeded);
+    expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
+    expect(issuer.refreshes()).toBe(0);
+    expect(existsSync(lockFile(dir))).toBe(false);
   });
 
   it('two CLI processes that refresh at once both stay signed in, and the issuer sees one refresh', async () => {

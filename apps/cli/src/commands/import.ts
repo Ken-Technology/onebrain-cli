@@ -17,7 +17,8 @@ folder that is open to the whole workspace is refused unless you pass --allow-op
 Files keep their names; running an import again creates nothing new.
 8 requests run at once (--concurrency changes that). Failed requests are retried, and progress
 goes to stderr every 1,000 items. A memories run writes <memories.jsonl>.onebrain-progress, so a
-rerun posts only what is missing; --restart ignores that file.`;
+rerun posts only what is missing; --restart ignores that file. Every memory of a run carries the
+run's batch, printed at the end and kept on a rerun: DELETE sources?batch=<batch> removes the run.`;
 
 /** Trim slashes and whitespace at the ends, as the API does; null when a segment breaks the rule. */
 function parseInto(value: string | undefined): string | null {
@@ -81,7 +82,8 @@ export default {
       io.stderr(`failed memories line ${line}: needs a string id and a non-empty string text\n`);
     }
 
-    const client = await io.client();
+    // Its uploads send a 429 and a 5xx again themselves (import/upload.ts).
+    const client = await io.client({ retryBusy: false });
     await ensureImportFolder(client, into, io, { allowOpen: values['allow-open'] === true });
     const files = await uploadFiles(client, io, found.files, { concurrency });
     io.stdout(
@@ -98,8 +100,11 @@ export default {
       const bad = memories.failed + lines.invalid.length;
       const resumed = memories.resumed > 0 ? `, ${memories.resumed} done in an earlier run` : '';
       io.stdout(
-        `memories: ${memories.created} created, ${memories.existing} already there, ${bad} failed${resumed}\n`,
+        `memories: ${memories.created} created, ${memories.existing} already there, ${memories.skipped} skipped, ${bad} failed${resumed}\n`,
       );
+      if (memories.created + memories.resumed > 0) {
+        io.stdout(`batch: ${memories.batch}\n`);
+      }
       failed += bad;
     }
     return failed > 0 ? 1 : 0;

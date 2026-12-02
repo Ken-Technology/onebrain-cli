@@ -1,6 +1,6 @@
 {
   "name": "@useonebrain/eve",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One Brain for eve agents: a memory provider that recalls from and captures to your team's brain, its tools, an MCP connection and the workspace's skills.",
   "license": "MIT",
   "type": "module",
@@ -30,7 +30,6 @@
   ],
   "publishConfig": {
     "access": "public",
-    "provenance": true,
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",

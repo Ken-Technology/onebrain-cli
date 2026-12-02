@@ -24,8 +24,20 @@ export type Io = {
   env: Record<string, string | undefined>;
   home: string;
   cwd: string;
-  /** getClient with the global --workspace flag. */
-  client: (options?: { needWorkspace?: boolean }) => Promise<CliClient>;
+  /**
+   * getClient with the global --workspace flag. fetch bounds every request it sends, signal stops
+   * a keychain read, renew: false never refreshes the sign-in (fail-open commands),
+   * retryBusy: false never sends a 503 busy again (a command that retries itself, or has no time
+   * to wait), and retryLookup: false does the same for the workspace lookup (no time to wait).
+   */
+  client: (options?: {
+    needWorkspace?: boolean;
+    fetch?: typeof fetch;
+    signal?: AbortSignal;
+    renew?: boolean;
+    retryBusy?: boolean;
+    retryLookup?: boolean;
+  }) => Promise<CliClient>;
 };
 
 export type Command = {
@@ -43,6 +55,26 @@ export class CliError extends Error {
   }
 }
 
+/**
+ * getClient with renew: false met a login that needs a refresh: it expires within a minute, or
+ * the server answered 401. Nothing was refreshed: no lock taken, no issuer called.
+ */
+export class RenewalNeeded extends CliError {
+  constructor() {
+    super('Your sign-in needs a refresh. Run onebrain whoami.');
+    this.name = 'RenewalNeeded';
+  }
+}
+
+/** For renew: false: a 401 throws RenewalNeeded where refreshingFetch would refresh. */
+function renewalNeededOn401(base: typeof fetch): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await base(input, init);
+    if (response.status === 401) throw new RenewalNeeded();
+    return response;
+  }) as typeof fetch;
+}
+
 export class ApiError extends CliError {
   status: number;
   code: string;
@@ -56,9 +88,62 @@ export class ApiError extends CliError {
   }
 }
 
-/** createOneBrainClient plus the X-OneBrain-Via: cli header the API records on every write. */
-export function connect(url: string, token: string, fetchFn?: typeof fetch): OneBrainClient {
-  const api = createOneBrainClient({ baseUrl: url, token, ...(fetchFn ? { fetch: fetchFn } : {}) });
+/**
+ * Times a request answered 503 busy is sent again (DEV-17150): the API's line was full, three long
+ * jobs already ran, or Postgres ended the request as a deadlock victim. Nothing changed, so it is
+ * safe to send again.
+ */
+const BUSY_RETRIES = 3;
+/** The longest wait before one, whatever Retry-After says. */
+const BUSY_MAX_WAIT_SECONDS = 10;
+
+/** Whether an answer is 503 busy. Reads a copy of the body, so the answer stays readable. */
+async function isBusy(response: Response): Promise<boolean> {
+  if (response.status !== 503) return false;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { error?: { code?: unknown } } | null;
+  return body?.error?.code === 'busy';
+}
+
+/**
+ * A fetch that sends a request again after a 503 busy, up to BUSY_RETRIES times, each after the
+ * answer's Retry-After in seconds (1 when it has none, at most BUSY_MAX_WAIT_SECONDS). Any other
+ * answer, and the last busy, comes back as it is.
+ */
+export function busyRetryingFetch(base: typeof fetch): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    for (let retry = 0; ; retry++) {
+      const response = await base(request.clone());
+      if (retry >= BUSY_RETRIES || !(await isBusy(response))) return response;
+      await response.body?.cancel();
+      const seconds = Number(response.headers.get('retry-after') ?? Number.NaN);
+      const wait = Number.isFinite(seconds) && seconds >= 0 ? seconds : 1;
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(wait, BUSY_MAX_WAIT_SECONDS) * 1000),
+      );
+    }
+  }) as typeof fetch;
+}
+
+/**
+ * createOneBrainClient plus the X-OneBrain-Via: cli header the API records on every write. A 503
+ * busy is sent again (busyRetryingFetch) unless retryBusy is false.
+ */
+export function connect(
+  url: string,
+  token: string,
+  fetchFn?: typeof fetch,
+  { retryBusy = true }: { retryBusy?: boolean } = {},
+): OneBrainClient {
+  const sender = fetchFn ?? fetch;
+  const api = createOneBrainClient({
+    baseUrl: url,
+    token,
+    fetch: retryBusy ? busyRetryingFetch(sender) : sender,
+  });
   api.use({
     onRequest: ({ request }) => {
       request.headers.set('X-OneBrain-Via', 'cli');
@@ -80,8 +165,30 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
   );
 }
 
+/**
+ * The API's URL, without a trailing slash: ONEBRAIN_URL, else the one onebrain login saved, else
+ * http://localhost:8787, without the whitespace around it (URL.canParse ignores that, a request
+ * does not). One that is not an http(s) URL, or has whitespace inside it, is a CliError that names
+ * it and the setting it came from, before any request (DEV-17725).
+ */
 export function apiUrl(env: Record<string, string | undefined>, home: string): string {
-  const url = env.ONEBRAIN_URL || readConfig(home).url || 'http://localhost:8787';
+  const url = (env.ONEBRAIN_URL || readConfig(home).url || 'http://localhost:8787').trim();
+  // The default always passes, so a URL refused without ONEBRAIN_URL is the saved one.
+  const [from, fix] = env.ONEBRAIN_URL
+    ? ['ONEBRAIN_URL', 'set it to the One Brain API address, such as https://api.useonebrain.com']
+    : [
+        'The server URL onebrain login saved in ~/.config/onebrain/config.json',
+        'set ONEBRAIN_URL to the One Brain API address and run onebrain login again',
+      ];
+  if (!/^https?:\/\//i.test(url)) {
+    throw new CliError(
+      `${from} (${url}) must start with https:// (or http:// for a local server): ${fix}.`,
+    );
+  }
+  // URL.canParse takes a space in the path, which the request then sends as %20.
+  if (/\s/.test(url) || !URL.canParse(url)) {
+    throw new CliError(`${from} (${url}) is not a valid URL: ${fix}.`);
+  }
   return url.replace(/\/+$/, '');
 }
 
@@ -160,9 +267,10 @@ export function refreshingFetch(
 export async function storedLogin(
   store: CredentialStore,
   url: string,
+  signal?: AbortSignal,
 ): Promise<StoredLogin | null> {
   try {
-    return await store.load(url);
+    return await store.load(url, signal);
   } catch (error) {
     throw error instanceof KeychainRefused ? new CliError(error.message) : error;
   }
@@ -176,20 +284,63 @@ export type GetClientOptions = {
   env?: Record<string, string | undefined>;
   home?: string;
   fetch?: typeof fetch;
+  /** Stops a keychain read that has not answered: a fail-open command's deadline (D32). */
+  signal?: AbortSignal;
+  /**
+   * Default true. False never takes the refresh lock nor calls the issuer, which can take 15 s
+   * and more: a stored login that needs a refresh, or a 401, throws RenewalNeeded instead.
+   */
+  renew?: boolean;
+  /** Default true: a 503 busy is sent again up to 3 times (busyRetryingFetch). */
+  retryBusy?: boolean;
+  /**
+   * Default true: getClient's own GET /v1/me, which finds the workspace for an agent key or a
+   * person with none chosen, sends a 503 busy again up to 3 times, whatever retryBusy says. A
+   * command that leaves a busy upload to its own retries still sends nothing without its workspace
+   * (DEV-17725). False sends it once: a fail-open hook has no time to wait.
+   */
+  retryLookup?: boolean;
 };
+
+/**
+ * `token` without the whitespace around it, which a header drops anyway, when the rest is printable
+ * ASCII with no spaces; else a CliError that names where it came from (`from`) and what to do. A
+ * pasted curly quote would otherwise throw fetch's own TypeError: a stack trace, not a line.
+ */
+function sendable(token: string, from: string, fix: string): string {
+  const trimmed = token.trim();
+  if (/^[\x21-\x7e]+$/.test(trimmed)) return trimmed;
+  throw new CliError(
+    `${from} holds a character an HTTP header cannot carry, such as a space or a curly quote: ${fix}.`,
+  );
+}
+
+/** GET /v1/me through `sender`, sent again after a 503 busy (busyRetryingFetch) when `retry` is. */
+async function lookUp(api: OneBrainClient, sender: typeof fetch, retry: boolean) {
+  return unwrap(await api.GET('/v1/me', { fetch: retry ? busyRetryingFetch(sender) : sender }));
+}
 
 export async function getClient(options: GetClientOptions = {}): Promise<CliClient> {
   const env = options.env ?? process.env;
   const home = options.home ?? env.HOME ?? homedir();
   const fetchFn = options.fetch ?? fetch;
   const needWorkspace = options.needWorkspace ?? true;
+  const renew = options.renew ?? true;
+  const retryBusy = options.retryBusy ?? true;
+  const retryLookup = options.retryLookup ?? true;
   const url = apiUrl(env, home);
 
-  const agentKey = env.ONEBRAIN_API_KEY;
+  const agentKey =
+    env.ONEBRAIN_API_KEY &&
+    sendable(
+      env.ONEBRAIN_API_KEY,
+      'ONEBRAIN_API_KEY',
+      'set it to the key exactly as One Brain showed it',
+    );
   if (agentKey) {
-    const api = connect(url, agentKey, options.fetch);
+    const api = connect(url, agentKey, options.fetch, { retryBusy });
     if (!needWorkspace) return { api, workspace: '' };
-    const me = unwrap(await api.GET('/v1/me'));
+    const me = await lookUp(api, options.fetch ?? fetch, retryLookup);
     const slug = me.currentWorkspace?.slug;
     if (!slug) throw new CliError('This agent key has no workspace.');
     if (options.workspace && options.workspace !== slug) {
@@ -198,16 +349,25 @@ export async function getClient(options: GetClientOptions = {}): Promise<CliClie
     return { api, workspace: slug };
   }
 
-  let token = env.ONEBRAIN_TOKEN;
+  let token =
+    env.ONEBRAIN_TOKEN &&
+    sendable(env.ONEBRAIN_TOKEN, 'ONEBRAIN_TOKEN', 'set it to the token exactly as it was issued');
   let sendWith = options.fetch;
   if (!token) {
     const store = createCredentialStore({ home, env });
-    let login = await storedLogin(store, url);
+    let login = await storedLogin(store, url, options.signal);
     if (login && new Date(login.expiresAt).getTime() - Date.now() < 60_000) {
+      if (!renew) throw new RenewalNeeded();
       login = await renewLogin(store, url, login.accessToken, fetchFn, { home });
     }
-    token = login?.accessToken;
-    if (login) sendWith = refreshingFetch(fetchFn, store, login, { home });
+    token = login
+      ? sendable(login.accessToken, 'The saved sign-in', 'run onebrain login again')
+      : undefined;
+    if (login) {
+      sendWith = renew
+        ? refreshingFetch(fetchFn, store, login, { home })
+        : renewalNeededOn401(fetchFn);
+    }
   }
   if (!token) {
     throw new CliError(
@@ -215,12 +375,12 @@ export async function getClient(options: GetClientOptions = {}): Promise<CliClie
     );
   }
 
-  const api = connect(url, token, sendWith);
+  const api = connect(url, token, sendWith, { retryBusy });
   const chosen = options.workspace || env.ONEBRAIN_WORKSPACE || readConfig(home).workspace;
   if (chosen) return { api, workspace: chosen };
   if (!needWorkspace) return { api, workspace: '' };
 
-  const me = unwrap(await api.GET('/v1/me'));
+  const me = await lookUp(api, sendWith ?? fetch, retryLookup);
   const slug =
     me.currentWorkspace?.slug ?? (me.workspaces.length === 1 ? me.workspaces[0]?.slug : undefined);
   if (slug) return { api, workspace: slug };

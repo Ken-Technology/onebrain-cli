@@ -1,15 +1,17 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { type ClientName, clients, type McpServer } from '../agents/index.ts';
 import { apiUrl, CliError, type Command, type Io } from '../client.ts';
 import { configDir } from '../config.ts';
+import { CLI, scopeFlags } from '../fail-open.ts';
+import { findRepoRoot } from '../rules/sync.ts';
+import { badScopePath, SCOPE_FILE, SCOPE_MAX, SCOPE_RULE, writeScope } from '../scope.ts';
 import { syncLines, syncSkills } from '../skills/sync.ts';
 
 const USAGE =
-  'Usage: onebrain init [--client claude-code|codex|cursor|gemini]... [--share-captures | --no-share-captures] [--skip-hook] [--skip-skills]';
+  'Usage: onebrain init [--client claude-code|codex|cursor|gemini]... [--scope <path>]... [--share-captures | --no-share-captures] [--skip-hook] [--skip-skills]';
 
 // The hook's last word: --private (the default) keeps captures the person's own, whatever the
 // workspace's capture folder; --share-captures lets them follow it. A hook with neither (written
@@ -20,7 +22,6 @@ const PRIVATE = '--private';
 const PRIVATE_LINE = 'Session captures stay private to you.';
 const SHARED_LINE = "Session captures go to the workspace's capture folder when one is set.";
 
-const CLI = fileURLToPath(new URL('../index.ts', import.meta.url));
 const NAMES = Object.keys(clients) as ClientName[];
 const isClient = (name: string): name is ClientName => NAMES.includes(name as ClientName);
 const tilde = (home: string, path: string) =>
@@ -113,7 +114,7 @@ const spawnCapture = (io: Io) => (args: string[]) => {
 
 export default {
   name: 'init',
-  describe: `Set up your AI clients: the One Brain MCP server, your skills and a session-end hook that captures each session, private to you unless you pass ${SHARE}. A key limited to a path prefix, or a workspace agent's key, cannot hold private captures, so it needs ${SHARE} and a workspace capture folder it may write.\n\n${USAGE}`,
+  describe: `Set up your AI clients: the One Brain MCP server, your skills, a session-start hook that prints the brief, a prompt hook that prints what One Brain knows about each prompt, and a session-end hook that captures each session, private to you unless you pass ${SHARE}. A key limited to a path prefix, or a workspace agent's key, cannot hold private captures, so it needs ${SHARE} and a workspace capture folder it may write. --scope <path> saves the folders this repository's brief and recall cover in ${SCOPE_FILE} at its root.\n\n${USAGE}`,
   run: async (args, io) => {
     if (args[0] === 'hook') return handleHook(args.slice(1), io);
     const { values } = parseArgs({
@@ -121,6 +122,7 @@ export default {
       allowNegative: true,
       options: {
         client: { type: 'string', multiple: true },
+        scope: { type: 'string', multiple: true },
         'share-captures': { type: 'boolean' },
         'skip-hook': { type: 'boolean' },
         'skip-skills': { type: 'boolean' },
@@ -129,8 +131,26 @@ export default {
     const given = values.client ?? [];
     const bad = given.find((name) => !isClient(name));
     if (bad) throw new CliError(`Unknown client ${bad}. ${USAGE}`, 2);
+    const scope = scopeFlags(values.scope);
+    const root = scope.length > 0 ? findRepoRoot(io.cwd) : null;
+    if (scope.length > 0 && root === null) {
+      throw new CliError(
+        `--scope needs a git repository: run onebrain init inside one. ${USAGE}`,
+        2,
+      );
+    }
+    if (scope.length > SCOPE_MAX) {
+      throw new CliError(`--scope takes at most ${SCOPE_MAX} paths. ${USAGE}`, 2);
+    }
+    // The API answers 400 to such a path, and a hook that fails prints nothing (D32): refuse it here.
+    const wrong = scope.find(badScopePath);
+    if (wrong !== undefined) {
+      throw new CliError(`--scope ${wrong} is not a One Brain path: ${SCOPE_RULE}. ${USAGE}`, 2);
+    }
     const chosen =
-      given.length > 0 ? (given as ClientName[]) : NAMES.filter((n) => clients[n].detect(io.home));
+      given.length > 0
+        ? (given as ClientName[])
+        : NAMES.filter((n) => clients[n].detect(io.home, io.env));
     if (chosen.length === 0) {
       io.stderr('No supported AI client found. Pass --client <name> to set one up anyway.\n');
     }
@@ -144,23 +164,37 @@ export default {
     // Shared only when the person says so on this machine: the flag, else a hook that already does.
     const kept =
       values['share-captures'] === undefined &&
-      names.some((name) => clients[name].installedHook(io.home)?.endsWith(` ${SHARE}`));
+      names.some((name) => clients[name].installedHook(io.home, io.env)?.endsWith(` ${SHARE}`));
     const share = values['share-captures'] ?? kept;
     let hooked = false;
     let failed = false;
     for (const name of names) {
       const client = clients[name];
       try {
-        const parts = [`MCP server in ${tilde(io.home, client.registerMcp(io.home, server))}`];
+        const parts = [
+          `MCP server in ${tilde(io.home, client.registerMcp(io.home, server, io.env))}`,
+        ];
         if (!values['skip-hook']) {
           const command = `"${process.execPath}" "${CLI}" init hook ${name} ${share ? SHARE : PRIVATE}`;
-          const file = client.installHook(io.home, command);
+          const file = client.installHook(io.home, command, io.env);
           if (file) hooked = true;
           parts.push(
             file
               ? `session-end hook in ${tilde(io.home, file)}${client.hookNote ? ` (${client.hookNote})` : ''}`
               : `no session-end hook (${client.label} has no such event)`,
           );
+          const context = client.installContextHooks?.(
+            io.home,
+            {
+              start: `"${process.execPath}" "${CLI}" context --hook ${name}`,
+              prompt: `"${process.execPath}" "${CLI}" recall --hook ${name}`,
+            },
+            io.env,
+          );
+          if (context) {
+            const what = context.prompt ? 'session-start and prompt hooks' : 'session-start hook';
+            parts.push(`${what} in ${tilde(io.home, context.file)}`);
+          }
         }
         io.stdout(`${client.label}: ${parts.join(', ')}\n`);
       } catch (error) {
@@ -172,6 +206,10 @@ export default {
     if (hooked) {
       const note = kept ? ` Kept from before; ${NO_SHARE} turns it off.` : '';
       io.stdout(`${share ? SHARED_LINE : PRIVATE_LINE}${note}\n`);
+    }
+    if (root !== null) {
+      writeScope(root, scope);
+      io.stdout(`Scope ${scope.join(', ')} saved in ${tilde(io.home, join(root, SCOPE_FILE))}\n`);
     }
 
     if (!values['skip-skills']) {

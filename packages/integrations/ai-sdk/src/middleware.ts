@@ -13,6 +13,9 @@ type StreamResult = Awaited<ReturnType<NonNullable<Middleware['wrapStream']>>>;
 type StreamPart = StreamResult['stream'] extends ReadableStream<infer P> ? P : never;
 type Kind = 'file' | 'skill' | 'memory';
 
+/** One Brain's own recall floor (RECALL_MIN_CONFIDENCE's default on the server). */
+const RECALL_FLOOR = 0.6;
+
 export type RecallOptions = {
   /** At most this many results. Default 5. */
   limit?: number;
@@ -20,6 +23,13 @@ export type RecallOptions = {
   kinds?: Kind[];
   /** Search only under this folder. */
   folder?: string;
+  /**
+   * Only results One Brain is at least this sure of, from 0 to 1. Default 0.6, the floor One Brain
+   * uses for its own recall; 0 asks for every result.
+   */
+  minConfidence?: number;
+  /** Search only under these folders (path prefixes). Default: no limit. */
+  scope?: string[];
   /** Each result's snippet is cut to this many characters. Default 400. */
   snippetChars?: number;
   /** Stop waiting for the search after this long, and call the model without it. Default 3000 ms. */
@@ -282,13 +292,20 @@ async function search(
       brain.search({
         query,
         limit,
+        minConfidence: recall.minConfidence ?? RECALL_FLOOR,
         ...(recall.kinds ? { kinds: recall.kinds } : {}),
         ...(recall.folder ? { folder: recall.folder } : {}),
+        ...(recall.scope?.length ? { scope: recall.scope } : {}),
       }),
       late,
     ]);
-    if (found === null || found.data.length === 0) return null;
-    const lines = found.data.slice(0, limit).map((hit) =>
+    // Never untrusted text, whatever the floor (One Brain's quarantine), and no person results:
+    // the block names files, skills and memories.
+    const trusted = (found?.data ?? []).filter(
+      (hit) => hit.untrusted !== true && hit.kind !== 'person',
+    );
+    if (found === null || trusted.length === 0) return null;
+    const lines = trusted.slice(0, limit).map((hit) =>
       JSON.stringify({
         kind: hit.kind,
         ...(hit.kind === 'memory' || hit.path === null ? { id: hit.id } : { path: hit.path }),

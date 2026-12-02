@@ -10,7 +10,7 @@ A chat agent with your team's [One Brain](https://useonebrain.com): the skills, 
 
 - **Skills.** Your One Brain skills join the agent's skill catalog. The model loads one when a request matches it.
 - **Knowledge.** The agent searches your One Brain before it answers about your team, clients and projects, and says which file or memory an answer came from.
-- **Memory.** When you tell it something worth keeping, it saves it as a One Brain memory your team can review.
+- **Memory.** When you tell it something worth keeping, it saves it as a One Brain memory, checked against its sources and ranked by how sure One Brain is.
 - **Learning.** Each finished chat turn is sent to One Brain as a session. One Brain's learning loop proposes improvements to your files from them.
 
 It is one Worker:

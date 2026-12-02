@@ -164,7 +164,9 @@ describe('the npm package', () => {
       sideEffects: false,
       types: './dist/index.d.ts',
       exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
-      publishConfig: { access: 'public', provenance: true },
+      // No provenance: the release publishes from One Brain's private repository, and npm refuses a
+      // provenance statement from a private repository.
+      publishConfig: { access: 'public' },
       repository: {
         url: expect.stringContaining('Ken-Technology/onebrain-cli'),
         directory: 'packages/integrations/eve',
@@ -173,6 +175,7 @@ describe('the npm package', () => {
       peerDependencies: { eve: '>=1.0.0 <2' },
     });
     expect(packed.private).toBeUndefined();
+    expect(packed.publishConfig).toEqual({ access: 'public' });
     expect(packed.dependencies?.['@useonebrain/sdk']).toBe(`^${manifest(sdk).version}`);
     expect(packed.devDependencies).toBeDefined();
   });
@@ -247,7 +250,7 @@ describe('the npm package', () => {
         'POST',
         'https://brain.test/v1/workspaces/acme/search',
         'Bearer ob_k',
-        '{"query":"When is the renewal?","limit":5}',
+        '{"query":"When is the renewal?","limit":5,"minConfidence":0.6}',
       ],
       ['POST', 'https://brain.test/v1/workspaces/acme/sources', 'Bearer ob_k', 'eve:wrun_1#turn-1'],
     ]);

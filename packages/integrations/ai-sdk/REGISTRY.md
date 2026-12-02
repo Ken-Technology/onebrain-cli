@@ -7,7 +7,7 @@ The entry to add to the `tools` array in [vercel/ai](https://github.com/vercel/a
     slug: 'onebrain',
     name: 'One Brain',
     description:
-      "Give agents your team's knowledge base. Tools to search, read and list knowledge files, skills and memories, remember new facts, and propose file edits a person approves. withOneBrain adds recall before each answer and stores each finished turn as a session One Brain learns from.",
+      "Give agents your team's knowledge base. Tools to search, read and list knowledge files, skills and memories, remember new facts, and edit files with history and undo. withOneBrain adds recall before each answer and stores each finished turn as a session One Brain learns from.",
     packageName: '@useonebrain/ai-sdk',
     tags: ['memory', 'knowledge-base', 'skills', 'search'],
     apiKeyEnvName: 'ONEBRAIN_API_KEY',

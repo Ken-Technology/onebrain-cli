@@ -64,8 +64,8 @@ One JSON object per line, each line ending in a newline; the file is empty when 
 | `text` | string | The memory |
 | `folder` | string or null | The path of the folder it belongs to; null when it has no folder |
 | `visibility` | `workspace` or `private` | The visibility of its folder; `private` when it has no folder |
-| `status` | string | `unreviewed`, `accepted`, `rejected` or `retired` |
-| `kind` | string or null | What the learning loop took it to be: `fact`, `decision`, `preference`, `procedure` or `correction`; null for a memory a person or an agent saved |
+| `status` | string | `unreviewed`, `accepted`, `rejected`, `retired` or `archived` (unused for 90 days and backed by one source; kept, not deleted) |
+| `kind` | string or null | What it is: `fact`, `decision`, `preference`, `procedure`, `correction`, `event` or `opinion`, as the learning loop took it or as a save named it; null for a save that named none |
 | `validFrom` | string | When it became true |
 | `validTo` | string or null | When it stopped being true; null while it still holds |
 | `supersedesId` | string or null | The id of the memory this one replaces |
@@ -93,7 +93,7 @@ Proposed changes to files, in every status. Same line format.
 |---|---|---|
 | `id` | string | The improvement's id |
 | `path` | string | The file it changes |
-| `status` | string | `pending`, `accepted`, `dismissed` or `superseded` |
+| `status` | string | `pending`, `accepted`, `dismissed`, `superseded`, `deferred` (waiting for the loop's check) or `dropped` (the check refused it) |
 | `baseVersion` | number | The file version it was written against |
 | `title` | string | What it changes, as an instruction |
 | `why` | string | Why |
@@ -102,7 +102,7 @@ Proposed changes to files, in every status. Same line format.
 
 ## Redaction
 
-One Brain removes secrets and personal data before it stores anything, so the export holds `[redacted:secret]`, `[redacted:email]`, `[redacted:phone]` or `[redacted:card]` where the original had one. The original values were never stored and cannot be exported.
+One Brain removes secrets and personal data before it stores anything, so the export holds `[redacted:secret]`, `[redacted:email]`, `[redacted:phone]`, `[redacted:card]`, `[redacted:iban]` or `[redacted:ssn]` where the original had one. The original values were never stored and cannot be exported.
 
 ## What an export does not hold
 

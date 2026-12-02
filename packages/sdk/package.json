@@ -1,6 +1,6 @@
 {
   "name": "@useonebrain/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The One Brain client: search, read, remember and capture from any agent. Runs in Node, Vercel and Cloudflare Workers.",
   "license": "MIT",
   "type": "module",
@@ -30,7 +30,6 @@
   ],
   "publishConfig": {
     "access": "public",
-    "provenance": true,
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",

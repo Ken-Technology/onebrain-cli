@@ -21,12 +21,8 @@ importers:
   apps/cli:
     dependencies:
       '@useonebrain/sdk':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../../packages/sdk
-    devDependencies:
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
 
   packages/integrations/ai-sdk:
     dependencies:

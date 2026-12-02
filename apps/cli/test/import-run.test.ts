@@ -107,64 +107,6 @@ describe('retry', () => {
     expect(io.stderr()).toContain('failed memory m2: invalid_request: Bad text');
   });
 
-  it('counts a line a file already says as already there, and task state or a guess as skipped', async () => {
-    const file = tempFile();
-    const refused: Record<string, { status: number; body: unknown }> = {
-      m2: {
-        status: 409,
-        body: {
-          error: {
-            code: 'already_known',
-            message: 'kb/acme.md already says this',
-            duplicateOf: { kind: 'file', id: 'n1', path: 'kb/acme.md' },
-          },
-        },
-      },
-      m3: {
-        status: 400,
-        body: { error: { code: 'invalid_request', message: 'Task', reason: 'task_state' } },
-      },
-      m4: {
-        status: 400,
-        body: { error: { code: 'invalid_request', message: 'Guess', reason: 'tentative' } },
-      },
-      m5: {
-        status: 400,
-        body: { error: { code: 'invalid_request', message: 'Too long', reason: 'too_long' } },
-      },
-    };
-    const seen: string[] = [];
-    const routes: FakeRoutes = {
-      [POST]: (call) => {
-        seen.push(refOf(call));
-        return refused[refOf(call)] ?? created;
-      },
-    };
-    const a = clientOn(routes);
-    const counts = await finish(
-      uploadMemories(a.client, a.io.io, memories(5), 'kb', {
-        progressFile: file,
-        server: SERVER,
-        concurrency: 1,
-      }),
-    );
-    expect(counts).toMatchObject({ created: 1, existing: 1, skipped: 2, failed: 1 });
-    expect(seen).toEqual(['m1', 'm2', 'm3', 'm4', 'm5']); // none of them retried
-    expect(a.io.stderr()).toContain('skipped memory m3: task_state\n');
-    expect(a.io.stderr()).toContain('skipped memory m4: tentative\n');
-    expect(a.io.stderr()).toContain('failed memory m5: invalid_request: Too long');
-    expect(a.io.stderr()).not.toContain('memory m2');
-
-    seen.length = 0;
-    const b = clientOn(routes);
-    await uploadMemories(b.client, b.io.io, memories(5), 'kb', {
-      progressFile: file,
-      server: SERVER,
-      concurrency: 1,
-    });
-    expect(seen).toEqual(['m5']); // the rerun posts only the line that failed
-  });
-
   it('retries a file upload too', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'onebrain-run-'));
     writeFileSync(join(dir, 'a.md'), 'a');
@@ -222,8 +164,8 @@ describe('concurrency', () => {
       concurrency: 1,
     });
     expect(io.stderr().trim().split('\n')).toEqual([
-      'memories: 10 done, 10 created, 0 already there, 0 skipped, 0 failed',
-      'memories: 20 done, 20 created, 0 already there, 0 skipped, 0 failed',
+      'memories: 10 done, 10 created, 0 already there, 0 failed',
+      'memories: 20 done, 20 created, 0 already there, 0 failed',
     ]);
     const quiet = clientOn({ [POST]: () => created });
     await uploadMemories(quiet.client, quiet.io.io, memories(25), 'kb');
@@ -338,9 +280,7 @@ describe('a rerun', () => {
       concurrency: 1,
     });
     expect(first).toMatchObject({ created: 4, failed: 1, resumed: 0 });
-    expect(readFileSync(file, 'utf8')).toBe(
-      `# ${SERVER} kenso kb\n# batch ${first.batch}\n1\n2\n4\n5\n`,
-    );
+    expect(readFileSync(file, 'utf8')).toBe(`# ${SERVER} kenso kb\n1\n2\n4\n5\n`);
 
     broken = false;
     seen.length = 0;
@@ -355,18 +295,16 @@ describe('a rerun', () => {
       `Skipping 4 memories done in an earlier run (${file}). Pass --restart to import them again.\n`,
     );
     expect(second).toMatchObject({ created: 1, failed: 0, resumed: 4 });
-    expect(second.batch).toBe(first.batch); // a resumed run keeps its batch
 
     seen.length = 0;
     const c = clientOn(routes);
-    const third = await uploadMemories(c.client, c.io.io, memories(5), 'kb', {
+    await uploadMemories(c.client, c.io.io, memories(5), 'kb', {
       progressFile: file,
       server: SERVER,
       restart: true,
       concurrency: 1,
     });
     expect(seen).toEqual(['m1', 'm2', 'm3', 'm4', 'm5']);
-    expect(third.batch).not.toBe(first.batch);
   });
 
   it('ignores a progress file made for another folder', async () => {
@@ -408,30 +346,7 @@ describe('a rerun', () => {
         concurrency: 2,
       }),
     ).rejects.toThrow(/refused the sign-in/);
-    const [head, batchLine, ...done] = readFileSync(file, 'utf8').split('\n');
-    expect(head).toBe(`# ${SERVER} kenso kb`);
-    expect(batchLine).toMatch(/^# batch [0-9a-f-]{36}$/);
-    expect(done.slice(0, 2)).toEqual(['1', '2']);
+    expect(readFileSync(file, 'utf8').startsWith(`# ${SERVER} kenso kb\n1\n2\n`)).toBe(true);
     expect(calls.length).toBeLessThanOrEqual(5);
-  });
-
-  it('sends one batch with every memory, and gives a progress file from before batches one', async () => {
-    const file = tempFile();
-    writeFileSync(file, `# ${SERVER} kenso kb\n1\n`);
-    const batches: string[] = [];
-    const { client, io } = clientOn({
-      [POST]: (call) => {
-        batches.push((call.body as { source: { batch: string } }).source.batch);
-        return created;
-      },
-    });
-    const counts = await uploadMemories(client, io.io, memories(3), 'kb', {
-      progressFile: file,
-      server: SERVER,
-    });
-    expect(counts).toMatchObject({ created: 2, resumed: 1 });
-    expect(counts.batch).toMatch(/^[0-9a-f-]{36}$/);
-    expect(new Set(batches)).toEqual(new Set([counts.batch]));
-    expect(readFileSync(file, 'utf8')).toContain(`# batch ${counts.batch}\n`);
   });
 });

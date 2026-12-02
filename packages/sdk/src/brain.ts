@@ -2,7 +2,7 @@ import createClient from 'openapi-fetch';
 import { OneBrainError, unwrap } from './errors.ts';
 import type { components, operations, paths } from './schema.ts';
 import { type Message, transcriptMessages } from './transcript.ts';
-import { type BusyLimits, type Part, sendAgainWhileBusy, uploadSession } from './upload.ts';
+import { type Part, uploadSession } from './upload.ts';
 
 type Schemas = components['schemas'];
 type Json<O extends keyof operations, S extends number> = operations[O]['responses'] extends {
@@ -111,30 +111,6 @@ function withoutTrailingSlashes(url: string): string {
 }
 
 /**
- * `promise`, or a rejection as soon as `limits.signal` aborts (with its reason) or
- * `limits.deadline` passes (with a TimeoutError). `promise` itself goes on.
- */
-function untilLimits<T>(promise: Promise<T>, limits: BusyLimits): Promise<T> {
-  const { signal, deadline } = limits;
-  if (signal === undefined && deadline === undefined) return promise;
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal?.reason);
-    signal?.addEventListener('abort', onAbort, { once: true });
-    const timer =
-      deadline === undefined
-        ? undefined
-        : setTimeout(
-            () => reject(new DOMException('The deadline passed', 'TimeoutError')),
-            Math.max(0, deadline - Date.now()),
-          );
-    promise.then(resolve, reject).finally(() => {
-      signal?.removeEventListener('abort', onAbort);
-      if (timer !== undefined) clearTimeout(timer);
-    });
-  });
-}
-
-/**
  * A One Brain client: the workspace's files, skills and memories, and session capture. It runs
  * wherever fetch does: Node 22 and later, Vercel Functions, Cloudflare Workers.
  *
@@ -166,79 +142,31 @@ export function createOneBrain(options: OneBrainOptions = {}) {
   });
 
   const named = options.workspace ?? env('ONEBRAIN_WORKSPACE');
-  /** The lookup out, if any, and the deadline it runs within: that of the call that started it. */
-  let resolving: { slug: Promise<string>; deadline: number | undefined } | null = null;
-  const lookUp = (limits: BusyLimits, again: boolean): Promise<string> => {
-    if (limits.signal?.aborted) return Promise.reject(limits.signal.reason);
-    // A second try joins the lookup out only if that one may run as long as this call waits: else
-    // it starts one that no other call joins, so another caller's deadline cannot end it again.
-    const out = resolving;
-    const joins =
-      out !== null &&
-      (!again ||
-        out.deadline === undefined ||
-        (limits.deadline !== undefined && out.deadline >= limits.deadline));
-    let found = joins ? out : null;
-    if (found === null) {
-      // A lookup no other call joins is this call's own, so its signal ends the request too.
-      const own = resolving !== null;
-      const started = {
-        deadline: limits.deadline,
-        slug: (async () => {
-          const me = unwrap(
-            await sendAgainWhileBusy((signal) => api.GET('/v1/me', { signal }), {
-              deadline: limits.deadline,
-              signal: own ? limits.signal : undefined,
-            }),
-          );
-          const slug =
-            me.currentWorkspace?.slug ??
-            (me.workspaces.length === 1 ? me.workspaces[0]?.slug : undefined);
-          if (!slug) {
-            throw new OneBrainError(
-              'no_workspace',
-              'No workspace to use: pass workspace to createOneBrain or set ONEBRAIN_WORKSPACE.',
-            );
-          }
-          return slug;
-        })().catch((error: unknown) => {
-          if (resolving === started) resolving = null; // asked again on the next call
-          throw error;
-        }),
-      };
-      if (resolving === null) resolving = started;
-      found = started;
-    }
-    const shared = found;
-    const mine = shared.slug.catch((error: unknown) => {
-      // Ended at the deadline of the call that started it, which this one would have waited past.
-      const outlived =
-        shared.deadline !== undefined &&
-        (limits.deadline === undefined || limits.deadline > shared.deadline);
-      const ended =
-        limits.signal?.aborted === true ||
-        (limits.deadline !== undefined && Date.now() >= limits.deadline);
-      if (!again && outlived && !ended && (error as Error | null)?.name === 'TimeoutError') {
-        return lookUp(limits, true);
-      }
-      throw error;
-    });
-    return untilLimits(mine, limits);
-  };
+  let resolving: Promise<string> | null = null;
   /**
    * The workspace slug: the one named, else the caller's own from GET /v1/me, asked once. An agent
-   * key is bound to one workspace; a person gets their current one, or their only one. A 503 busy
-   * is asked again up to 3 times, as uploadSession sends a post again: a caller that has no
-   * workspace sends nothing, and eve drops that turn's capture (DEV-17725). Every call made while
-   * a lookup is out shares it, so the lookup runs within the deadline of the call that started it
-   * only, and each call's own `limits` (a signal, a deadline) end only that call's wait. A call
-   * that would have waited past that deadline, and finds the lookup ended there, tries once more:
-   * it joins the lookup out then only if that one runs with no deadline or none earlier than its
-   * own, and else starts a lookup of its own that no other call joins, and that its signal
-   * aborting ends.
+   * key is bound to one workspace; a person gets their current one, or their only one.
    */
-  const workspace = (limits: BusyLimits = {}): Promise<string> =>
-    named ? Promise.resolve(named) : lookUp(limits, false);
+  const workspace = (): Promise<string> => {
+    if (named) return Promise.resolve(named);
+    resolving ??= (async () => {
+      const me = unwrap(await api.GET('/v1/me'));
+      const slug =
+        me.currentWorkspace?.slug ??
+        (me.workspaces.length === 1 ? me.workspaces[0]?.slug : undefined);
+      if (!slug) {
+        throw new OneBrainError(
+          'no_workspace',
+          'No workspace to use: pass workspace to createOneBrain or set ONEBRAIN_WORKSPACE.',
+        );
+      }
+      return slug;
+    })().catch((error: unknown) => {
+      resolving = null; // asked again on the next call
+      throw error;
+    });
+    return resolving;
+  };
   const at = async () => ({ params: { path: { workspace: await workspace() } } });
 
   const getFile = async (path: string) =>
@@ -415,10 +343,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
      * A conversation over the largest source the server stores is sent in parts, cut between
      * messages, with refs `<ref>#part-<n>`. Resolves with the stored sources, one per part. The
      * same content stored before in the same place is a success too (`duplicate: true`). Throws a
-     * OneBrainError when the server refuses it, or a part of it (the first part refused). A part
-     * refused for another reason is thrown once the rest are sent, but a part still busy after 3
-     * retries, or a second 429, stops the capture there and the parts after it are not sent
-     * (uploadSession). Captured again, the parts stored before come back as duplicates.
+     * OneBrainError when the server refuses it, or any part of it once the rest are sent.
      */
     capture: async (input: CaptureInput): Promise<Schemas['Source'][]> => {
       if (input.private && input.folder !== undefined) {

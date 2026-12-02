@@ -1,10 +1,4 @@
-import {
-  type components,
-  type Message,
-  type OneBrain,
-  OneBrainError,
-  toTranscript,
-} from '@useonebrain/sdk';
+import { type components, type Message, OneBrainError, toTranscript } from '@useonebrain/sdk';
 
 type Source = components['schemas']['Source'];
 
@@ -166,7 +160,6 @@ export function captureHandlers(input: {
     if (stopped.has(holder) || done.has(ctx.operationId)) return;
     const sessionId = ctx.session.id;
     const slot = ctx.memory.slot;
-    let brain: OneBrain | undefined;
     try {
       const messages = turnMessages(ctx.messages, turn);
       if (messages === null) {
@@ -191,7 +184,7 @@ export function captureHandlers(input: {
           : `${sessionId}#turn-${turn.sequence + 1}#compaction-${state.parts + 1}`;
       let stored: Source[] = [];
       if (kept.length > 0) {
-        brain = await client(ctx, ctx.abortSignal, { capture: true });
+        const brain = await client(ctx, ctx.abortSignal);
         stored = await brain.capture({
           messages: kept,
           ref,
@@ -225,11 +218,7 @@ export function captureHandlers(input: {
       }
     } catch (error) {
       if (ctx.abortSignal?.aborted) return;
-      // A refusal that may be the old workspace's (on a slug kept from an earlier call, which no
-      // lookup since the last refused capture on it has given again) only skips the turn: the slug
-      // is dropped and asked again, and a capture refused on the same slug after that is lasting
-      // (DEV-17725).
-      if (isLasting(error) && !(brain !== undefined && client.staleSlug(brain))) {
+      if (isLasting(error)) {
         stopped.add(holder);
         warnOnce(
           `stop:${holder}`,

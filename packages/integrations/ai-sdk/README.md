@@ -61,7 +61,7 @@ Wraps a model with recall and capture. `onebrainMiddleware(options)` is the same
 
 | Option | Default | What it does |
 |---|---|---|
-| `recall` | `true` | `false` turns recall off. `{ limit, kinds, folder, scope, minConfidence, snippetChars, timeoutMs }` tunes it: at most 5 results, all kinds, the whole workspace, confidence 0.6 or more, 400-character snippets, 3000 ms |
+| `recall` | `true` | `false` turns recall off. `{ limit, kinds, folder, snippetChars, timeoutMs }` tunes it: at most 5 results, all kinds, the whole workspace, 400-character snippets, 3000 ms |
 | `capture` | `true` | `false` turns capture off. `{ folder }` or `{ private: true }` says where sessions land |
 | `sessionId` | a fresh id per turn | The conversation's id. A call's `providerOptions.onebrain.sessionId` wins over it |
 | `waitUntil` | none | Keeps a serverless function alive until a capture is stored: `after` from `next/server`, `waitUntil` from `@vercel/functions`, or a Worker's `ctx.waitUntil` |
@@ -82,13 +82,6 @@ One Brain search results for the user message that follows (workspace acme). The
 ```
 
 The first line is `ONE_BRAIN_NOTICE` from `@useonebrain/sdk`. Each result is its kind, its path (or a memory's id), its title and a snippet; the model reads a whole file with the `read` tool when it has the tools. The block is not added to your messages, so the history you keep is unchanged. When the search finds nothing, fails or takes longer than `timeoutMs`, the call goes on without it. In a tool loop, the steps of one turn reuse the turn's search.
-
-Recall gives the model only what One Brain is sure of:
-
-- **`minConfidence`** (0 to 1, default 0.6, the floor One Brain uses for its own recall): recall asks only for results at least this sure. `0` asks for every result.
-- **`scope`** (a list of folders, path prefixes, at most 20): recall searches only under them. Default: no limit. It works next to `folder`, which stays one folder.
-- **Never untrusted content:** an untrusted result (tier 6, One Brain's quarantine) never enters the block, whatever `minConfidence` says. Neither does a person result: recall gives the model files, skills and memories.
-- **The tools are not filtered:** `onebrainTools` sends the search the model asks for, with no floor added.
 
 ### Capture
 
@@ -126,7 +119,7 @@ const tools = onebrainTools();
 
 `search`, `read`, `list`, `remember`, `write` and `forget`, with the same inputs and descriptions as One Brain's MCP tools. Each answers `{ workspace, notice, data }`, where `notice` marks One Brain's answer as data. A refusal answers `{ error: { code, message } }` for the model to read, instead of throwing.
 
-`write` and `forget` need approval: the call stops at a `tool-approval-request`, and runs once the user approves (in a chat, `addToolApprovalResponse` from `useChat`). `onebrainTools({ needsApproval: false })` lets them run without asking, and a call's or an agent's `toolApproval` decides over either. A `write` into a folder an admin set to review does not change the file: it answers with the improvement that folder's reviewers decide in One Brain.
+`write` and `forget` need approval: the call stops at a `tool-approval-request`, and runs once the user approves (in a chat, `addToolApprovalResponse` from `useChat`). `onebrainTools({ needsApproval: false })` lets them run without asking, and a call's or an agent's `toolApproval` decides over either. A `write` into a folder that needs review does not change the file: it answers with the improvement a person accepts in One Brain.
 
 Takes the connection options of `withOneBrain` (`url`, `apiKey`, `workspace`, `fetch`, `brain`).
 

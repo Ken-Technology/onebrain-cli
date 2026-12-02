@@ -93,7 +93,7 @@ async function improvementPath(
 
 export default {
   name: 'review',
-  describe: `Decide changes that wait in a folder an admin set to review, or that someone asked to have reviewed\n\n${USAGE}`,
+  describe: `Review what agents propose to change\n\n${USAGE}`,
   run: async (args, io) => {
     const { values, positionals } = parseArgs({
       args,

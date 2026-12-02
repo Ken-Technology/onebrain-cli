@@ -5,7 +5,7 @@ description: Use One Brain, your team's shared knowledge base, well. Use it when
 
 # One Brain
 
-One Brain holds your team's shared knowledge: files, skills and memories. Every AI the team uses works from the same brain, so what one agent learns, the next one finds. Every change One Brain makes on its own is checked against its sources before it applies, ranked by how sure One Brain is, and can be undone.
+One Brain holds your team's shared knowledge: files, skills and memories. Every AI the team uses works from the same brain, so what one agent learns, the next one finds. People review what changes: a memory starts unreviewed, and in a review folder a write waits for a person to accept it.
 
 ## The tools
 
@@ -53,7 +53,7 @@ Do not save what is already in a file, what only matters to this conversation, g
 ## Correct, do not contradict
 
 - A memory that is wrong or out of date: `forget` it with the reason and a `correction`. The correction replaces it and the history stays. Do not save a second memory that says the opposite: then the brain holds both.
-- A file that is wrong: `write` the fix with a short `why`. It applies at once, with history and undo. In a folder an admin set to review it becomes an improvement instead: say in your answer that it waits for that folder's reviewers.
+- A file that is wrong: `write` the fix with a short `why`. In a review folder your write becomes an improvement a person accepts, so say in your answer that it waits for review.
 - A conflict on `write` means the file changed since you read it. Read it again, redo your change on the new version, and write again.
 
 ## Never store secrets

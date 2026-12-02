@@ -28,11 +28,11 @@ await brain.remember({ text: 'Acme moved its renewal to April', folder: 'clients
 | `read({ path })` / `read({ id })` | A file, or a skill folder with its files, by path; a memory by id |
 | `list({ path? })` / `list({ skills: true })` | A folder's children (the root by default), or the skills |
 | `remember({ text, folder?, private?, source? })` | Saves a memory. With a folder it is shared with whoever reads the folder; without one it is private |
-| `write({ path, body, baseVersion?, title?, why? })` | Creates or changes a file. It applies at once, with history and undo; a change to a skill is checked first, then applied or dropped. In a folder an admin set to review, it becomes an improvement for that folder's reviewers |
+| `write({ path, body, baseVersion?, title?, why? })` | Creates or changes a file. In a review folder it becomes an improvement a person accepts |
 | `forget({ id, reason, correction? })` | Retires a memory that is wrong or out of date, with an optional correction |
 | `skills.list()`, `skills.get(name)`, `skills.file(name, path)` | The skills, one skill with its files, one file of a skill |
 | `capture({ messages, ref?, client?, folder?, private? })` | Stores a conversation as a session One Brain learns from |
-| `workspace({ signal?, deadline? })` | The workspace slug the client works in. While `GET /v1/me` is busy, `signal` aborting stops the wait at once, and the wait ends at `deadline` (a `Date.now()` time). Calls made while a lookup is out share it: each one's `signal` and `deadline` end only its own wait, and the lookup itself sends no request and starts no wait past the deadline of the call that started it. A call that would have waited longer, and finds the lookup ended at that deadline, tries once more: it joins the lookup out then only if that one runs with no deadline or none earlier than its own, and else starts a lookup of its own that no other call joins, and that its `signal` aborting ends |
+| `workspace()` | The workspace slug the client works in |
 | `api` | The typed client underneath, signed in, for every other route |
 
 Each method resolves with the body the One Brain API answers, typed from its OpenAPI spec. They are the same operations as One Brain's MCP tools of the same names.
@@ -49,7 +49,7 @@ const brain = createOneBrain({ apiKey: async () => await getAccessToken() });
 |---|---|
 | `url` | `ONEBRAIN_URL`, else `https://api.useonebrain.com` |
 | `apiKey` | `ONEBRAIN_API_KEY` |
-| `workspace` | `ONEBRAIN_WORKSPACE`, else the key's own workspace, asked once from `GET /v1/me` (sent again after a 503 `busy` up to 3 times, each after its Retry-After, at most 10 seconds) |
+| `workspace` | `ONEBRAIN_WORKSPACE`, else the key's own workspace, asked once from `GET /v1/me` |
 | `fetch` | the global `fetch` |
 
 The environment is read only where there is one: in a Cloudflare Worker without `nodejs_compat`, pass the options from your bindings.

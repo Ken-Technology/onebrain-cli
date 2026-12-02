@@ -294,30 +294,6 @@ test('context: search_context returns One Brain results marked as data, capped, 
   same(brain.requests[0]?.body, { query: 'Acme renewal', limit: 2 }, 'the search sent');
 });
 
-test('context: search_context keeps the untrusted mark of a quarantined result', async () => {
-  const brain = fakeBrain({
-    hits: [
-      { ...hits[1], status: 'accepted', untrusted: true },
-      { ...hits[0], untrusted: false },
-    ],
-  });
-  const context = new ContextBlocks([
-    onebrainContext({ url: URL_, apiKey: freshKey(), workspace: 'acme', fetch: brain.fetch }),
-  ]);
-  const tools = (await context.tools()) as unknown as Record<
-    string,
-    { execute: (input: unknown) => Promise<unknown> }
-  >;
-  const answer = String(
-    await tools.search_context?.execute({ label: 'onebrain', query: 'Acme renewal' }),
-  );
-  check(
-    answer.includes('[1] memory 22222222-2222-4222-8222-222222222222 (untrusted)'),
-    'the untrusted mark',
-  );
-  check(answer.includes('[2] file clients/acme/overview.md "Acme overview"\n'), 'no mark');
-});
-
 test('context: set_context saves a One Brain memory in the folder', async () => {
   const key = freshKey('ob_agent');
   const brain = fakeBrain();

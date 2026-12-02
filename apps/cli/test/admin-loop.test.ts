@@ -110,22 +110,8 @@ describe('onebrain admin loop on', () => {
 const STATUS_ROUTE = '/v1/workspaces/kenso/loop/status';
 const RUN_ROUTE = '/v1/workspaces/kenso/loop/run';
 const ENDPOINTS = [
-  {
-    name: 'fake',
-    shape: 'openai',
-    model: 'fake-model',
-    batch: 'openai',
-    hasServerKey: true,
-    verifierCalibrated: false,
-  },
-  {
-    name: 'luna',
-    shape: 'openai',
-    model: 'luna-model',
-    batch: 'openai',
-    hasServerKey: false,
-    verifierCalibrated: false,
-  },
+  { name: 'fake', shape: 'openai', model: 'fake-model', batch: 'openai', hasServerKey: true },
+  { name: 'luna', shape: 'openai', model: 'luna-model', batch: 'openai', hasServerKey: false },
 ];
 /** Settings of a loop that is on, in direct mode, on the endpoint fake, with a cap of 500 cents. */
 const onSettings = (over: Record<string, unknown> = {}) =>
@@ -196,7 +182,7 @@ describe('onebrain admin loop status', () => {
         ['server endpoints', 'fake, luna (no server key)'],
         ['sources waiting', '3'],
         ['memories', '12 this month'],
-        ['proposals', '2 not checked yet, 5 applied this month'],
+        ['proposals', '2 pending, 5 applied this month'],
         ['pages read', '41 this month (123000 characters)'],
         ['calls', '57 this month'],
         ['tokens', '40000 in (1200 cached), 3000 out this month'],
@@ -300,36 +286,6 @@ describe('onebrain admin loop status', () => {
     const n = testIo({ api: none.api });
     expect(await admin.run(['loop', 'status'], n.io)).toBe(0);
     expect(n.stdout()).toContain(rows([['cost', 'about 12.5 of 500 cents this month (2%)']]));
-  });
-
-  it('says how many changes wait and why, most first, and nothing when none waits (task 132)', async () => {
-    const waiting = loopApi(
-      onSettings(),
-      loopStatus({
-        proposals: {
-          pending: 2,
-          applied: 5,
-          deferred: 12,
-          dropped: 1,
-          deferredByReason: { cap: 2, uncalibrated: 10 },
-        },
-      }),
-    );
-    const w = testIo({ api: waiting.api });
-    expect(await admin.run(['loop', 'status'], w.io)).toBe(0);
-    expect(w.stdout()).toContain(
-      rows([
-        ['proposals', '2 not checked yet, 5 applied this month'],
-        ['deferred', '12 waiting: 10 the verifier is not calibrated yet, 2 at the spend cap'],
-      ]),
-    );
-    const none = loopApi(
-      onSettings(),
-      loopStatus({ proposals: { pending: 2, applied: 5, deferred: 0, deferredByReason: {} } }),
-    );
-    const n = testIo({ api: none.api });
-    expect(await admin.run(['loop', 'status'], n.io)).toBe(0);
-    expect(n.stdout()).not.toContain('deferred');
   });
 
   it('--json prints both bodies, under settings and status', async () => {

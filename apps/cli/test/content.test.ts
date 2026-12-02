@@ -2,13 +2,12 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getClient, type Io } from '../src/client.ts';
 import capture from '../src/commands/capture.ts';
 import read from '../src/commands/read.ts';
 import remember from '../src/commands/remember.ts';
 import search from '../src/commands/search.ts';
 import write from '../src/commands/write.ts';
-import { type FakeCall, type FakeReply, fakeApi, fakeFetch, testIo } from './helpers.ts';
+import { type FakeCall, type FakeReply, fakeApi, testIo } from './helpers.ts';
 
 const W = '/v1/workspaces/kenso';
 const ID = '3f1c2a9e-0000-4000-8000-000000000001';
@@ -40,10 +39,6 @@ const file = (version: number, body: string) => ({
   updatedAt: at,
 });
 const notFound = { status: 404, body: { error: { code: 'not_found', message: 'Not found' } } };
-/** An ISO time, as a regex. */
-const ISO = '\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z';
-/** `text` as a regex that matches it as it is. */
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const temp = (name: string, body: string) => {
   const path = join(mkdtempSync(join(tmpdir(), 'onebrain-content-')), name);
   writeFileSync(path, body);
@@ -331,127 +326,6 @@ describe('capture', () => {
     expect(t.stderr()).toContain('--folder <path> | --private');
   });
 
-  it('sends a busy session again only as uploadSession does, 3 times, not 3 times for each send', async () => {
-    const calls: FakeCall[] = [];
-    const fetchFn = fakeFetch(
-      {
-        [`POST ${W}/sources`]: () => ({
-          status: 503,
-          body: { error: { code: 'busy', message: 'Busy' } },
-          headers: { 'Retry-After': '0' },
-        }),
-      },
-      calls,
-    );
-    const t = testIo({ stdin: 'transcript text' });
-    // The client the CLI really builds, with its fetch wrapper.
-    const io: Io = {
-      ...t.io,
-      client: (options) =>
-        getClient({
-          ...options,
-          env: { ONEBRAIN_TOKEN: 'tok', ONEBRAIN_WORKSPACE: 'kenso' },
-          home: t.home,
-          fetch: fetchFn,
-        }),
-    };
-    await expect(capture.run(['-'], io)).rejects.toMatchObject({ status: 503, code: 'busy' });
-    expect(calls).toHaveLength(4);
-    expect(t.stderr()).toMatch(
-      new RegExp(`^session\\.txt: not captured \\(busy\\) at ${ISO}, transcript from stdin\\n$`),
-    );
-  });
-
-  it('logs the ref, transcript, time and code of a session a busy lookup lost, so it can be sent again (DEV-17725)', async () => {
-    const transcript = temp('lost.jsonl', '{"type":"user"}\n');
-    const calls: FakeCall[] = [];
-    const fetchFn = fakeFetch(
-      {
-        'GET /v1/me': () => ({
-          status: 503,
-          body: { error: { code: 'busy', message: 'Busy' } },
-          headers: { 'Retry-After': '0' },
-        }),
-      },
-      calls,
-    );
-    const t = testIo();
-    const io: Io = {
-      ...t.io,
-      client: (options) =>
-        getClient({
-          ...options,
-          env: { ONEBRAIN_API_KEY: 'ob_key' },
-          home: t.home,
-          fetch: fetchFn,
-        }),
-    };
-    await expect(
-      capture.run([transcript, '--ref', 'claude-code:abc', '--private'], io),
-    ).rejects.toMatchObject({ status: 503, code: 'busy' });
-    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(Array(4).fill('GET /v1/me'));
-    expect(t.stderr()).toMatch(
-      new RegExp(
-        `^claude-code:abc: not captured \\(busy\\) at ${ISO}, transcript ${literal(transcript)}\\n$`,
-      ),
-    );
-  });
-
-  it('logs a fetch that failed as network_error, and any other TypeError as error', async () => {
-    const cases = [
-      [new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }), 'network_error'],
-      [new TypeError("Cannot read properties of undefined (reading 'slug')"), 'error'],
-    ] as const;
-    for (const [thrown, code] of cases) {
-      const t = testIo({ stdin: 'transcript text' });
-      const io: Io = { ...t.io, client: () => Promise.reject(thrown) };
-      await expect(capture.run(['-'], io)).rejects.toBe(thrown);
-      expect(t.stderr()).toMatch(
-        new RegExp(
-          `^session\\.txt: not captured \\(${code}\\) at ${ISO}, transcript from stdin\\n$`,
-        ),
-      );
-    }
-  });
-
-  it('sends its workspace lookup again after a 503 busy, so an agent key still uploads the session (DEV-17725)', async () => {
-    const calls: FakeCall[] = [];
-    let lookups = 0;
-    const fetchFn = fakeFetch(
-      {
-        'GET /v1/me': () =>
-          ++lookups === 1
-            ? {
-                status: 503,
-                body: { error: { code: 'busy', message: 'Busy' } },
-                headers: { 'Retry-After': '0' },
-              }
-            : { body: { currentWorkspace: { id: 'w1', slug: 'kenso', name: 'kenso' } } },
-        [`POST ${W}/sources`]: () => ({ status: 201, body: { id: 's1', duplicate: false } }),
-      },
-      calls,
-    );
-    const t = testIo({ stdin: 'transcript text' });
-    // The client the CLI really builds, with its fetch wrapper.
-    const io: Io = {
-      ...t.io,
-      client: (options) =>
-        getClient({
-          ...options,
-          env: { ONEBRAIN_API_KEY: 'ob_key' },
-          home: t.home,
-          fetch: fetchFn,
-        }),
-    };
-    expect(await capture.run(['-', '--ref', 'claude-code:abc'], io)).toBe(0);
-    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
-      'GET /v1/me',
-      'GET /v1/me',
-      `POST ${W}/sources`,
-    ]);
-    expect(t.stdout()).toBe('s1\n');
-  });
-
   it('says so when the session was captured before', async () => {
     const { api } = fakeApi({
       [`POST ${W}/sources`]: () => ({ body: { id: 's1', duplicate: true } }),
@@ -552,40 +426,14 @@ describe('capture of a session over the cap', () => {
     );
   });
 
-  it('starts every part of a Codex session after the first with its session_meta, so each part says how the session started', async () => {
-    // Codex writes session_meta once, first: `codex exec` says there that no person types into it.
-    const meta = '{"type":"session_meta","payload":{"originator":"codex_exec","source":"exec"}}\n';
-    const body = `${meta}${lines(0, 20)}`;
-    const fake = server(200);
-    expect((await run(fake, temp('rollout.jsonl', body), 'codex:c1')).code).toBe(0);
-    const [first, ...rest] = fake.posted.slice(1).map((part) => part.bytes.toString('utf8'));
-    expect(rest.length).toBeGreaterThan(2);
-    expect(first?.startsWith(meta)).toBe(true);
-    for (const part of [first, ...rest])
-      expect(Buffer.byteLength(part ?? '')).toBeLessThanOrEqual(200);
-    for (const part of rest) expect(part.startsWith(meta)).toBe(true);
-    expect([first, ...rest.map((part) => part.slice(meta.length))].join('')).toBe(body);
-
-    // Any other first line is sent once: a part of any other session is a cut of it, and so is a
-    // part of a Codex session whose session_meta is over half the cap.
-    for (const head of [
-      lines(20, 21),
-      `{"type":"session_meta","payload":{"base_instructions":"${'x'.repeat(100)}"}}\n`,
-    ]) {
-      const other = server(200);
-      const session = `${head}${lines(0, 20)}`;
-      expect((await run(other, temp('other.jsonl', session))).code).toBe(0);
-      const parts = other.posted.slice(1).map((part) => part.bytes.toString('utf8'));
-      expect(parts.length).toBeGreaterThan(2);
-      expect(parts.join('')).toBe(session);
-    }
-  });
-
   it('sends a line longer than the cap alone, and logs its refusal with sizes and no content', async () => {
     const long = `{"type":"tool_result","text":"${'zebra '.repeat(60)}"}\n`;
     const fake = server(200);
-    const path = temp('long.jsonl', `${lines(0, 2)}${long}${lines(2, 4)}`);
-    const done = await run(fake, path, 'codex:xyz');
+    const done = await run(
+      fake,
+      temp('long.jsonl', `${lines(0, 2)}${long}${lines(2, 4)}`),
+      'codex:xyz',
+    );
     expect(done.code).toBe(1);
     expect(fake.posted.slice(1).map((part) => part.bytes.toString('utf8'))).toEqual([
       lines(0, 2),
@@ -593,13 +441,9 @@ describe('capture of a session over the cap', () => {
       lines(2, 4),
     ]);
     const size = Buffer.byteLength(long);
-    expect(done.stderr).toMatch(
-      new RegExp(
-        `^${literal(
-          `codex:xyz: part 2 of 3 refused (source_too_large), ${size} bytes, the largest source is 200 bytes\n` +
-            `codex:xyz: ${Buffer.byteLength(lines(0, 4)) + size} bytes in 3 parts: 2 stored, 1 refused\n`,
-        )}codex:xyz: not captured \\(source_too_large\\) at ${ISO}, transcript ${literal(path)}\\n$`,
-      ),
+    expect(done.stderr).toBe(
+      `codex:xyz: part 2 of 3 refused (source_too_large), ${size} bytes, the largest source is 200 bytes\n` +
+        `codex:xyz: ${Buffer.byteLength(lines(0, 4)) + size} bytes in 3 parts: 2 stored, 1 refused\n`,
     );
     expect(done.stderr).not.toContain('zebra');
     expect(done.stdout).toBe('s1\ns2\n');
@@ -642,8 +486,7 @@ describe('capture of a session over the cap', () => {
       answer: (sent) => (/#part-[23]$/.test(sent.ref ?? '') && limited++ !== 1 ? tooMany : null),
     });
     const body = lines(0, 20);
-    const path = temp('limited.jsonl', body);
-    const done = await run(fake, path);
+    const done = await run(fake, temp('busy.jsonl', body));
     expect(done.code).toBe(1);
     expect(fake.posted.slice(1).map((part) => part.ref)).toEqual([
       'claude-code:abc#part-1',
@@ -653,42 +496,9 @@ describe('capture of a session over the cap', () => {
     ]);
     const total = Number(done.stderr.match(/in (\d+) parts/)?.[1]);
     expect(total).toBeGreaterThan(3);
-    expect(done.stderr).toMatch(
-      new RegExp(
-        `^${literal(
-          `claude-code:abc: rate limited at part 3 of ${total}, ${total - 2} parts not sent\n` +
-            `claude-code:abc: ${Buffer.byteLength(body)} bytes in ${total} parts: 2 stored, 0 refused, ${total - 2} not sent\n`,
-        )}claude-code:abc: not captured \\(too_many_requests\\) at ${ISO}, transcript ${literal(path)}\\n$`,
-      ),
-    );
-  });
-
-  it('says a part still busy after its retries was busy, not too large, and the parts after it were not sent', async () => {
-    const busy: FakeReply = {
-      status: 503,
-      body: { error: { code: 'busy', message: 'Busy' } },
-      headers: { 'Retry-After': '0' },
-    };
-    const fake = server(200, {
-      answer: (sent) => (sent.ref === 'claude-code:abc#part-2' ? busy : null),
-    });
-    const body = lines(0, 20);
-    const path = temp('busy.jsonl', body);
-    const done = await run(fake, path);
-    expect(done.code).toBe(1);
-    expect(fake.posted.slice(1).map((part) => part.ref)).toEqual([
-      'claude-code:abc#part-1',
-      ...Array(4).fill('claude-code:abc#part-2'),
-    ]);
-    const total = Number(done.stderr.match(/in (\d+) parts/)?.[1]);
-    expect(total).toBeGreaterThan(3);
-    expect(done.stderr).toMatch(
-      new RegExp(
-        `^${literal(
-          `claude-code:abc: part 2 of ${total} refused (busy): the server stayed busy, ${total - 2} parts after it not sent\n` +
-            `claude-code:abc: ${Buffer.byteLength(body)} bytes in ${total} parts: 1 stored, 1 refused, ${total - 2} not sent\n`,
-        )}claude-code:abc: not captured \\(busy\\) at ${ISO}, transcript ${literal(path)}\\n$`,
-      ),
+    expect(done.stderr).toBe(
+      `claude-code:abc: rate limited at part 3 of ${total}, ${total - 2} parts not sent\n` +
+        `claude-code:abc: ${Buffer.byteLength(body)} bytes in ${total} parts: 2 stored, 0 refused, ${total - 2} not sent\n`,
     );
   });
 

@@ -1,7 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CliError } from '../client.ts';
-import type { ContextHooks } from './index.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -10,13 +9,9 @@ export const hasFolder = (home: string, folder: string): boolean => existsSync(j
 const START = '# >>> onebrain (managed by onebrain init) >>>';
 const END = '# <<< onebrain <<<';
 
-/** Files this process created: they hold only what onebrain wrote, so there is nothing to back up. */
-const created = new Set<string>();
-
-/** Copies an existing file to `<file>.onebrain-backup` once (unless this process created it), then writes `content`. */
+/** Copies an existing file to `<file>.onebrain-backup` once, then writes `content`. */
 function write(path: string, content: string): void {
-  if (!existsSync(path)) created.add(path);
-  else if (!created.has(path) && !existsSync(`${path}.onebrain-backup`)) {
+  if (existsSync(path) && !existsSync(`${path}.onebrain-backup`)) {
     copyFileSync(path, `${path}.onebrain-backup`);
   }
   mkdirSync(dirname(path), { recursive: true });
@@ -54,17 +49,10 @@ export function child(doc: Doc, key: string): Doc {
 
 /**
  * Puts `command` under `hooks.<event>` in the `{ hooks: [{ type: 'command', command }] }` shape that
- * Claude Code, Codex and Gemini CLI share. An entry already holding `marker` (' init hook <client>',
- * or a contextMarkers one) is replaced in place, so running init again adds nothing. `extra` holds
- * more fields of the handler, such as its timeout, written on insert and on replace.
+ * Claude Code, Codex and Gemini CLI share. An entry already running `init hook <client>` is replaced
+ * in place, so running init again adds nothing.
  */
-export function upsertNestedHook(
-  doc: Doc,
-  event: string,
-  command: string,
-  marker: string,
-  extra: Doc = {},
-): void {
+export function upsertNestedHook(doc: Doc, event: string, command: string, marker: string): void {
   const hooks = child(doc, 'hooks');
   const groups = Array.isArray(hooks[event]) ? (hooks[event] as Doc[]) : [];
   hooks[event] = groups;
@@ -73,20 +61,11 @@ export function upsertNestedHook(
     for (const handler of handlers) {
       if (typeof handler.command === 'string' && handler.command.includes(marker)) {
         handler.command = command;
-        Object.assign(handler, extra);
         return;
       }
     }
   }
-  groups.push({ hooks: [{ type: 'command', command, ...extra }] });
-}
-
-/** The hooks' own time limits, in seconds: the backstop when the CLI misses its own deadline (a slow start). */
-export const HOOK_TIMEOUT_S = { start: 5, prompt: 3 } as const;
-
-/** What marks the session-start and prompt hooks init wrote for a client, as ' init hook <client>' marks the session-end one. */
-export function contextMarkers(client: string): ContextHooks {
-  return { start: ` context --hook ${client}`, prompt: ` recall --hook ${client}` };
+  groups.push({ hooks: [{ type: 'command', command }] });
 }
 
 /** A JSON object file, or null when it is missing or not one. Never throws. */

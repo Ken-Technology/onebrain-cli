@@ -1,18 +1,7 @@
 import { parseArgs } from 'node:util';
 import { type Command, unwrap } from '../client.ts';
 
-const USAGE = 'Usage: onebrain remember <text...|-> [--folder <path>] [--private] [--kind <kind>]';
-// MEMORY_KINDS on the API's side.
-const KINDS = [
-  'fact',
-  'decision',
-  'preference',
-  'procedure',
-  'correction',
-  'event',
-  'opinion',
-] as const;
-type Kind = (typeof KINDS)[number];
+const USAGE = 'Usage: onebrain remember <text...|-> [--folder <path>] [--private]';
 
 export default {
   name: 'remember',
@@ -21,19 +10,11 @@ export default {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: {
-        folder: { type: 'string' },
-        private: { type: 'boolean' },
-        kind: { type: 'string' },
-      },
+      options: { folder: { type: 'string' }, private: { type: 'boolean' } },
     });
     const folder = values.folder?.replace(/^[\s/]+|[\s/]+$/g, '');
     if (values.private && folder && folder !== 'me' && !folder.startsWith('me/')) {
       io.stderr(`A private memory has no folder or one under me/: ${values.folder} is shared.\n`);
-      return 2;
-    }
-    if (values.kind !== undefined && !KINDS.includes(values.kind as Kind)) {
-      io.stderr(`--kind is one of ${KINDS.join(', ')}.\n${USAGE}\n`);
       return 2;
     }
     const given = positionals.join(' ');
@@ -49,7 +30,6 @@ export default {
         text,
         ...(values.folder ? { folder: values.folder } : {}),
         ...(values.private ? { visibility: 'private' as const } : {}),
-        ...(values.kind ? { kind: values.kind as Kind } : {}),
       },
     });
     const saved = unwrap(result);

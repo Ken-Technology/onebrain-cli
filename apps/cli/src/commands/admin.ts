@@ -1,7 +1,6 @@
 import { CliError, type Command, type Io } from '../client.ts';
 import { run as access } from './admin/access.ts';
 import { run as agents } from './admin/agents.ts';
-import { run as erase } from './admin/erase.ts';
 import { run as folders } from './admin/folders.ts';
 import { run as grants } from './admin/grants.ts';
 import { run as groups } from './admin/groups.ts';
@@ -20,7 +19,6 @@ const areas: Record<string, (args: string[], io: Io) => Promise<number>> = {
   grants,
   access,
   loop,
-  erase,
 };
 
 const usage = `Manage a workspace: members, groups, agents, keys, folders, grants, access and the learning loop

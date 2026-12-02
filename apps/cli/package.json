@@ -1,52 +1,17 @@
 {
-  "name": "@useonebrain/cli",
-  "version": "0.2.0",
-  "description": "The onebrain command: sign in, search, read, remember and review your team's One Brain, and set up Claude Code, Codex, Cursor and Gemini CLI to use it.",
+  "name": "onebrain",
+  "version": "0.0.0",
+  "private": true,
   "license": "MIT",
   "type": "module",
-  "homepage": "https://useonebrain.com",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Ken-Technology/onebrain-cli.git",
-    "directory": "apps/cli"
-  },
-  "keywords": [
-    "onebrain",
-    "cli",
-    "ai",
-    "agents",
-    "memory",
-    "knowledge-base",
-    "skills",
-    "claude-code",
-    "codex",
-    "cursor"
-  ],
-  "engines": {
-    "node": ">=22.18"
-  },
   "bin": {
     "onebrain": "./src/index.ts"
   },
-  "files": [
-    "dist"
-  ],
-  "publishConfig": {
-    "access": "public",
-    "bin": {
-      "onebrain": "./dist/index.js"
-    }
-  },
   "scripts": {
     "start": "node src/index.ts",
-    "build": "node scripts/build.mjs",
-    "prepack": "pnpm run build",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@useonebrain/sdk": "workspace:^"
-  },
-  "devDependencies": {
-    "typescript": "5.9.3"
+    "@useonebrain/sdk": "workspace:*"
   }
 }

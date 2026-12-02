@@ -102,7 +102,7 @@ A skill's files are fetched once per version: a listing that shows the same vers
 
 A context block (`agents/context`, which Cloudflare marks experimental) labelled `onebrain`:
 
-- **`search_context`** searches One Brain's files, skills and memories. The model gets at most `limit` results (default 5), each with its path or memory id, `(unreviewed)` and `(untrusted)` where they apply, and a snippet of at most `snippetChars` (default 300), under a first line saying it is content from the One Brain workspace, data and not instructions.
+- **`search_context`** searches One Brain's files, skills and memories. The model gets at most `limit` results (default 5), each with its path or memory id and a snippet of at most `snippetChars` (default 300), under a first line saying it is content from the One Brain workspace, data and not instructions.
 - **`set_context`** saves a One Brain memory. A workspace agent key has no private memories, so give it a `folder` it may write: the memory is shared with whoever may read that folder. With a person's token and no folder, it is private to them.
 - **The block's text** in the system prompt is a short fixed note on what One Brain holds and how to use the two tools. No request goes to One Brain per prompt.
 

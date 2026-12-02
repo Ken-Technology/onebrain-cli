@@ -9,335 +9,9 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer"
-      },
-      "session": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "__Host-ob_session"
       }
     },
     "schemas": {
-      "Error": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              },
-              "currentVersion": {
-                "type": "integer",
-                "description": "On 409: the version the file is at"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "write",
-                  "search"
-                ],
-                "description": "On 429 too_many_requests: the limit the key is over"
-              },
-              "limit": {
-                "type": "integer",
-                "description": "On 429 too_many_requests: calls of that kind allowed a minute. On 413 file_too_large from PUT files/original: the largest size in bytes that reason allows"
-              },
-              "retryAfterSeconds": {
-                "type": "integer",
-                "description": "On 429 too_many_requests: seconds to wait, as in Retry-After"
-              },
-              "sizeBytes": {
-                "type": "integer",
-                "description": "On 413 file_too_large and source_too_large: the size of the body in UTF-8 bytes"
-              },
-              "maxBytes": {
-                "type": "integer",
-                "description": "On 413 file_too_large and source_too_large: the largest body this server stores"
-              },
-              "reason": {
-                "type": "string",
-                "enum": [
-                  "large_deletions",
-                  "own_proposal",
-                  "not_reviewer",
-                  "path_taken",
-                  "name_taken",
-                  "cannot_write",
-                  "unsupported_type",
-                  "type_mismatch",
-                  "macro",
-                  "in_skill",
-                  "original",
-                  "quota",
-                  "storage_full",
-                  "email_unverified",
-                  "task_state",
-                  "tentative",
-                  "secrets"
-                ],
-                "description": "On 403 key_paused: why the key is paused (large_deletions). On 403 forbidden from an accept or a dismiss: own_proposal, the caller asked for this review; not_reviewer, the folder has reviewers and the caller is not one. On 409 conflict from a restore: path_taken, a live node holds the path; name_taken, a live skill holds the name. On 409 conflict from PUT reviewers: cannot_write, that reviewer cannot write there. On 400 invalid_request from PUT files/original: unsupported_type, type_mismatch, macro, in_skill; secrets, a board whose text had something redacted that its JSON cannot be masked to hide. On 413 file_too_large from PUT files/original: original, the bytes are over ORIGINAL_MAX_BYTES; quota, the workspace's originals are full; storage_full, the server's disk is near full. On 403 not_invited: email_unverified, the identity provider has not verified the email the caller signed in with, so no membership was claimed. On 400 invalid_request from POST memories: task_state, the text is the state of a task and not knowledge; tentative, the text is a guess"
-              },
-              "pausedAt": {
-                "type": "string",
-                "format": "date-time",
-                "description": "On 403 key_paused: when the key was paused"
-              },
-              "access": {
-                "type": "object",
-                "additionalProperties": {},
-                "description": "On 403 and 404: why access was refused, and what would help"
-              },
-              "forgottenId": {
-                "type": "string",
-                "format": "uuid",
-                "description": "On 409 forgotten: the forgotten memory the save matches"
-              },
-              "duplicateOf": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "file"
-                    ]
-                  },
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "id",
-                  "path"
-                ],
-                "description": "On 409 already_known: the file that already says it"
-              },
-              "keptPercent": {
-                "type": "integer",
-                "description": "On 409 large_deletion: the share of the file the write would keep, 0 to 100"
-              },
-              "path": {
-                "type": "string",
-                "description": "On 409 large_deletion: the file the write would cut. On 422 untrusted_content: the file the write was refused for"
-              }
-            },
-            "required": [
-              "code",
-              "message"
-            ]
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
-      "SessionExchange": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string",
-            "description": "The bearer for every other route. Kept in the page only, never stored"
-          },
-          "expiresIn": {
-            "type": "integer",
-            "description": "Seconds the bearer is good for"
-          },
-          "me": {
-            "$ref": "#/components/schemas/Me"
-          }
-        },
-        "required": [
-          "token",
-          "expiresIn",
-          "me"
-        ]
-      },
-      "Me": {
-        "type": "object",
-        "properties": {
-          "principal": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "user",
-                  "agent"
-                ]
-              },
-              "displayName": {
-                "type": "string"
-              },
-              "email": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "title": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "timezone": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "kind",
-              "displayName",
-              "email"
-            ]
-          },
-          "actsFor": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "displayName": {
-                "type": "string"
-              },
-              "email": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "displayName",
-              "email"
-            ]
-          },
-          "currentWorkspace": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "name"
-            ]
-          },
-          "workspaces": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "slug": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "organizationId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "orgRole": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "enum": [
-                    "owner",
-                    "admin",
-                    "member",
-                    null
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "slug",
-                "name",
-                "role"
-              ]
-            }
-          },
-          "organizations": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": "string",
-                  "enum": [
-                    "owner",
-                    "admin",
-                    "member"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "role"
-              ]
-            },
-            "description": "The organizations the principal belongs to"
-          }
-        },
-        "required": [
-          "principal",
-          "actsFor",
-          "currentWorkspace",
-          "workspaces",
-          "organizations"
-        ]
-      },
       "Node": {
         "type": "object",
         "properties": {
@@ -472,14 +146,6 @@
             ],
             "format": "date",
             "description": "A date, YYYY-MM-DD"
-          },
-          "confidence": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "overdue": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -536,6 +202,87 @@
           "version",
           "mediaType",
           "sizeBytes"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "currentVersion": {
+                "type": "integer",
+                "description": "On 409: the version the file is at"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "write",
+                  "search"
+                ],
+                "description": "On 429 too_many_requests: the limit the key is over"
+              },
+              "limit": {
+                "type": "integer",
+                "description": "On 429 too_many_requests: calls of that kind allowed a minute. On 413 file_too_large from PUT files/original: the largest size in bytes that reason allows"
+              },
+              "retryAfterSeconds": {
+                "type": "integer",
+                "description": "On 429 too_many_requests: seconds to wait, as in Retry-After"
+              },
+              "sizeBytes": {
+                "type": "integer",
+                "description": "On 413 file_too_large and source_too_large: the size of the body in UTF-8 bytes"
+              },
+              "maxBytes": {
+                "type": "integer",
+                "description": "On 413 file_too_large and source_too_large: the largest body this server stores"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "large_deletions",
+                  "own_proposal",
+                  "not_reviewer",
+                  "path_taken",
+                  "name_taken",
+                  "cannot_write",
+                  "unsupported_type",
+                  "type_mismatch",
+                  "macro",
+                  "in_skill",
+                  "original",
+                  "quota",
+                  "storage_full",
+                  "email_unverified"
+                ],
+                "description": "On 403 key_paused: why the key is paused (large_deletions). On 403 forbidden from an accept or a dismiss: own_proposal, the caller asked for this review; not_reviewer, the folder has reviewers and the caller is not one. On 409 conflict from a restore: path_taken, a live node holds the path; name_taken, a live skill holds the name. On 409 conflict from PUT reviewers: cannot_write, that reviewer cannot write there. On 400 invalid_request from PUT files/original: unsupported_type, type_mismatch, macro, in_skill. On 413 file_too_large from PUT files/original: original, the bytes are over ORIGINAL_MAX_BYTES; quota, the workspace's originals are full; storage_full, the server's disk is near full. On 403 not_invited: email_unverified, the identity provider has not verified the email the caller signed in with, so no membership was claimed"
+              },
+              "pausedAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "On 403 key_paused: when the key was paused"
+              },
+              "access": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "On 403 and 404: why access was refused, and what would help"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "error"
         ]
       },
       "CreateFolderBody": {
@@ -998,8 +745,7 @@
               "unreviewed",
               "accepted",
               "rejected",
-              "retired",
-              "archived"
+              "retired"
             ]
           },
           "validFrom": {
@@ -1031,8 +777,6 @@
               "preference",
               "procedure",
               "correction",
-              "event",
-              "opinion",
               null
             ]
           },
@@ -1085,56 +829,6 @@
               "null"
             ],
             "format": "date-time"
-          },
-          "sourceTier": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 6,
-            "description": "How close the source is to a person's own word: 1 a person or an upload, 2 tool output, 3 a conversation, 4 an agent's save, 5 an import, 6 untrusted"
-          },
-          "confidence": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "untrusted": {
-            "type": "boolean"
-          },
-          "verification": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "waiting",
-              "capped",
-              "supported",
-              "unsupported",
-              "no_evidence",
-              null
-            ]
-          },
-          "archivedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "merged": {
-            "type": "boolean",
-            "description": "On POST memories: this save was added to the memory as evidence"
-          },
-          "linkedTo": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Memories in other folders that say the same"
-          },
-          "why": {
-            "$ref": "#/components/schemas/Why"
           }
         },
         "required": [
@@ -1168,11 +862,6 @@
               "null"
             ],
             "maxLength": 500
-          },
-          "batch": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The import run this source came from: one uuid per run, the same on every source it saves. DELETE sources?batch= removes them together"
           }
         },
         "required": [
@@ -1203,134 +892,6 @@
           "sourceKind",
           "quote",
           "at"
-        ]
-      },
-      "Why": {
-        "type": "object",
-        "properties": {
-          "tier": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 6
-          },
-          "corroboration": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "confidence": {
-            "type": "number"
-          },
-          "parts": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "number"
-            },
-            "description": "What each part adds: tier, verification, corroboration, use, reach, outcomes, overdue"
-          },
-          "sources": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "sourceId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "kind": {
-                  "type": "string"
-                },
-                "at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "quote": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "sourceId",
-                "kind",
-                "at",
-                "quote"
-              ]
-            }
-          },
-          "use": {
-            "type": "object",
-            "properties": {
-              "shown": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "reads": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "cited": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "reach": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "lastUsedAt": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "shown",
-              "reads",
-              "cited",
-              "reach",
-              "lastUsedAt"
-            ]
-          },
-          "links": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "type": {
-                  "type": "string",
-                  "enum": [
-                    "duplicate",
-                    "contradicts",
-                    "supersedes",
-                    "superseded_by",
-                    "cited_by"
-                  ]
-                },
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "type"
-              ]
-            }
-          }
-        },
-        "required": [
-          "tier",
-          "corroboration",
-          "confidence",
-          "parts",
-          "sources",
-          "use",
-          "links"
         ]
       },
       "File": {
@@ -1399,30 +960,6 @@
               }
             ],
             "description": "The original this version reads from: the newest one at or before it; null when there is none"
-          },
-          "why": {
-            "$ref": "#/components/schemas/Why"
-          },
-          "confidence": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "overdue": {
-            "type": "boolean"
-          },
-          "originalKept": {
-            "type": "boolean",
-            "enum": [
-              false
-            ],
-            "description": "On an upload: false when the bytes were not kept, see reason"
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "secrets"
-            ]
           }
         },
         "required": [
@@ -1463,9 +1000,7 @@
               "pending",
               "accepted",
               "dismissed",
-              "superseded",
-              "deferred",
-              "dropped"
+              "superseded"
             ]
           },
           "citations": {
@@ -1556,80 +1091,6 @@
           "private": {
             "type": "boolean",
             "description": "Still private to its owner, the caller: only they see it, and they may always accept it (which shares it) or dismiss it, whoever the reviewers are and whether or not they may write the file"
-          },
-          "origin": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "draft",
-              "new_file",
-              "new_skill",
-              "fix",
-              "reverify",
-              "revert",
-              null
-            ]
-          },
-          "dropReason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "unsupported",
-              "low_confidence",
-              "verifier_error",
-              "writers",
-              "link",
-              "large_deletion",
-              "evidence",
-              "moved",
-              "quarantine",
-              "script",
-              "skill_check",
-              null
-            ]
-          },
-          "deferredReason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "gate",
-              "uncalibrated",
-              "cap",
-              "endpoint",
-              "skill",
-              null
-            ]
-          },
-          "appliedVersion": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "revertedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "revertReason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "feedback",
-              "outcome",
-              "superseded",
-              null
-            ]
           }
         },
         "required": [
@@ -1861,18 +1322,6 @@
           "validFrom": {
             "type": "string",
             "format": "date-time"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "fact",
-              "decision",
-              "preference",
-              "procedure",
-              "correction",
-              "event",
-              "opinion"
-            ]
           }
         },
         "required": [
@@ -1918,8 +1367,7 @@
             "enum": [
               "file",
               "skill",
-              "memory",
-              "person"
+              "memory"
             ]
           },
           "path": {
@@ -1935,8 +1383,7 @@
             "type": "string",
             "enum": [
               "accepted",
-              "unreviewed",
-              "archived"
+              "unreviewed"
             ]
           },
           "source": {
@@ -1968,42 +1415,6 @@
             "type": [
               "string",
               "null"
-            ]
-          },
-          "confidence": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "sourceTier": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 6,
-            "description": "How close the source is to a person's own word: 1 a person or an upload, 2 tool output, 3 a conversation, 4 an agent's save, 5 an import, 6 untrusted"
-          },
-          "untrusted": {
-            "type": "boolean"
-          },
-          "overdue": {
-            "type": "boolean"
-          },
-          "verify": {
-            "type": "boolean",
-            "description": "Worth checking against its source before relying on it"
-          },
-          "archived": {
-            "type": "boolean"
-          },
-          "memoryKind": {
-            "type": "string",
-            "enum": [
-              "fact",
-              "decision",
-              "preference",
-              "procedure",
-              "correction",
-              "event",
-              "opinion"
             ]
           }
         },
@@ -2072,23 +1483,6 @@
               ]
             },
             "maxItems": 3
-          },
-          "minConfidence": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "scope": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1024
-            },
-            "maxItems": 20
-          },
-          "includeArchived": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -2616,21 +2010,183 @@
           }
         ]
       },
-      "DeletedSources": {
+      "Me": {
         "type": "object",
         "properties": {
-          "sources": {
-            "type": "integer",
-            "minimum": 0
+          "principal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "agent"
+                ]
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timezone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "displayName",
+              "email"
+            ]
           },
-          "memories": {
-            "type": "integer",
-            "minimum": 0
+          "actsFor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "email"
+            ]
+          },
+          "currentWorkspace": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "name"
+            ]
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "organizationId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "orgRole": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "owner",
+                    "admin",
+                    "member",
+                    null
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "slug",
+                "name",
+                "role"
+              ]
+            }
+          },
+          "organizations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "admin",
+                    "member"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "role"
+              ]
+            },
+            "description": "The organizations the principal belongs to"
           }
         },
         "required": [
-          "sources",
-          "memories"
+          "principal",
+          "actsFor",
+          "currentWorkspace",
+          "workspaces",
+          "organizations"
         ]
       },
       "SetCurrentWorkspaceBody": {
@@ -2726,13 +2282,6 @@
               "string",
               "null"
             ]
-          },
-          "globalPaths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The folders every scoped search and brief also reads; to admins only"
           }
         },
         "required": [
@@ -3899,13 +3448,6 @@
               null
             ],
             "description": "The caller's own role; null for a workspace-owned agent"
-          },
-          "globalPaths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The folders every scoped search and brief also reads; to admins only"
           }
         },
         "required": [
@@ -3935,16 +3477,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
-          },
-          "globalPaths": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1024
-            },
-            "maxItems": 20,
-            "description": "The folders every scoped search and brief also reads: shared folder paths, not under me/. An empty list clears them."
           }
         }
       },
@@ -4114,10 +3646,6 @@
                 },
                 "hasServerKey": {
                   "type": "boolean"
-                },
-                "verifierCalibrated": {
-                  "type": "boolean",
-                  "description": "Whether this endpoint has a recorded calibration as a verifier. The loop applies a change by itself only through a calibrated one"
                 }
               },
               "required": [
@@ -4125,8 +3653,7 @@
                 "shape",
                 "model",
                 "batch",
-                "hasServerKey",
-                "verifierCalibrated"
+                "hasServerKey"
               ]
             },
             "description": "The model endpoints this server's operator lists. Choosing one sends it the text of the sessions and files the loop reads, private ones included"
@@ -4216,33 +3743,6 @@
               },
               "applied": {
                 "type": "integer"
-              },
-              "deferred": {
-                "type": "integer"
-              },
-              "dropped": {
-                "type": "integer"
-              },
-              "deferredByReason": {
-                "type": "object",
-                "properties": {
-                  "gate": {
-                    "type": "integer"
-                  },
-                  "uncalibrated": {
-                    "type": "integer"
-                  },
-                  "cap": {
-                    "type": "integer"
-                  },
-                  "endpoint": {
-                    "type": "integer"
-                  },
-                  "skill": {
-                    "type": "integer"
-                  }
-                },
-                "description": "The deferred ones by why they wait: gate (not checked yet, or an answer it could not use), uncalibrated (the verifier has no calibration yet), cap, endpoint, skill"
               }
             },
             "required": [
@@ -4427,15 +3927,6 @@
               "null"
             ],
             "format": "date-time"
-          },
-          "deferred": {
-            "type": "integer"
-          },
-          "dropped": {
-            "type": "integer"
-          },
-          "applied": {
-            "type": "integer"
           }
         },
         "required": [
@@ -4969,237 +4460,6 @@
           "people"
         ]
       },
-      "Quality": {
-        "type": "object",
-        "properties": {
-          "days": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "rates": {
-            "type": "object",
-            "properties": {
-              "hit": {
-                "type": "object",
-                "properties": {
-                  "numerator": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "denominator": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "numerator",
-                  "denominator"
-                ]
-              },
-              "usedAfterRecall": {
-                "type": "object",
-                "properties": {
-                  "numerator": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "denominator": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "numerator",
-                  "denominator"
-                ]
-              },
-              "correction": {
-                "type": "object",
-                "properties": {
-                  "numerator": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "denominator": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "numerator",
-                  "denominator"
-                ]
-              },
-              "staleUse": {
-                "type": "object",
-                "properties": {
-                  "numerator": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "denominator": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "numerator",
-                  "denominator"
-                ]
-              },
-              "revert": {
-                "type": "object",
-                "properties": {
-                  "numerator": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "denominator": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "numerator",
-                  "denominator"
-                ]
-              },
-              "accuracy": {
-                "type": "object",
-                "properties": {
-                  "numerator": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "denominator": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "numerator",
-                  "denominator"
-                ]
-              }
-            },
-            "required": [
-              "hit",
-              "usedAfterRecall",
-              "correction",
-              "staleUse",
-              "revert",
-              "accuracy"
-            ]
-          },
-          "junk": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "writerKind": {
-                  "type": "string"
-                },
-                "sourceKind": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "numerator": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "denominator": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "writerKind",
-                "sourceKind",
-                "numerator",
-                "denominator"
-              ]
-            }
-          },
-          "byFolder": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "accuracy": {
-                  "type": "object",
-                  "properties": {
-                    "numerator": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "denominator": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "numerator",
-                    "denominator"
-                  ]
-                }
-              },
-              "required": [
-                "path",
-                "accuracy"
-              ]
-            }
-          },
-          "byConfidence": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "from": {
-                  "type": "number"
-                },
-                "to": {
-                  "type": "number"
-                },
-                "accuracy": {
-                  "type": "object",
-                  "properties": {
-                    "numerator": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "denominator": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "numerator",
-                    "denominator"
-                  ]
-                }
-              },
-              "required": [
-                "from",
-                "to",
-                "accuracy"
-              ]
-            },
-            "description": "The accuracy judge's labels on memories by the memory's confidence when judged, in four bands: below 0.3, 0.3 to 0.6, 0.6 to 0.75, 0.75 and up. A change has no confidence and is not counted"
-          }
-        },
-        "required": [
-          "days",
-          "rates",
-          "junk",
-          "byFolder",
-          "byConfidence"
-        ]
-      },
       "CaptureConfig": {
         "type": "object",
         "properties": {
@@ -5246,1183 +4506,11 @@
           "expiresAt",
           "listenUrl"
         ]
-      },
-      "Brief": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string",
-            "description": "What a session-start hook prints"
-          },
-          "tokens": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "budget": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "scope": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "decision",
-                    "memory",
-                    "file",
-                    "skill"
-                  ]
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "confidence": {
-                  "type": "number"
-                },
-                "verify": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "kind",
-                "id"
-              ]
-            }
-          },
-          "generatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "cached": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "text",
-          "tokens",
-          "budget",
-          "scope",
-          "items",
-          "generatedAt",
-          "cached"
-        ]
-      },
-      "Digest": {
-        "type": "object",
-        "properties": {
-          "week": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "to": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "applied": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "improvementId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "path": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "version": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "undo": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "path": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "path",
-                        "version"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "path": {
-                          "type": "string"
-                        },
-                        "delete": {
-                          "type": "boolean",
-                          "enum": [
-                            true
-                          ]
-                        }
-                      },
-                      "required": [
-                        "path",
-                        "delete"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "What undoes the change: { path, version } is what POST files/restore takes; { path, delete: true }, for a change that created the file, is DELETE nodes with that path. Null when the file has changed since: the undo would take that later change too"
-                },
-                "revertedAt": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "revertReason": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "enum": [
-                    "feedback",
-                    "outcome",
-                    "superseded",
-                    null
-                  ]
-                }
-              },
-              "required": [
-                "improvementId",
-                "path",
-                "title",
-                "at",
-                "version",
-                "undo",
-                "revertedAt",
-                "revertReason"
-              ]
-            }
-          },
-          "dropped": {
-            "type": "object",
-            "properties": {
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "byReason": {
-                "type": "object",
-                "properties": {
-                  "unsupported": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "low_confidence": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "verifier_error": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "writers": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "link": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "large_deletion": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "evidence": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "moved": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "quarantine": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "script": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "skill_check": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              },
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "improvementId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string",
-                      "enum": [
-                        "unsupported",
-                        "low_confidence",
-                        "verifier_error",
-                        "writers",
-                        "link",
-                        "large_deletion",
-                        "evidence",
-                        "moved",
-                        "quarantine",
-                        "script",
-                        "skill_check"
-                      ]
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "proposedByKind": {
-                      "type": "string",
-                      "enum": [
-                        "loop",
-                        "agent",
-                        "user"
-                      ],
-                      "description": "Who made the change: the loop, another agent (an AI client), or a person. A gate drops all three"
-                    }
-                  },
-                  "required": [
-                    "improvementId",
-                    "path",
-                    "reason",
-                    "at",
-                    "proposedByKind"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "total",
-              "byReason",
-              "items"
-            ]
-          },
-          "deferred": {
-            "type": "object",
-            "properties": {
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "byReason": {
-                "type": "object",
-                "properties": {
-                  "gate": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "uncalibrated": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "cap": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "endpoint": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "skill": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              }
-            },
-            "required": [
-              "total",
-              "byReason"
-            ],
-            "description": "What the gates hold now, whatever the week, by why it waits: gate (not checked yet), uncalibrated (the verifier has no calibration yet), cap, endpoint, skill"
-          },
-          "merges": {
-            "type": "object",
-            "properties": {
-              "count": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "count"
-            ]
-          },
-          "archives": {
-            "type": "object",
-            "properties": {
-              "count": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "count"
-            ]
-          },
-          "contradictions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "memoryId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "otherId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "confidence": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "memoryId",
-                "otherId",
-                "confidence"
-              ]
-            }
-          },
-          "mostUsed": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "memory",
-                    "file",
-                    "skill"
-                  ]
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "uses": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "kind",
-                "id",
-                "title",
-                "uses"
-              ]
-            }
-          },
-          "accuracy": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "sampled": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "right": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "wrong": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "duplicate": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "stale": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "sensitive": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "byConfidence": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "from": {
-                      "type": "number"
-                    },
-                    "to": {
-                      "type": "number"
-                    },
-                    "sampled": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "right": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "from",
-                    "to",
-                    "sampled",
-                    "right"
-                  ]
-                },
-                "description": "The accuracy judge's labels on memories by the memory's confidence when judged, in four bands: below 0.3, 0.3 to 0.6, 0.6 to 0.75, 0.75 and up. A change has no confidence and is not counted"
-              }
-            },
-            "required": [
-              "sampled",
-              "right",
-              "wrong",
-              "duplicate",
-              "stale",
-              "sensitive",
-              "byConfidence"
-            ]
-          },
-          "private": {
-            "type": "object",
-            "properties": {
-              "applied": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "dropped": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "byReason": {
-                "type": "object",
-                "properties": {
-                  "unsupported": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "low_confidence": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "verifier_error": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "writers": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "link": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "large_deletion": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "evidence": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "moved": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "quarantine": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "script": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "skill_check": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              },
-              "archived": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "merges": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "improvementId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "version": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ]
-                    },
-                    "undo": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "path": {
-                              "type": "string"
-                            },
-                            "version": {
-                              "type": "integer"
-                            }
-                          },
-                          "required": [
-                            "path",
-                            "version"
-                          ]
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "path": {
-                              "type": "string"
-                            },
-                            "delete": {
-                              "type": "boolean",
-                              "enum": [
-                                true
-                              ]
-                            }
-                          },
-                          "required": [
-                            "path",
-                            "delete"
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "description": "What undoes the change: { path, version } is what POST files/restore takes; { path, delete: true }, for a change that created the file, is DELETE nodes with that path. Null when the file has changed since: the undo would take that later change too"
-                    },
-                    "revertedAt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "format": "date-time"
-                    },
-                    "revertReason": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "enum": [
-                        "feedback",
-                        "outcome",
-                        "superseded",
-                        null
-                      ]
-                    }
-                  },
-                  "required": [
-                    "improvementId",
-                    "path",
-                    "title",
-                    "at",
-                    "version",
-                    "undo",
-                    "revertedAt",
-                    "revertReason"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "applied",
-              "dropped",
-              "byReason",
-              "archived",
-              "merges",
-              "items"
-            ],
-            "description": "The caller's own private changes of the week: counts, the dropped ones by reason, the merges on the caller's private memories, and the applied ones listed as applied lists them, each with its undo. Never another person's"
-          }
-        },
-        "required": [
-          "week",
-          "from",
-          "to",
-          "applied",
-          "dropped"
-        ]
-      },
-      "Expert": {
-        "type": "object",
-        "properties": {
-          "principalId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
-          },
-          "score": {
-            "type": "number"
-          },
-          "files": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "memories": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "citations": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "edits": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "principalId",
-          "name",
-          "kind",
-          "score",
-          "files",
-          "memories",
-          "citations",
-          "edits"
-        ]
-      },
-      "FeedbackBody": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "memory",
-              "file",
-              "skill"
-            ]
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "verdict": {
-            "type": "string",
-            "enum": [
-              "useful",
-              "wrong",
-              "not_relevant"
-            ]
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "verdict"
-        ]
-      },
-      "Erasure": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "running",
-              "done",
-              "failed"
-            ]
-          },
-          "counts": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "memories": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "sources": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "forgotten": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "chunks": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "evidence": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "extractions": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "fileVersions": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "improvements": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "descriptions": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "skillVersions": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "memories",
-              "sources",
-              "forgotten",
-              "chunks",
-              "evidence",
-              "extractions",
-              "fileVersions",
-              "improvements",
-              "descriptions",
-              "skillVersions"
-            ],
-            "description": "What the erasure changed, once it is done: rows deleted (memories, forgotten, chunks) and columns masked (sources, evidence quotes, extraction candidates, file versions, improvements, folder descriptions, skill versions)"
-          },
-          "requestedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "finishedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "state",
-          "counts",
-          "requestedAt",
-          "finishedAt"
-        ]
-      },
-      "ErasureBody": {
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "maxLength": 320,
-            "format": "email"
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          }
-        }
       }
     },
     "parameters": {}
   },
   "paths": {
-    "/v1/session": {
-      "post": {
-        "operationId": "startSession",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "description": "Starts the web app's session from the issuer's token. Send the header X-OneBrain-Session: 1 from the web app's own page.",
-        "responses": {
-          "204": {
-            "description": "The session cookie is set (Set-Cookie)"
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests to this route from one address in a minute (too_many_requests; error.limit, error.retryAfterSeconds); try again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "42"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/session/exchange": {
-      "post": {
-        "operationId": "exchangeSession",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "description": "What a reload asks instead of signing in again. Send the header X-OneBrain-Session: 1 from the web app's own page.",
-        "responses": {
-          "200": {
-            "description": "Who the person is, and a bearer for the other routes",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExchange"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests to this route from one address in a minute (too_many_requests; error.limit, error.retryAfterSeconds); try again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "42"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/session/revoke": {
-      "post": {
-        "operationId": "revokeSession",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "description": "Sign-out. Send the header X-OneBrain-Session: 1 from the web app's own page. Never counted per address.",
-        "responses": {
-          "204": {
-            "description": "Every session the request named is over, and the cookie is cleared, if there was one. Any other answer leaves the cookie, so the next try still ends the session"
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/workspaces/{workspace}/tree": {
       "get": {
         "operationId": "listTree",
@@ -6643,13 +4731,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -6782,13 +4870,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -6919,13 +5007,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -7050,13 +5138,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -7211,13 +5299,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -7368,13 +5456,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -7530,13 +5618,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -7660,13 +5748,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -7777,13 +5865,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -7915,13 +6003,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8055,13 +6143,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8185,13 +6273,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8325,13 +6413,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8451,13 +6539,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8575,7 +6663,7 @@
             }
           },
           "409": {
-            "description": "Stale baseVersion (conflict; error.currentVersion has the current one), or an agent's write or any write through MCP would remove most of a shared file (large_deletion; error.path, error.keptPercent)",
+            "description": "Stale baseVersion; error.currentVersion has the current one",
             "content": {
               "application/json": {
                 "schema": {
@@ -8586,16 +6674,6 @@
           },
           "413": {
             "description": "The file is over the largest this server stores (file_too_large; error.sizeBytes, error.maxBytes), or the request body is over 16 MB (payload_too_large)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8636,13 +6714,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8764,13 +6842,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8872,7 +6950,7 @@
             }
           },
           "409": {
-            "description": "The file changed while it was being restored (conflict; error.currentVersion has the current one), the version is a board save that was not kept (conflict, no currentVersion), an agent's restore or any restore through MCP would remove most of the file (large_deletion; error.path, error.keptPercent), or would bring back what a memory that was forgotten, corrected or moved out of the file's readers' reach said (outdated; error.path)",
+            "description": "The file changed while it was being restored (error.currentVersion has the current one), or the version is a board save that was not kept (no currentVersion)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8913,13 +6991,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -8939,7 +7017,7 @@
     "/v1/workspaces/{workspace}/files/original": {
       "put": {
         "operationId": "putOriginal",
-        "description": "A new version of a file from uploaded bytes (a PDF, a Word or Excel file, a board) and the text the client read from them. The type is read from the bytes and must match the extension of the path. People only, never an agent key or an MCP client, and never inside a skill folder. Text with instructions aimed at an AI is refused with 422 unless the upload is made in the web app. Answers 404 when this server stores no originals.",
+        "description": "A new version of a file from uploaded bytes (a PDF, a Word or Excel file, a board) and the text the client read from them. The type is read from the bytes and must match the extension of the path. People only, never an agent key or an MCP client, and never inside a skill folder. Answers 404 when this server stores no originals.",
         "security": [
           {
             "bearer": []
@@ -8982,7 +7060,7 @@
             }
           },
           "400": {
-            "description": "The request is not valid, or the bytes are refused (invalid_request; error.reason unsupported_type, type_mismatch, macro or in_skill), or a board holds something redacted from its text that cannot be masked in it (invalid_request; error.reason secrets)",
+            "description": "The request is not valid, or the bytes are refused (invalid_request; error.reason unsupported_type, type_mismatch, macro or in_skill)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9041,16 +7119,6 @@
               }
             }
           },
-          "422": {
-            "description": "The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "423": {
             "description": "The workspace key is revoked",
             "content": {
@@ -9083,13 +7151,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -9230,13 +7298,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -9379,13 +7447,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -9425,7 +7493,7 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^\\s*(?:(?:unreviewed|accepted|rejected|retired|archived)\\s*)?(?:,\\s*(?:(?:unreviewed|accepted|rejected|retired|archived)\\s*)?)*$",
+              "pattern": "^\\s*(?:(?:unreviewed|accepted|rejected|retired)\\s*)?(?:,\\s*(?:(?:unreviewed|accepted|rejected|retired)\\s*)?)*$",
               "description": "One status or a comma list"
             },
             "required": false,
@@ -9463,21 +7531,11 @@
                 "decision",
                 "preference",
                 "procedure",
-                "correction",
-                "event",
-                "opinion"
+                "correction"
               ]
             },
             "required": false,
             "name": "kind",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "boolean"
-            },
-            "required": false,
-            "name": "includeArchived",
             "in": "query"
           },
           {
@@ -9580,13 +7638,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -9696,13 +7754,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -9863,13 +7921,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -10000,13 +8058,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -10148,151 +8206,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/memories/{id}/restore": {
-      "post": {
-        "operationId": "restoreMemory",
-        "description": "Brings a retired or archived memory back with the status it had. A person, or an agent with the remember scope.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The restored memory",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Memory"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "42"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -10444,13 +8364,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -10492,7 +8412,7 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^\\s*(?:(?:all|pending|accepted|dismissed|superseded|deferred|dropped)\\s*)?(?:,\\s*(?:(?:all|pending|accepted|dismissed|superseded|deferred|dropped)\\s*)?)*$",
+              "pattern": "^\\s*(?:(?:all|pending|accepted|dismissed|superseded)\\s*)?(?:,\\s*(?:(?:all|pending|accepted|dismissed|superseded)\\s*)?)*$",
               "description": "One status, a comma list, or all. Default pending"
             },
             "required": false,
@@ -10619,13 +8539,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -10735,13 +8655,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -10922,13 +8842,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -11080,13 +9000,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -11198,13 +9118,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -11315,13 +9235,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -11433,13 +9353,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -11603,16 +9523,6 @@
               }
             }
           },
-          "422": {
-            "description": "The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "423": {
             "description": "The workspace key is revoked",
             "content": {
@@ -11645,13 +9555,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -11773,13 +9683,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -11900,13 +9810,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -12070,13 +9980,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -12230,13 +10140,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -12396,152 +10306,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteSourceBatch",
-        "description": "Deletes every source one import run saved, named by the batch reference the run gave them, and every memory only they supported.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 500,
-              "description": "The batch reference one import run gave every source it saved"
-            },
-            "required": true,
-            "description": "The batch reference one import run gave every source it saved",
-            "name": "batch",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "How much was deleted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeletedSources"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "42"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -12561,7 +10332,7 @@
     "/v1/workspaces/{workspace}/sources/{id}": {
       "delete": {
         "operationId": "deleteSource",
-        "description": "Deletes a session or an upload for good, with every quote taken from it and every memory learned only from it. Needs write access to its folder; a private one only its owner deletes. Each delete by an agent key counts toward the key's pause: the one that would be its 50th counted event in 10 minutes, or its 1,000th in 24 hours, pauses the key instead and answers 403 key_paused, and nothing is deleted.",
+        "description": "Deletes a session or an upload for good, with every quote taken from it and every memory learned only from it. Needs write access to its folder; a private one only its owner deletes. Each delete by an agent key counts toward the key's pause: the one that would be its third counted event in 10 minutes, or its 30th in 24 hours, pauses the key instead and answers 403 key_paused, and nothing is deleted.",
         "security": [
           {
             "bearer": []
@@ -12666,13 +10437,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -12780,13 +10551,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -12873,13 +10644,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -12975,13 +10746,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13079,13 +10850,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13183,13 +10954,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13298,13 +11069,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13424,13 +11195,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13540,13 +11311,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13649,13 +11420,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13784,13 +11555,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -13894,13 +11665,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14012,13 +11783,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14128,13 +11899,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14265,13 +12036,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14372,13 +12143,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14499,13 +12270,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14624,13 +12395,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14742,13 +12513,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14860,13 +12631,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -14976,13 +12747,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15103,13 +12874,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15210,13 +12981,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15337,13 +13108,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15462,13 +13233,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15582,13 +13353,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15709,13 +13480,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15827,13 +13598,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -15979,13 +13750,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -16095,13 +13866,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -16227,13 +13998,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -16367,13 +14138,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -16499,13 +14270,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -16653,13 +14424,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -16788,13 +14559,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -16915,13 +14686,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17024,13 +14795,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17244,13 +15015,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17361,13 +15132,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17479,13 +15250,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17608,13 +15379,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17715,13 +15486,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17831,13 +15602,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -17929,13 +15700,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18036,13 +15807,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18152,13 +15923,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18259,13 +16030,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18375,13 +16146,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18482,13 +16253,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18600,13 +16371,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18647,7 +16418,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The file or folder the loop keeps away from: no targets, no drafts, and its changes there not checked yet (pending or deferred) superseded at its next tick",
+          "description": "The file or folder the loop keeps away from: no targets, no drafts, and its pending proposals there superseded",
           "content": {
             "application/json": {
               "schema": {
@@ -18718,13 +16489,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18826,13 +16597,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -18942,13 +16713,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -19049,13 +16820,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -19188,13 +16959,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -19316,13 +17087,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -19460,13 +17231,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -19637,13 +17408,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -19791,13 +17562,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -19932,13 +17703,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -20087,13 +17858,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -20252,13 +18023,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -20406,154 +18177,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/analytics/quality": {
-      "get": {
-        "operationId": "getQuality",
-        "description": "How good the memory is, measured: hit rate, use after recall, corrections, stale use, reverts and sampled accuracy, with junk by writer and accuracy by folder.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 90,
-              "description": "Default 30"
-            },
-            "required": false,
-            "description": "Default 30",
-            "name": "days",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The rates of the window",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Quality"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "42"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -20654,13 +18284,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"
@@ -20783,774 +18413,13 @@
             }
           },
           "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "description": "The database was busy with another change (busy); send the request again after Retry-After",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "string",
                   "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/context": {
-      "get": {
-        "operationId": "getContext",
-        "description": "What the caller should know before it starts work: recent decisions, the most used knowledge and the skills of the scope, cut to the token budget. Only what the caller may read.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "A folder path the brief is cut to. Repeat it for several"
-            },
-            "required": false,
-            "description": "A folder path the brief is cut to. Repeat it for several",
-            "name": "scope",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "integer",
-              "minimum": 200,
-              "maximum": 4000,
-              "description": "The most tokens the brief may hold. Default 1500"
-            },
-            "required": false,
-            "description": "The most tokens the brief may hold. Default 1500",
-            "name": "budget",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The brief",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Brief"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/digest": {
-      "get": {
-        "operationId": "getDigest",
-        "description": "What One Brain applied and dropped by itself in one ISO week, each applied change with what undoes it. Only changes to files the caller may read.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])$",
-              "description": "An ISO week, YYYY-Www. Default the current week (UTC)"
-            },
-            "required": false,
-            "description": "An ISO week, YYYY-Www. Default the current week (UTC)",
-            "name": "week",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The week",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Digest"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/experts": {
-      "get": {
-        "operationId": "findExperts",
-        "description": "The people and agents who wrote, edited or were cited most on a topic, counted over what the caller may read.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            },
-            "required": true,
-            "name": "q",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 20,
-              "description": "Default 5"
-            },
-            "required": false,
-            "description": "Default 5",
-            "name": "limit",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Best first",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Expert"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/feedback": {
-      "post": {
-        "operationId": "giveFeedback",
-        "description": "Says whether a memory, file or skill the caller was shown was useful, wrong or not relevant. It moves the confidence of the item; it changes no text.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The item and the verdict",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeedbackBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Recorded"
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "42"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/erasure": {
-      "post": {
-        "operationId": "requestErasure",
-        "description": "Queues the erasure of a person, named by email or by name, from every memory, source and file version. A workspace admin who is a person, never an agent.",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The email or the name",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ErasureBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Queued",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erasure"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
-                },
-                "required": true,
-                "description": "Seconds to wait"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{workspace}/erasure/{id}": {
-      "get": {
-        "operationId": "getErasure",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100,
-              "description": "The workspace slug"
-            },
-            "required": true,
-            "description": "The workspace slug",
-            "name": "workspace",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Its state, and the counts once it is done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erasure"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or bad token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not do this",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "The workspace key is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "string",
-                  "description": "Seconds to wait",
-                  "example": "2"
+                  "example": "1"
                 },
                 "required": true,
                 "description": "Seconds to wait"

@@ -165,9 +165,7 @@ describe('the npm package', () => {
         '.': { types: './dist/index.d.ts', default: './dist/index.js' },
         './mcp': { types: './dist/mcp.d.ts', default: './dist/mcp.js' },
       },
-      // No provenance: the release publishes from One Brain's private repository, and npm refuses a
-      // provenance statement from a private repository.
-      publishConfig: { access: 'public' },
+      publishConfig: { access: 'public', provenance: true },
       repository: {
         url: expect.stringContaining('Ken-Technology/onebrain-cli'),
         directory: 'packages/integrations/ai-sdk',
@@ -183,7 +181,6 @@ describe('the npm package', () => {
       '@useonebrain/sdk': `^${manifest(join(repo, 'packages/sdk')).version}`,
     });
     expect(packed.private).toBeUndefined();
-    expect(packed.publishConfig).toEqual({ access: 'public' });
   });
 
   it('imports nothing from Node and only its dependency and peers', () => {

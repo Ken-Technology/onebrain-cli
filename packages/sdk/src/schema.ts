@@ -4,57 +4,6 @@
  */
 
 export interface paths {
-    "/v1/session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Starts the web app's session from the issuer's token. Send the header X-OneBrain-Session: 1 from the web app's own page. */
-        post: operations["startSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/session/exchange": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description What a reload asks instead of signing in again. Send the header X-OneBrain-Session: 1 from the web app's own page. */
-        post: operations["exchangeSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/session/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Sign-out. Send the header X-OneBrain-Session: 1 from the web app's own page. Never counted per address. */
-        post: operations["revokeSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/workspaces/{workspace}/tree": {
         parameters: {
             query?: never;
@@ -294,7 +243,7 @@ export interface paths {
         };
         /** @description The bytes of a file's original, at its current or the asked version: the newest original at or before that version. Always a download, never shown inline. Answers 404 for a file with no original and when this server stores no originals. */
         get: operations["getOriginal"];
-        /** @description A new version of a file from uploaded bytes (a PDF, a Word or Excel file, a board) and the text the client read from them. The type is read from the bytes and must match the extension of the path. People only, never an agent key or an MCP client, and never inside a skill folder. Text with instructions aimed at an AI is refused with 422 unless the upload is made in the web app. Answers 404 when this server stores no originals. */
+        /** @description A new version of a file from uploaded bytes (a PDF, a Word or Excel file, a board) and the text the client read from them. The type is read from the bytes and must match the extension of the path. People only, never an agent key or an MCP client, and never inside a skill folder. Answers 404 when this server stores no originals. */
         put: operations["putOriginal"];
         post?: never;
         delete?: never;
@@ -377,23 +326,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["rejectMemory"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/workspaces/{workspace}/memories/{id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Brings a retired or archived memory back with the status it had. A person, or an agent with the remember scope. */
-        post: operations["restoreMemory"];
         delete?: never;
         options?: never;
         head?: never;
@@ -603,8 +535,7 @@ export interface paths {
         put?: never;
         /** @description Stores a session transcript or an upload. Content over SOURCE_MAX_BYTES (8,000,000 bytes by default) is refused with 413 source_too_large. */
         post: operations["createSource"];
-        /** @description Deletes every source one import run saved, named by the batch reference the run gave them, and every memory only they supported. */
-        delete: operations["deleteSourceBatch"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -620,7 +551,7 @@ export interface paths {
         get: operations["getSource"];
         put?: never;
         post?: never;
-        /** @description Deletes a session or an upload for good, with every quote taken from it and every memory learned only from it. Needs write access to its folder; a private one only its owner deletes. Each delete by an agent key counts toward the key's pause: the one that would be its 50th counted event in 10 minutes, or its 1,000th in 24 hours, pauses the key instead and answers 403 key_paused, and nothing is deleted. */
+        /** @description Deletes a session or an upload for good, with every quote taken from it and every memory learned only from it. Needs write access to its folder; a private one only its owner deletes. Each delete by an agent key counts toward the key's pause: the one that would be its third counted event in 10 minutes, or its 30th in 24 hours, pauses the key instead and answers 403 key_paused, and nothing is deleted. */
         delete: operations["deleteSource"];
         options?: never;
         head?: never;
@@ -1307,23 +1238,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/workspaces/{workspace}/analytics/quality": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description How good the memory is, measured: hit rate, use after recall, corrections, stale use, reverts and sampled accuracy, with junk by writer and accuracy by folder. */
-        get: operations["getQuality"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/workspaces/{workspace}/capture/config": {
         parameters: {
             query?: never;
@@ -1357,213 +1271,10 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/workspaces/{workspace}/context": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description What the caller should know before it starts work: recent decisions, the most used knowledge and the skills of the scope, cut to the token budget. Only what the caller may read. */
-        get: operations["getContext"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/workspaces/{workspace}/digest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description What One Brain applied and dropped by itself in one ISO week, each applied change with what undoes it. Only changes to files the caller may read. */
-        get: operations["getDigest"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/workspaces/{workspace}/experts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description The people and agents who wrote, edited or were cited most on a topic, counted over what the caller may read. */
-        get: operations["findExperts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/workspaces/{workspace}/feedback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Says whether a memory, file or skill the caller was shown was useful, wrong or not relevant. It moves the confidence of the item; it changes no text. */
-        post: operations["giveFeedback"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/workspaces/{workspace}/erasure": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Queues the erasure of a person, named by email or by name, from every memory, source and file version. A workspace admin who is a person, never an agent. */
-        post: operations["requestErasure"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/workspaces/{workspace}/erasure/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getErasure"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Error: {
-            error: {
-                code: string;
-                message: string;
-                /** @description On 409: the version the file is at */
-                currentVersion?: number;
-                /**
-                 * @description On 429 too_many_requests: the limit the key is over
-                 * @enum {string}
-                 */
-                kind?: "write" | "search";
-                /** @description On 429 too_many_requests: calls of that kind allowed a minute. On 413 file_too_large from PUT files/original: the largest size in bytes that reason allows */
-                limit?: number;
-                /** @description On 429 too_many_requests: seconds to wait, as in Retry-After */
-                retryAfterSeconds?: number;
-                /** @description On 413 file_too_large and source_too_large: the size of the body in UTF-8 bytes */
-                sizeBytes?: number;
-                /** @description On 413 file_too_large and source_too_large: the largest body this server stores */
-                maxBytes?: number;
-                /**
-                 * @description On 403 key_paused: why the key is paused (large_deletions). On 403 forbidden from an accept or a dismiss: own_proposal, the caller asked for this review; not_reviewer, the folder has reviewers and the caller is not one. On 409 conflict from a restore: path_taken, a live node holds the path; name_taken, a live skill holds the name. On 409 conflict from PUT reviewers: cannot_write, that reviewer cannot write there. On 400 invalid_request from PUT files/original: unsupported_type, type_mismatch, macro, in_skill; secrets, a board whose text had something redacted that its JSON cannot be masked to hide. On 413 file_too_large from PUT files/original: original, the bytes are over ORIGINAL_MAX_BYTES; quota, the workspace's originals are full; storage_full, the server's disk is near full. On 403 not_invited: email_unverified, the identity provider has not verified the email the caller signed in with, so no membership was claimed. On 400 invalid_request from POST memories: task_state, the text is the state of a task and not knowledge; tentative, the text is a guess
-                 * @enum {string}
-                 */
-                reason?: "large_deletions" | "own_proposal" | "not_reviewer" | "path_taken" | "name_taken" | "cannot_write" | "unsupported_type" | "type_mismatch" | "macro" | "in_skill" | "original" | "quota" | "storage_full" | "email_unverified" | "task_state" | "tentative" | "secrets";
-                /**
-                 * Format: date-time
-                 * @description On 403 key_paused: when the key was paused
-                 */
-                pausedAt?: string;
-                /** @description On 403 and 404: why access was refused, and what would help */
-                access?: {
-                    [key: string]: unknown;
-                };
-                /**
-                 * Format: uuid
-                 * @description On 409 forgotten: the forgotten memory the save matches
-                 */
-                forgottenId?: string;
-                /** @description On 409 already_known: the file that already says it */
-                duplicateOf?: {
-                    /** @enum {string} */
-                    kind: "file";
-                    /** Format: uuid */
-                    id: string;
-                    path: string;
-                };
-                /** @description On 409 large_deletion: the share of the file the write would keep, 0 to 100 */
-                keptPercent?: number;
-                /** @description On 409 large_deletion: the file the write would cut. On 422 untrusted_content: the file the write was refused for */
-                path?: string;
-            };
-        };
-        SessionExchange: {
-            /** @description The bearer for every other route. Kept in the page only, never stored */
-            token: string;
-            /** @description Seconds the bearer is good for */
-            expiresIn: number;
-            me: components["schemas"]["Me"];
-        };
-        Me: {
-            principal: {
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                kind: "user" | "agent";
-                displayName: string;
-                email: string | null;
-                title?: string | null;
-                timezone?: string | null;
-            };
-            actsFor: {
-                /** Format: uuid */
-                id: string;
-                displayName: string;
-                email: string | null;
-            } | null;
-            currentWorkspace: {
-                /** Format: uuid */
-                id: string;
-                slug: string;
-                name: string;
-            } | null;
-            workspaces: {
-                /** Format: uuid */
-                id: string;
-                slug: string;
-                name: string;
-                role: string | null;
-                /** Format: uuid */
-                organizationId?: string;
-                /** @enum {string|null} */
-                orgRole?: "owner" | "admin" | "member" | null;
-            }[];
-            /** @description The organizations the principal belongs to */
-            organizations: {
-                /** Format: uuid */
-                id: string;
-                name: string;
-                /** @enum {string} */
-                role: "owner" | "admin" | "member";
-            }[];
-        };
         Node: {
             /** Format: uuid */
             id: string;
@@ -1604,8 +1315,6 @@ export interface components {
              * @description A date, YYYY-MM-DD
              */
             reviewBy: string | null;
-            confidence?: number;
-            overdue?: boolean;
         };
         Ref: {
             /** Format: uuid */
@@ -1617,6 +1326,41 @@ export interface components {
             version: number;
             mediaType: string;
             sizeBytes: number;
+        };
+        Error: {
+            error: {
+                code: string;
+                message: string;
+                /** @description On 409: the version the file is at */
+                currentVersion?: number;
+                /**
+                 * @description On 429 too_many_requests: the limit the key is over
+                 * @enum {string}
+                 */
+                kind?: "write" | "search";
+                /** @description On 429 too_many_requests: calls of that kind allowed a minute. On 413 file_too_large from PUT files/original: the largest size in bytes that reason allows */
+                limit?: number;
+                /** @description On 429 too_many_requests: seconds to wait, as in Retry-After */
+                retryAfterSeconds?: number;
+                /** @description On 413 file_too_large and source_too_large: the size of the body in UTF-8 bytes */
+                sizeBytes?: number;
+                /** @description On 413 file_too_large and source_too_large: the largest body this server stores */
+                maxBytes?: number;
+                /**
+                 * @description On 403 key_paused: why the key is paused (large_deletions). On 403 forbidden from an accept or a dismiss: own_proposal, the caller asked for this review; not_reviewer, the folder has reviewers and the caller is not one. On 409 conflict from a restore: path_taken, a live node holds the path; name_taken, a live skill holds the name. On 409 conflict from PUT reviewers: cannot_write, that reviewer cannot write there. On 400 invalid_request from PUT files/original: unsupported_type, type_mismatch, macro, in_skill. On 413 file_too_large from PUT files/original: original, the bytes are over ORIGINAL_MAX_BYTES; quota, the workspace's originals are full; storage_full, the server's disk is near full. On 403 not_invited: email_unverified, the identity provider has not verified the email the caller signed in with, so no membership was claimed
+                 * @enum {string}
+                 */
+                reason?: "large_deletions" | "own_proposal" | "not_reviewer" | "path_taken" | "name_taken" | "cannot_write" | "unsupported_type" | "type_mismatch" | "macro" | "in_skill" | "original" | "quota" | "storage_full" | "email_unverified";
+                /**
+                 * Format: date-time
+                 * @description On 403 key_paused: when the key was paused
+                 */
+                pausedAt?: string;
+                /** @description On 403 and 404: why access was refused, and what would help */
+                access?: {
+                    [key: string]: unknown;
+                };
+            };
         };
         CreateFolderBody: {
             path: string;
@@ -1747,7 +1491,7 @@ export interface components {
             /** @enum {string} */
             visibility: "workspace" | "private";
             /** @enum {string} */
-            status: "unreviewed" | "accepted" | "rejected" | "retired" | "archived";
+            status: "unreviewed" | "accepted" | "rejected" | "retired";
             /** Format: date-time */
             validFrom: string;
             /** Format: date-time */
@@ -1755,7 +1499,7 @@ export interface components {
             /** Format: uuid */
             supersedesId: string | null;
             /** @enum {string|null} */
-            kind: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion" | null;
+            kind: "fact" | "decision" | "preference" | "procedure" | "correction" | null;
             source: components["schemas"]["SourceRef"] | null;
             author: components["schemas"]["Ref"];
             onBehalfOf: components["schemas"]["Ref"] | null;
@@ -1765,28 +1509,10 @@ export interface components {
             decidedBy?: components["schemas"]["Ref"] | null;
             /** Format: date-time */
             decidedAt?: string | null;
-            /** @description How close the source is to a person's own word: 1 a person or an upload, 2 tool output, 3 a conversation, 4 an agent's save, 5 an import, 6 untrusted */
-            sourceTier?: number;
-            confidence?: number;
-            untrusted?: boolean;
-            /** @enum {string|null} */
-            verification?: "waiting" | "capped" | "supported" | "unsupported" | "no_evidence" | null;
-            /** Format: date-time */
-            archivedAt?: string | null;
-            /** @description On POST memories: this save was added to the memory as evidence */
-            merged?: boolean;
-            /** @description Memories in other folders that say the same */
-            linkedTo?: string[];
-            why?: components["schemas"]["Why"];
         };
         SourceRef: {
             kind: string;
             ref: string | null;
-            /**
-             * Format: uuid
-             * @description The import run this source came from: one uuid per run, the same on every source it saves. DELETE sources?batch= removes them together
-             */
-            batch?: string;
         };
         Evidence: {
             /** Format: uuid */
@@ -1795,38 +1521,6 @@ export interface components {
             quote: string;
             /** Format: date-time */
             at: string;
-        };
-        Why: {
-            tier: number;
-            corroboration: number;
-            confidence: number;
-            /** @description What each part adds: tier, verification, corroboration, use, reach, outcomes, overdue */
-            parts: {
-                [key: string]: number;
-            };
-            sources: {
-                /** Format: uuid */
-                sourceId: string;
-                kind: string;
-                /** Format: date-time */
-                at: string;
-                quote: string | null;
-            }[];
-            use: {
-                shown: number;
-                reads: number;
-                cited: number;
-                reach: number;
-                /** Format: date-time */
-                lastUsedAt: string | null;
-            };
-            links: {
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                type: "duplicate" | "contradicts" | "supersedes" | "superseded_by" | "cited_by";
-                path?: string;
-            }[];
         };
         File: {
             /** Format: uuid */
@@ -1845,16 +1539,6 @@ export interface components {
             sizeBytes?: number | null;
             /** @description The original this version reads from: the newest one at or before it; null when there is none */
             original: components["schemas"]["Original"] | null;
-            why?: components["schemas"]["Why"];
-            confidence?: number;
-            overdue?: boolean;
-            /**
-             * @description On an upload: false when the bytes were not kept, see reason
-             * @enum {boolean}
-             */
-            originalKept?: false;
-            /** @enum {string} */
-            reason?: "secrets";
         };
         Improvement: {
             /** Format: uuid */
@@ -1864,7 +1548,7 @@ export interface components {
             title: string;
             why: string;
             /** @enum {string} */
-            status: "pending" | "accepted" | "dismissed" | "superseded" | "deferred" | "dropped";
+            status: "pending" | "accepted" | "dismissed" | "superseded";
             citations: components["schemas"]["Citation"][];
             proposedBy: components["schemas"]["Ref"];
             decidedBy: (components["schemas"]["Ref"] & {
@@ -1884,17 +1568,6 @@ export interface components {
             reviewersFrom: string | null;
             /** @description Still private to its owner, the caller: only they see it, and they may always accept it (which shares it) or dismiss it, whoever the reviewers are and whether or not they may write the file */
             private?: boolean;
-            /** @enum {string|null} */
-            origin?: "draft" | "new_file" | "new_skill" | "fix" | "reverify" | "revert" | null;
-            /** @enum {string|null} */
-            dropReason?: "unsupported" | "low_confidence" | "verifier_error" | "writers" | "link" | "large_deletion" | "evidence" | "moved" | "quarantine" | "script" | "skill_check" | null;
-            /** @enum {string|null} */
-            deferredReason?: "gate" | "uncalibrated" | "cap" | "endpoint" | "skill" | null;
-            appliedVersion?: number | null;
-            /** Format: date-time */
-            revertedAt?: string | null;
-            /** @enum {string|null} */
-            revertReason?: "feedback" | "outcome" | "superseded" | null;
         };
         Citation: {
             /** @enum {string} */
@@ -1956,8 +1629,6 @@ export interface components {
             source?: components["schemas"]["SourceRef"];
             /** Format: date-time */
             validFrom?: string;
-            /** @enum {string} */
-            kind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
         };
         ForgetBody: {
             reason: string;
@@ -1970,11 +1641,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "file" | "skill" | "memory" | "person";
+            kind: "file" | "skill" | "memory";
             path: string | null;
             snippet: string;
             /** @enum {string} */
-            status: "accepted" | "unreviewed" | "archived";
+            status: "accepted" | "unreviewed";
             source: components["schemas"]["SourceRef"] | null;
             score: number;
             /** @enum {string} */
@@ -1982,16 +1653,6 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
             title?: string | null;
-            confidence?: number;
-            /** @description How close the source is to a person's own word: 1 a person or an upload, 2 tool output, 3 a conversation, 4 an agent's save, 5 an import, 6 untrusted */
-            sourceTier?: number;
-            untrusted?: boolean;
-            overdue?: boolean;
-            /** @description Worth checking against its source before relying on it */
-            verify?: boolean;
-            archived?: boolean;
-            /** @enum {string} */
-            memoryKind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
         };
         SearchBody: {
             query: string;
@@ -2002,9 +1663,6 @@ export interface components {
             mode?: "hybrid" | "words";
             tags?: string[];
             sensitivity?: ("public" | "internal" | "confidential")[];
-            minConfidence?: number;
-            scope?: string[];
-            includeArchived?: boolean;
         };
         ImprovementDetail: components["schemas"]["Improvement"] & {
             newBody: string;
@@ -2138,9 +1796,48 @@ export interface components {
             excerpt: string;
             truncated: boolean;
         };
-        DeletedSources: {
-            sources: number;
-            memories: number;
+        Me: {
+            principal: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "user" | "agent";
+                displayName: string;
+                email: string | null;
+                title?: string | null;
+                timezone?: string | null;
+            };
+            actsFor: {
+                /** Format: uuid */
+                id: string;
+                displayName: string;
+                email: string | null;
+            } | null;
+            currentWorkspace: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                name: string;
+            } | null;
+            workspaces: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                name: string;
+                role: string | null;
+                /** Format: uuid */
+                organizationId?: string;
+                /** @enum {string|null} */
+                orgRole?: "owner" | "admin" | "member" | null;
+            }[];
+            /** @description The organizations the principal belongs to */
+            organizations: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                role: "owner" | "admin" | "member";
+            }[];
         };
         SetCurrentWorkspaceBody: {
             workspace: string;
@@ -2169,8 +1866,6 @@ export interface components {
             name: string;
             slug: string;
             captureFolder: string | null;
-            /** @description The folders every scoped search and brief also reads; to admins only */
-            globalPaths?: string[];
         };
         CreateWorkspaceBody: {
             name: string;
@@ -2462,15 +2157,11 @@ export interface components {
              * @enum {string|null}
              */
             role: "admin" | "editor" | "viewer" | null;
-            /** @description The folders every scoped search and brief also reads; to admins only */
-            globalPaths?: string[];
         };
         UpdateWorkspaceBody: {
             /** @description Where a captured session lands when it names no folder: a shared folder path, not under me/. It need not exist yet. null clears it. */
             captureFolder?: string | null;
             name?: string;
-            /** @description The folders every scoped search and brief also reads: shared folder paths, not under me/. An empty list clears them. */
-            globalPaths?: string[];
         };
         EmbeddingSettings: {
             /** @enum {string} */
@@ -2513,8 +2204,6 @@ export interface components {
                 /** @enum {string} */
                 batch: "openai" | "anthropic" | "none";
                 hasServerKey: boolean;
-                /** @description Whether this endpoint has a recorded calibration as a verifier. The loop applies a change by itself only through a calibrated one */
-                verifierCalibrated: boolean;
             }[];
             defaultChain: string[];
         };
@@ -2536,16 +2225,6 @@ export interface components {
             proposals: {
                 pending: number;
                 applied: number;
-                deferred?: number;
-                dropped?: number;
-                /** @description The deferred ones by why they wait: gate (not checked yet, or an answer it could not use), uncalibrated (the verifier has no calibration yet), cap, endpoint, skill */
-                deferredByReason?: {
-                    gate?: number;
-                    uncalibrated?: number;
-                    cap?: number;
-                    endpoint?: number;
-                    skill?: number;
-                };
             };
             usage: {
                 calls: number;
@@ -2599,9 +2278,6 @@ export interface components {
             memoriesThisWeek: number;
             /** Format: date-time */
             lastRunAt: string | null;
-            deferred?: number;
-            dropped?: number;
-            applied?: number;
         };
         LoopDay: {
             /** @description YYYY-MM-DD */
@@ -2753,57 +2429,6 @@ export interface components {
                 lastReadAt: string;
             }[] | null;
         };
-        Quality: {
-            days: number;
-            rates: {
-                hit: {
-                    numerator: number;
-                    denominator: number;
-                };
-                usedAfterRecall: {
-                    numerator: number;
-                    denominator: number;
-                };
-                correction: {
-                    numerator: number;
-                    denominator: number;
-                };
-                staleUse: {
-                    numerator: number;
-                    denominator: number;
-                };
-                revert: {
-                    numerator: number;
-                    denominator: number;
-                };
-                accuracy: {
-                    numerator: number;
-                    denominator: number;
-                };
-            };
-            junk: {
-                writerKind: string;
-                sourceKind: string | null;
-                numerator: number;
-                denominator: number;
-            }[];
-            byFolder: {
-                path: string;
-                accuracy: {
-                    numerator: number;
-                    denominator: number;
-                };
-            }[];
-            /** @description The accuracy judge's labels on memories by the memory's confidence when judged, in four bands: below 0.3, 0.3 to 0.6, 0.6 to 0.75, 0.75 and up. A change has no confidence and is not counted */
-            byConfidence: {
-                from: number;
-                to: number;
-                accuracy: {
-                    numerator: number;
-                    denominator: number;
-                };
-            }[];
-        };
         CaptureConfig: {
             /** @description The folder a session this caller sends with no folder lands in; null: it stays private to the caller */
             captureFolder: string | null;
@@ -2820,220 +2445,6 @@ export interface components {
             /** @description Deepgram's prerecorded listen address with this server's query parameters */
             listenUrl: string;
         };
-        Brief: {
-            /** @description What a session-start hook prints */
-            text: string;
-            tokens: number;
-            budget: number;
-            scope: string[];
-            items: {
-                /** @enum {string} */
-                kind: "decision" | "memory" | "file" | "skill";
-                /** Format: uuid */
-                id: string;
-                confidence?: number;
-                verify?: boolean;
-            }[];
-            /** Format: date-time */
-            generatedAt: string;
-            cached: boolean;
-        };
-        Digest: {
-            week: string;
-            /** Format: date-time */
-            from: string;
-            /** Format: date-time */
-            to: string;
-            applied: {
-                /** Format: uuid */
-                improvementId: string;
-                path: string;
-                title: string;
-                /** Format: date-time */
-                at: string;
-                version: number | null;
-                /** @description What undoes the change: { path, version } is what POST files/restore takes; { path, delete: true }, for a change that created the file, is DELETE nodes with that path. Null when the file has changed since: the undo would take that later change too */
-                undo: {
-                    path: string;
-                    version: number;
-                } | {
-                    path: string;
-                    /** @enum {boolean} */
-                    delete: true;
-                } | null;
-                /** Format: date-time */
-                revertedAt: string | null;
-                /** @enum {string|null} */
-                revertReason: "feedback" | "outcome" | "superseded" | null;
-            }[];
-            dropped: {
-                total: number;
-                byReason: {
-                    unsupported?: number;
-                    low_confidence?: number;
-                    verifier_error?: number;
-                    writers?: number;
-                    link?: number;
-                    large_deletion?: number;
-                    evidence?: number;
-                    moved?: number;
-                    quarantine?: number;
-                    script?: number;
-                    skill_check?: number;
-                };
-                items: {
-                    /** Format: uuid */
-                    improvementId: string;
-                    path: string;
-                    /** @enum {string} */
-                    reason: "unsupported" | "low_confidence" | "verifier_error" | "writers" | "link" | "large_deletion" | "evidence" | "moved" | "quarantine" | "script" | "skill_check";
-                    /** Format: date-time */
-                    at: string;
-                    /**
-                     * @description Who made the change: the loop, another agent (an AI client), or a person. A gate drops all three
-                     * @enum {string}
-                     */
-                    proposedByKind: "loop" | "agent" | "user";
-                }[];
-            };
-            /** @description What the gates hold now, whatever the week, by why it waits: gate (not checked yet), uncalibrated (the verifier has no calibration yet), cap, endpoint, skill */
-            deferred?: {
-                total: number;
-                byReason: {
-                    gate?: number;
-                    uncalibrated?: number;
-                    cap?: number;
-                    endpoint?: number;
-                    skill?: number;
-                };
-            };
-            merges?: {
-                count: number;
-            };
-            archives?: {
-                count: number;
-            };
-            contradictions?: {
-                /** Format: uuid */
-                memoryId: string;
-                /** Format: uuid */
-                otherId: string;
-                confidence: number;
-            }[];
-            mostUsed?: {
-                /** @enum {string} */
-                kind: "memory" | "file" | "skill";
-                /** Format: uuid */
-                id: string;
-                title: string;
-                uses: number;
-            }[];
-            accuracy?: {
-                sampled: number;
-                right: number;
-                wrong: number;
-                duplicate: number;
-                stale: number;
-                sensitive: number;
-                /** @description The accuracy judge's labels on memories by the memory's confidence when judged, in four bands: below 0.3, 0.3 to 0.6, 0.6 to 0.75, 0.75 and up. A change has no confidence and is not counted */
-                byConfidence: {
-                    from: number;
-                    to: number;
-                    sampled: number;
-                    right: number;
-                }[];
-            } | null;
-            /** @description The caller's own private changes of the week: counts, the dropped ones by reason, the merges on the caller's private memories, and the applied ones listed as applied lists them, each with its undo. Never another person's */
-            private?: {
-                applied: number;
-                dropped: number;
-                byReason: {
-                    unsupported?: number;
-                    low_confidence?: number;
-                    verifier_error?: number;
-                    writers?: number;
-                    link?: number;
-                    large_deletion?: number;
-                    evidence?: number;
-                    moved?: number;
-                    quarantine?: number;
-                    script?: number;
-                    skill_check?: number;
-                };
-                archived: number;
-                merges: number;
-                items: {
-                    /** Format: uuid */
-                    improvementId: string;
-                    path: string;
-                    title: string;
-                    /** Format: date-time */
-                    at: string;
-                    version: number | null;
-                    /** @description What undoes the change: { path, version } is what POST files/restore takes; { path, delete: true }, for a change that created the file, is DELETE nodes with that path. Null when the file has changed since: the undo would take that later change too */
-                    undo: {
-                        path: string;
-                        version: number;
-                    } | {
-                        path: string;
-                        /** @enum {boolean} */
-                        delete: true;
-                    } | null;
-                    /** Format: date-time */
-                    revertedAt: string | null;
-                    /** @enum {string|null} */
-                    revertReason: "feedback" | "outcome" | "superseded" | null;
-                }[];
-            };
-        };
-        Expert: {
-            /** Format: uuid */
-            principalId: string;
-            name: string;
-            /** @enum {string} */
-            kind: "user" | "agent";
-            score: number;
-            files: number;
-            memories: number;
-            citations: number;
-            edits: number;
-        };
-        FeedbackBody: {
-            /** @enum {string} */
-            kind: "memory" | "file" | "skill";
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            verdict: "useful" | "wrong" | "not_relevant";
-        };
-        Erasure: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            state: "queued" | "running" | "done" | "failed";
-            /** @description What the erasure changed, once it is done: rows deleted (memories, forgotten, chunks) and columns masked (sources, evidence quotes, extraction candidates, file versions, improvements, folder descriptions, skill versions) */
-            counts: {
-                memories: number;
-                sources: number;
-                forgotten: number;
-                chunks: number;
-                evidence: number;
-                extractions: number;
-                fileVersions: number;
-                improvements: number;
-                descriptions: number;
-                skillVersions: number;
-            } | null;
-            /** Format: date-time */
-            requestedAt: string;
-            /** Format: date-time */
-            finishedAt: string | null;
-        };
-        ErasureBody: {
-            /** Format: email */
-            email?: string;
-            name?: string;
-        };
     };
     responses: never;
     parameters: never;
@@ -3043,252 +2454,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    startSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The session cookie is set (Set-Cookie) */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Too many requests to this route from one address in a minute (too_many_requests; error.limit, error.retryAfterSeconds); try again after Retry-After */
-            429: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    exchangeSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Who the person is, and a bearer for the other routes */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionExchange"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Too many requests to this route from one address in a minute (too_many_requests; error.limit, error.retryAfterSeconds); try again after Retry-After */
-            429: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    revokeSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Every session the request named is over, and the cookie is cleared, if there was one. Any other answer leaves the cookie, so the next try still ends the session */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     listTree: {
         parameters: {
             query?: {
@@ -3373,7 +2538,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3468,7 +2633,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3563,7 +2728,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3653,7 +2818,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3760,7 +2925,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3847,7 +3012,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3954,7 +3119,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4038,7 +3203,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4119,7 +3284,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4214,7 +3379,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4309,7 +3474,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4392,7 +3557,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4477,7 +3642,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4559,7 +3724,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4645,7 +3810,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Stale baseVersion (conflict; error.currentVersion has the current one), or an agent's write or any write through MCP would remove most of a shared file (large_deletion; error.path, error.keptPercent) */
+            /** @description Stale baseVersion; error.currentVersion has the current one */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4656,15 +3821,6 @@ export interface operations {
             };
             /** @description The file is over the largest this server stores (file_too_large; error.sizeBytes, error.maxBytes), or the request body is over 16 MB (payload_too_large) */
             413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path) */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4692,7 +3848,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4775,7 +3931,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4850,7 +4006,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The file changed while it was being restored (conflict; error.currentVersion has the current one), the version is a board save that was not kept (conflict, no currentVersion), an agent's restore or any restore through MCP would remove most of the file (large_deletion; error.path, error.keptPercent), or would bring back what a memory that was forgotten, corrected or moved out of the file's readers' reach said (outdated; error.path) */
+            /** @description The file changed while it was being restored (error.currentVersion has the current one), or the version is a board save that was not kept (no currentVersion) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4879,7 +4035,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4972,7 +4128,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5011,7 +4167,7 @@ export interface operations {
                     "application/json": components["schemas"]["File"];
                 };
             };
-            /** @description The request is not valid, or the bytes are refused (invalid_request; error.reason unsupported_type, type_mismatch, macro or in_skill), or a board holds something redacted from its text that cannot be masked in it (invalid_request; error.reason secrets) */
+            /** @description The request is not valid, or the bytes are refused (invalid_request; error.reason unsupported_type, type_mismatch, macro or in_skill) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5065,15 +4221,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
             /** @description The workspace key is revoked */
             423: {
                 headers: {
@@ -5094,7 +4241,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5115,8 +4262,7 @@ export interface operations {
                 folder?: string;
                 /** @description A principal id: the memories that principal wrote */
                 author?: string;
-                kind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
-                includeArchived?: boolean;
+                kind?: "fact" | "decision" | "preference" | "procedure" | "correction";
                 limit?: number;
                 cursor?: string;
             };
@@ -5186,7 +4332,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5290,7 +4436,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5370,7 +4516,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5469,7 +4615,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5560,7 +4706,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5656,98 +4802,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    restoreMemory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The restored memory */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Memory"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
-            429: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5846,7 +4901,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5935,7 +4990,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6015,7 +5070,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6132,7 +5187,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6237,7 +5292,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6318,7 +5373,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6398,7 +5453,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6478,7 +5533,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6586,15 +5641,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
             /** @description The workspace key is revoked */
             423: {
                 headers: {
@@ -6615,7 +5661,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6697,7 +5743,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6778,7 +5824,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6882,7 +5928,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6969,7 +6015,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7082,100 +6128,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    deleteSourceBatch: {
-        parameters: {
-            query: {
-                /** @description The batch reference one import run gave every source it saved */
-                batch: string;
-            };
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description How much was deleted */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeletedSources"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
-            429: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7255,7 +6208,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7344,7 +6297,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7420,7 +6373,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7501,7 +6454,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7582,7 +6535,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7663,7 +6616,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7746,7 +6699,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7829,7 +6782,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7913,7 +6866,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7991,7 +6944,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8085,7 +7038,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8171,7 +7124,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8252,7 +7205,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8336,7 +7289,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8414,7 +7367,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8508,7 +7461,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8590,7 +7543,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8675,7 +7628,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8754,7 +7707,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8835,7 +7788,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8919,7 +7872,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8997,7 +7950,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9082,7 +8035,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9164,7 +8117,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9249,7 +8202,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9329,7 +8282,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9411,7 +8364,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9492,7 +8445,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9579,7 +8532,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9663,7 +8616,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9746,7 +8699,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9829,7 +8782,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9913,7 +8866,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9999,7 +8952,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10083,7 +9036,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10176,7 +9129,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10256,7 +9209,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10354,7 +9307,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10442,7 +9395,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10524,7 +9477,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10614,7 +9567,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10693,7 +9646,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10770,7 +9723,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10854,7 +9807,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10933,7 +9886,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11017,7 +9970,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11096,7 +10049,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11180,7 +10133,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11259,7 +10212,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11343,7 +10296,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11424,7 +10377,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11447,7 +10400,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The file or folder the loop keeps away from: no targets, no drafts, and its changes there not checked yet (pending or deferred) superseded at its next tick */
+        /** @description The file or folder the loop keeps away from: no targets, no drafts, and its pending proposals there superseded */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LoopLockBody"];
@@ -11508,7 +10461,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11587,7 +10540,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11666,7 +10619,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11752,7 +10705,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11836,7 +10789,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11929,7 +10882,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12027,7 +10980,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12121,7 +11074,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12214,7 +11167,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12309,7 +11262,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12405,7 +11358,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12499,100 +11452,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    getQuality: {
-        parameters: {
-            query?: {
-                /** @description Default 30 */
-                days?: number;
-            };
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The rates of the window */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Quality"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
-            429: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12671,7 +11531,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -12761,515 +11621,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    getContext: {
-        parameters: {
-            query?: {
-                /** @description A folder path the brief is cut to. Repeat it for several */
-                scope?: string[];
-                /** @description The most tokens the brief may hold. Default 1500 */
-                budget?: number;
-            };
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The brief */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Brief"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    getDigest: {
-        parameters: {
-            query?: {
-                /** @description An ISO week, YYYY-Www. Default the current week (UTC) */
-                week?: string;
-            };
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The week */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Digest"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    findExperts: {
-        parameters: {
-            query: {
-                q: string;
-                /** @description Default 5 */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Best first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["Expert"][];
-                    };
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    giveFeedback: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        /** @description The item and the verdict */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeedbackBody"];
-            };
-        };
-        responses: {
-            /** @description Recorded */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
-            429: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    requestErasure: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        /** @description The email or the name */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ErasureBody"];
-            };
-        };
-        responses: {
-            /** @description Queued */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Erasure"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
-            503: {
-                headers: {
-                    /** @description Seconds to wait */
-                    "Retry-After": string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    getErasure: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The workspace slug */
-                workspace: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Its state, and the counts once it is done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Erasure"];
-                };
-            };
-            /** @description The request is not valid */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Missing or bad token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The caller may not do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not found, or not visible to the caller */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The workspace key is revoked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            /** @description The database was busy with another change (busy); send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */

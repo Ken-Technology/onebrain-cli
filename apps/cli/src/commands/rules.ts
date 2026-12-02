@@ -7,12 +7,12 @@ const USAGE = 'Usage: onebrain rules sync [--folder <path>] [--check]';
 export default {
   name: 'rules',
   describe: [
-    'Keep AGENTS.md, CLAUDE.md, GEMINI.md and Cursor rules in step with a One Brain folder',
+    'Keep AGENTS.md, CLAUDE.md and Cursor rules in step with a One Brain folder',
     '',
     USAGE,
     '',
     'Reads the .md files directly in one shared folder (default: rules) and writes them into a',
-    'block between onebrain marker lines in AGENTS.md, CLAUDE.md, GEMINI.md and .cursor/rules/onebrain.mdc',
+    'block between onebrain marker lines in AGENTS.md, CLAUDE.md and .cursor/rules/onebrain.mdc',
     'at the repository root. Text outside the block is never changed. A missing file is created',
     'only for an AI client that onebrain init sets up on this machine. --check writes nothing and',
     'exits 1 when a file is out of step, for CI.',

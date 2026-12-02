@@ -8,18 +8,11 @@ export type RecallOptions = {
   kinds?: ('file' | 'skill' | 'memory')[];
   /** Search only this folder and the folders under it. */
   folder?: string;
-  /**
-   * Only results One Brain is at least this sure of, from 0 to 1. Default 0.6, the floor One Brain
-   * uses for its own recall; 0 asks for every result.
-   */
-  minConfidence?: number;
-  /** Search only under these folders (path prefixes). Default: no limit. */
-  scope?: string[];
   /** The longest snippet of a result, in characters. Default 500. */
   snippetChars?: number;
 };
 
-export const RECALL_DEFAULTS = { limit: 5, snippetChars: 500, minConfidence: 0.6 } as const;
+export const RECALL_DEFAULTS = { limit: 5, snippetChars: 500 } as const;
 /** The API takes queries of up to 500 characters. */
 const QUERY_MAX = 500;
 

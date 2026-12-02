@@ -108,17 +108,10 @@ export async function signInSettings(
   fetchFn: typeof fetch,
 ): Promise<SignIn> {
   const set = {
-    // Without the whitespace around it, which a CRLF .env leaves (DEV-17725).
-    issuer: env.OIDC_ISSUER?.trim() || null,
+    issuer: env.OIDC_ISSUER || null,
     clientId: env.ONEBRAIN_CLI_CLIENT_ID || null,
     audience: env.OIDC_AUDIENCE || null,
   };
-  // Else fetch fails on it as "cannot reach the One Brain API (unknown scheme)" (DEV-17725).
-  if (set.issuer && !(/^https?:\/\/\S+$/i.test(set.issuer) && URL.canParse(set.issuer))) {
-    throw new CliError(
-      `OIDC_ISSUER (${set.issuer}) is not an http(s) URL: set it to the issuer's address, such as https://login.example.com, or unset it to use the one ${url} publishes.`,
-    );
-  }
   let doc: Record<string, unknown> | null = null;
   if (!set.issuer || !set.clientId || !set.audience) {
     const response = await fetchFn(`${url}/.well-known/oauth-protected-resource/mcp`);

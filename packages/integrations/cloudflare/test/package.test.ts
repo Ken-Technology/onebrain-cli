@@ -158,9 +158,7 @@ describe('the npm package', () => {
       sideEffects: false,
       types: './dist/index.d.ts',
       exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
-      // No provenance: the release publishes from One Brain's private repository, and npm refuses a
-      // provenance statement from a private repository.
-      publishConfig: { access: 'public' },
+      publishConfig: { access: 'public', provenance: true },
       repository: {
         url: expect.stringContaining('Ken-Technology/onebrain-cli'),
         directory: 'packages/integrations/cloudflare',
@@ -169,7 +167,6 @@ describe('the npm package', () => {
       dependencies: { '@useonebrain/sdk': `^${manifest(join(repo, 'packages/sdk')).version}` },
     });
     expect(packed.private).toBeUndefined();
-    expect(packed.publishConfig).toEqual({ access: 'public' });
   });
 
   it('imports nothing from Node: only the SDK and agents/skills, by name', () => {

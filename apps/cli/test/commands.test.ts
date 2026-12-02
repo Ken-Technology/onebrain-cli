@@ -221,47 +221,6 @@ describe('login', () => {
     expect(documentFetches(calls)).toBe(0);
   });
 
-  it('names OIDC_ISSUER when it is not an http(s) URL, before any request (DEV-17725)', async () => {
-    const calls: FakeCall[] = [];
-    vi.stubGlobal('fetch', server(DOC, calls));
-    // Not the API's fault: localhost:9 has the scheme "localhost:", which fetch cannot reach.
-    for (const issuer of ['localhost:9', 'https://issuer.test /']) {
-      const t = testIo({ env: { ONEBRAIN_URL: 'https://api.test', OIDC_ISSUER: issuer } });
-      await expect(login.run([], t.io)).rejects.toThrow(
-        new CliError(
-          `OIDC_ISSUER (${issuer}) is not an http(s) URL: set it to the issuer's address, such as https://login.example.com, or unset it to use the one https://api.test publishes.`,
-        ),
-      );
-    }
-    expect(calls).toEqual([]);
-  });
-
-  it('takes OIDC_ISSUER inside the whitespace around it, and still refuses one with a space inside (DEV-17725)', async () => {
-    // A CRLF .env leaves a \r on the end. The URL parser ignores the whitespace around a URL, so
-    // these logged in before the issuer was checked.
-    for (const issuer of [
-      ' https://issuer.test/',
-      'https://issuer.test/\n',
-      'https://issuer.test/\r',
-    ]) {
-      vi.stubGlobal('fetch', server(DOC));
-      const t = testIo({ env: { ONEBRAIN_URL: 'https://api.test', OIDC_ISSUER: issuer } });
-      expect(await login.run([], t.io)).toBe(0);
-      expect(stored(t.home)).toMatchObject({ issuer: 'https://issuer.test/' });
-    }
-    const calls: FakeCall[] = [];
-    vi.stubGlobal('fetch', server(DOC, calls));
-    const t = testIo({
-      env: { ONEBRAIN_URL: 'https://api.test', OIDC_ISSUER: ' https://issuer .test/\r' },
-    });
-    await expect(login.run([], t.io)).rejects.toThrow(
-      new CliError(
-        `OIDC_ISSUER (https://issuer .test/) is not an http(s) URL: set it to the issuer's address, such as https://login.example.com, or unset it to use the one https://api.test publishes.`,
-      ),
-    );
-    expect(calls).toEqual([]);
-  });
-
   it('leaves the audience null when neither the variable nor the document has one', async () => {
     const { onebrain_audience: _, ...noAudience } = DOC;
     const settings = await signInSettings('https://api.test', {}, server(noAudience));

@@ -10,14 +10,12 @@ export const RULES_END = '<!-- onebrain:rules:end -->';
 /**
  * The files rules sync keeps, at the repository root. A missing one is created only when its
  * client is set up on this machine (detect, the check onebrain init uses). header starts a file
- * this command creates. Gemini CLI reads GEMINI.md at the project root. Cursor project rules are
- * .mdc files with frontmatter; alwaysApply: true applies the rule to every chat
- * (cursor.com/docs/context/rules).
+ * this command creates. Cursor project rules are .mdc files with frontmatter; alwaysApply: true
+ * applies the rule to every chat (cursor.com/docs/context/rules).
  */
 export const RULE_TARGETS: { file: string; client: ClientName; header: string }[] = [
   { file: 'AGENTS.md', client: 'codex', header: '' },
   { file: 'CLAUDE.md', client: 'claude-code', header: '' },
-  { file: 'GEMINI.md', client: 'gemini', header: '' },
   {
     file: '.cursor/rules/onebrain.mdc',
     client: 'cursor',
@@ -147,7 +145,7 @@ export async function syncRules(
   for (const target of RULE_TARGETS) {
     const path = join(root, target.file);
     const existing = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    if (existing === null && !clients[target.client].detect(io.home, io.env)) continue;
+    if (existing === null && !clients[target.client].detect(io.home)) continue;
     const next = applyBlock(existing, block, target.header);
     if (next === null) {
       io.stderr(

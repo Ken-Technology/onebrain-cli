@@ -213,7 +213,7 @@ describe('admin members and groups', () => {
     expect(t.stderr()).toContain('Usage');
     expect(await admin.run(['loop', 'nope'], t.io)).toBe(2);
     expect(t.stderr()).toContain(
-      'Areas: workspace, members, groups, agents, keys, folders, grants, access, loop, erase.',
+      'Areas: workspace, members, groups, agents, keys, folders, grants, access, loop.',
     );
   });
 });

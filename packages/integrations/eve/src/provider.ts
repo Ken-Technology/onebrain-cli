@@ -74,11 +74,19 @@ export function onebrain(options: OneBrainOptions = {}) {
           const found = await brain.search({
             query,
             limit,
+            minConfidence: recall.minConfidence ?? RECALL_DEFAULTS.minConfidence,
             ...(recall.kinds === undefined ? {} : { kinds: recall.kinds }),
             ...(recall.folder === undefined ? {} : { folder: recall.folder }),
+            ...(recall.scope?.length ? { scope: recall.scope } : {}),
           });
+          // Never untrusted text, whatever the floor (One Brain's quarantine), and no person
+          // results: whereOf names files, skills and memories.
+          const trusted = {
+            ...found,
+            data: found.data.filter((hit) => hit.untrusted !== true && hit.kind !== 'person'),
+          };
           const messages = recallMessages({
-            found,
+            found: trusted,
             slot: ctx.memory.slot,
             limit,
             snippetChars,

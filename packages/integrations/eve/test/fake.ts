@@ -8,7 +8,7 @@ export type Sent = {
   form: FormData | null;
   signal: AbortSignal;
 };
-export type Answer = { status?: number; body?: unknown };
+export type Answer = { status?: number; body?: unknown; headers?: Record<string, string> };
 type Route = (sent: Sent) => Answer | Promise<Answer>;
 
 export const URL_ = 'https://brain.test';
@@ -36,7 +36,7 @@ export function fakeOneBrain(routes: Record<string, Route> = {}) {
       : { status: 404, body: { error: { code: 'not_found', message: 'Not found' } } };
     return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
       status: answer.status ?? 200,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...answer.headers },
     });
   };
   return { fetch: fetch as typeof globalThis.fetch, sent };

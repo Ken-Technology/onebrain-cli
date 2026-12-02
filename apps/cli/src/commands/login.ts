@@ -1,4 +1,12 @@
-import { ApiError, apiUrl, CliError, type Command, connect, unwrap } from '../client.ts';
+import {
+  ApiError,
+  apiUrl,
+  CliError,
+  type Command,
+  connect,
+  DEFAULT_API,
+  unwrap,
+} from '../client.ts';
 import { writeConfig } from '../config.ts';
 import {
   createCredentialStore,
@@ -108,10 +116,17 @@ export async function signInSettings(
   fetchFn: typeof fetch,
 ): Promise<SignIn> {
   const set = {
-    issuer: env.OIDC_ISSUER || null,
+    // Without the whitespace around it, which a CRLF .env leaves (DEV-17725).
+    issuer: env.OIDC_ISSUER?.trim() || null,
     clientId: env.ONEBRAIN_CLI_CLIENT_ID || null,
     audience: env.OIDC_AUDIENCE || null,
   };
+  // Else fetch fails on it as "cannot reach the One Brain API (unknown scheme)" (DEV-17725).
+  if (set.issuer && !(/^https?:\/\/\S+$/i.test(set.issuer) && URL.canParse(set.issuer))) {
+    throw new CliError(
+      `OIDC_ISSUER (${set.issuer}) is not an http(s) URL: set it to the issuer's address, such as https://login.example.com, or unset it to use the one ${url} publishes.`,
+    );
+  }
   let doc: Record<string, unknown> | null = null;
   if (!set.issuer || !set.clientId || !set.audience) {
     const response = await fetchFn(`${url}/.well-known/oauth-protected-resource/mcp`);
@@ -135,8 +150,7 @@ export async function signInSettings(
 
 export default {
   name: 'login',
-  describe:
-    'Sign in with your browser (device authorization)\n\nUsage: onebrain login\n\nONEBRAIN_URL sets the API (default http://localhost:8787). The API publishes the issuer, the CLI client id\nand the audience; ONEBRAIN_CLI_CLIENT_ID, OIDC_ISSUER and OIDC_AUDIENCE override them when set.',
+  describe: `Sign in with your browser (device authorization)\n\nUsage: onebrain login\n\nSigns in to the API ONEBRAIN_URL names, else to the one you last signed in to, else to\n${DEFAULT_API}. The API publishes the issuer, the CLI client id and the audience;\nONEBRAIN_CLI_CLIENT_ID, OIDC_ISSUER and OIDC_AUDIENCE override them when set.`,
   run: async (_args, io) => {
     const url = apiUrl(io.env, io.home);
     const { issuer, clientId, audience } = await signInSettings(url, io.env, fetch);
@@ -168,7 +182,13 @@ export default {
       return 0;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'not_invited') {
-        io.stderr('Signed in, but no One Brain workspace has invited you yet.\n');
+        // email_unverified: the API refused an email the issuer has not verified, whether or not
+        // a workspace added it. The web app's /not-invited screen says the same.
+        io.stderr(
+          error.extra.reason === 'email_unverified'
+            ? 'Signed in, but the email you used is not verified yet. Open the verification email sent when you signed up, verify the address, then run onebrain login again.\n'
+            : 'Signed in, but no One Brain workspace has invited you yet.\n',
+        );
         return 1;
       }
       throw error;

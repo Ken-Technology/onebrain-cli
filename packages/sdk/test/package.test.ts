@@ -152,7 +152,9 @@ describe('the npm package', () => {
       sideEffects: false,
       types: './dist/index.d.ts',
       exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
-      publishConfig: { access: 'public', provenance: true },
+      // No provenance: the release publishes from One Brain's private repository, and npm refuses a
+      // provenance statement from a private repository.
+      publishConfig: { access: 'public' },
       repository: {
         url: expect.stringContaining('Ken-Technology/onebrain-cli'),
         directory: 'packages/sdk',
@@ -160,6 +162,7 @@ describe('the npm package', () => {
       engines: { node: expect.any(String) },
     });
     expect(packed.private).toBeUndefined();
+    expect(packed.publishConfig).toEqual({ access: 'public' });
     expect(Object.keys(packed.dependencies ?? {})).toEqual(
       Object.keys(manifest(sdk).dependencies ?? {}),
     );

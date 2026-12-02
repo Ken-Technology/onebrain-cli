@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@cloudflare/think": "^0.24.0",
-    "@useonebrain/cloudflare": "^0.1.0",
+    "@useonebrain/cloudflare": "^0.2.0",
     "agents": "^0.34.0",
     "ai": "^7.0.0",
     "just-bash": "^3.6.1",

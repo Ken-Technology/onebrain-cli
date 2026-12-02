@@ -5,12 +5,15 @@ import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { ApiError, CliError, type Command, getClient, type Io } from './client.ts';
 
-/** Lists the top-level .ts files of `dir` and imports each as a command. Folders are skipped. */
+// .ts where Node runs the sources, .js in the npm package's build.
+const EXT = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
+
+/** Lists the top-level files of `dir` with this file's extension and imports each as a command. Folders are skipped. */
 export async function loadCommands(
   dir: URL = new URL('./commands/', import.meta.url),
 ): Promise<Command[]> {
   const files = readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+    .filter((entry) => entry.isFile() && entry.name.endsWith(EXT))
     .map((entry) => entry.name)
     .sort();
   const commands: Command[] = [];
@@ -80,11 +83,23 @@ export async function main(argv: string[], io: Io, commands: Command[]): Promise
       io.stderr(`error: ${(error as Error).message}\n`);
       return 2;
     }
-    if (error instanceof TypeError) {
+    // Node's fetch throws TypeError "fetch failed" when it cannot reach the server; any other
+    // TypeError is a fault of ours, as capture's trace line says.
+    if (error instanceof TypeError && error.message === 'fetch failed') {
       const cause = (error as { cause?: { code?: string; message?: string } }).cause;
       io.stderr(
         `error: cannot reach the One Brain API (${cause?.code ?? cause?.message ?? error.message})\n`,
       );
+      return 1;
+    }
+    // A URL that does not parse, from fetch or URL. The API's own (ONEBRAIN_URL, or the one onebrain
+    // login saved) and OIDC_ISSUER are checked before any request (apiUrl, signInSettings), so this
+    // is another, such as the issuer the API publishes.
+    const invalid = [error, (error as { cause?: unknown } | null)?.cause].find(
+      (one) => one instanceof TypeError && (one as { code?: unknown }).code === 'ERR_INVALID_URL',
+    ) as { input?: unknown } | undefined;
+    if (error instanceof TypeError && invalid) {
+      io.stderr(`error: not a valid URL (${String(invalid.input)})\n`);
       return 1;
     }
     throw error;

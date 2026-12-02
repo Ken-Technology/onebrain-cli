@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { ApiError, type CliClient, CliError, type Io, unwrap } from '../client.ts';
 import type { Collected, Memory } from './collect.ts';
@@ -5,10 +6,15 @@ import type { Collected, Memory } from './collect.ts';
 export type FileCounts = { created: number; proposed: number; existing: number; failed: number };
 export type MemoryCounts = {
   created: number;
+  /** Already saved, or already said by a file in the folder (409 already_known). */
   existing: number;
+  /** Refused as the state of a task or a guess (400 task_state or tentative): not retried. */
+  skipped: number;
   failed: number;
   /** Skipped because an earlier run finished them (the progress file). */
   resumed: number;
+  /** This run's import batch: sent as source.batch with every memory, kept in the progress file. */
+  batch: string;
 };
 export type UploadOptions = {
   concurrency?: number;
@@ -44,8 +50,10 @@ function retryAfter(response: Response): number | null {
  * Sends one request. A network error, a 429 and a 5xx are retried after 1, 2, 4, 8 and 16 seconds
  * (or the server's Retry-After). A 401 is what the client could not fix by refreshing, so every
  * later request would fail too: it stops the run. Other answers are returned for the caller.
+ * Every request of an import goes through it, its folder setup included (import/folder.ts), on a
+ * client that sends nothing again itself (retryBusy: false).
  */
-async function send<T extends { response: Response }>(call: () => Promise<T>): Promise<T> {
+export async function send<T extends { response: Response }>(call: () => Promise<T>): Promise<T> {
   for (let retry = 0; ; retry++) {
     let result: T | null = null;
     let network = '';
@@ -151,20 +159,33 @@ export async function uploadFiles(
   return counts;
 }
 
-/** The line numbers a progress file holds for this server, workspace and folder; none for another header. */
-function readProgress(file: string, header: string): Set<number> {
-  const done = new Set<number>();
-  if (!existsSync(file)) return done;
+/**
+ * What a progress file holds for this server, workspace and folder: the finished line numbers and
+ * the run's batch (the line "# batch <uuid>"); nothing for another header.
+ */
+function readProgress(file: string, header: string): { done: Set<number>; batch: string | null } {
+  const found: { done: Set<number>; batch: string | null } = {
+    done: new Set<number>(),
+    batch: null,
+  };
+  if (!existsSync(file)) return found;
   const [first, ...rest] = readFileSync(file, 'utf8').split('\n');
-  if (first !== header) return done;
-  for (const line of rest) if (/^\d+$/.test(line)) done.add(Number(line));
-  return done;
+  if (first !== header) return found;
+  for (const line of rest) {
+    if (/^\d+$/.test(line)) found.done.add(Number(line));
+    const batch = /^# batch ([0-9a-f-]{36})$/.exec(line)?.[1];
+    if (batch && found.batch === null) found.batch = batch;
+  }
+  return found;
 }
 
 /**
- * POST memories with the ken-brain id as the source ref. The API returns the existing memory with
- * 200 but still writes an audit row for it, so a rerun skips the lines the progress file lists.
- * A line counts as done when its memory was created or was already there.
+ * POST memories with the ken-brain id as the source ref and the run's batch as `source.batch`.
+ * The API returns the existing memory with 200 but still writes an audit row for it, so a rerun
+ * skips the lines the progress file lists.
+ * A line counts as done when its memory was created or was already there, and when the API
+ * refused it for good: a file in the folder already says it (409 already_known, counted as already
+ * there) or it reads as the state of a task or a guess (400 task_state or tentative, skipped).
  */
 export async function uploadMemories(
   client: CliClient,
@@ -173,10 +194,23 @@ export async function uploadMemories(
   into: string,
   options: MemoryOptions = {},
 ): Promise<MemoryCounts> {
-  const counts: MemoryCounts = { created: 0, existing: 0, failed: 0, resumed: 0 };
   const file = options.progressFile ?? null;
   const header = `# ${options.server ?? ''} ${client.workspace} ${into}`;
-  const before = file && !options.restart ? readProgress(file, header) : new Set<number>();
+  const found =
+    file && !options.restart
+      ? readProgress(file, header)
+      : { done: new Set<number>(), batch: null };
+  const before = found.done;
+  // One batch per run, kept in the progress file: a resumed run sends the same one, so
+  // DELETE sources?batch= removes the whole run (2,000 sources a call, until remaining is 0).
+  const counts: MemoryCounts = {
+    created: 0,
+    existing: 0,
+    skipped: 0,
+    failed: 0,
+    resumed: 0,
+    batch: found.batch ?? randomUUID(),
+  };
   const todo = memories.filter((memory) => !before.has(memory.line));
   counts.resumed = memories.length - todo.length;
   if (file && counts.resumed > 0) {
@@ -202,7 +236,14 @@ export async function uploadMemories(
   };
   if (file && before.size === 0) {
     try {
-      writeFileSync(file, `${header}\n`);
+      writeFileSync(file, `${header}\n# batch ${counts.batch}\n`);
+    } catch {
+      giveUp();
+    }
+  } else if (file && found.batch === null) {
+    // A progress file from before batches: the lines it lists were saved with none.
+    try {
+      appendFileSync(file, `# batch ${counts.batch}\n`);
     } catch {
       giveUp();
     }
@@ -220,7 +261,7 @@ export async function uploadMemories(
               body: {
                 text: memory.text,
                 folder: into,
-                source: { kind: 'import', ref: memory.id },
+                source: { kind: 'import', ref: memory.id, batch: counts.batch },
                 ...(memory.createdAt ? { validFrom: memory.createdAt } : {}),
               },
             }),
@@ -231,15 +272,25 @@ export async function uploadMemories(
           finished.push(memory.line);
         } catch (error) {
           if (!(error instanceof ApiError)) throw error;
-          counts.failed++;
-          reportFailure(io, `memory ${memory.id}`, error);
+          const reason = error.extra.reason;
+          if (error.code === 'already_known') {
+            counts.existing++;
+            finished.push(memory.line);
+          } else if (reason === 'task_state' || reason === 'tentative') {
+            counts.skipped++;
+            finished.push(memory.line);
+            io.stderr(`skipped memory ${memory.id}: ${reason}\n`);
+          } else {
+            counts.failed++;
+            reportFailure(io, `memory ${memory.id}`, error);
+          }
         }
       },
       (done) => {
         if (done % (options.progressEvery ?? PROGRESS_EVERY) === 0) {
           flush();
           io.stderr(
-            `memories: ${counts.created + counts.existing + counts.failed} done, ${counts.created} created, ${counts.existing} already there, ${counts.failed} failed\n`,
+            `memories: ${counts.created + counts.existing + counts.skipped + counts.failed} done, ${counts.created} created, ${counts.existing} already there, ${counts.skipped} skipped, ${counts.failed} failed\n`,
           );
         }
       },

@@ -1,6 +1,6 @@
 # One Brain export format
 
-A workspace export is a zip of everything you can read in a One Brain workspace at the moment you ask for it, as plain text. You can read it without One Brain: every entry is UTF-8 text, either Markdown (or whatever the file held) or JSON. This document, like the format it describes and the `onebrain` CLI, is MIT-licensed.
+A workspace export is a zip of everything you can read in a One Brain workspace while it runs, as plain text. You can read it without One Brain: every entry is UTF-8 text, either Markdown (or whatever the file held) or JSON. This document, like the format it describes and the `onebrain` CLI, is MIT-licensed.
 
 ## Getting one
 
@@ -9,8 +9,9 @@ A workspace export is a zip of everything you can read in a One Brain workspace 
 - Any person in the workspace can export. An agent key gets 403 `forbidden`.
 - A workspace whose key is revoked answers 423 `key_revoked`. A revoke during a download breaks it off.
 - Two exports run at once per server. A third answers 429 `too_many_requests` with `Retry-After: 30`.
-- A download is broken off, and the zip is incomplete, when its client takes less than 64 KB in 40 to 60 seconds, or when it has run for 6 hours.
+- A download is broken off, and the zip is incomplete, when its client takes less than 64 KB in 60 seconds, or when it has run for 6 hours.
 - Each export is recorded in the workspace's audit log as `workspace.export` when it starts, with the four counts at that moment.
+- An export is not one snapshot of the workspace. It reads 1,000 rows at a time, each page in a short transaction of its own, and holds nothing in the database while your client takes the bytes. Each row is as it was when its page was read: a memory, source, improvement or file added, changed or deleted while the export runs may or may not be in the zip, as it was before or after the change. `manifest.json` counts what the zip holds.
 
 "Everything you can read" follows the same rules as every other read in One Brain: open folders by your workspace role, restricted folders by grant, and your own private files under `me/`. Two people who export the same workspace can get different zips.
 
@@ -30,7 +31,7 @@ Dates everywhere are ISO 8601 in UTC with milliseconds, like `2026-11-13T09:30:0
 
 ## `manifest.json`
 
-One JSON object, written with two-space indentation and a final newline.
+One JSON object, written with two-space indentation and a final newline. It is the zip's last entry, written once everything else is.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -64,8 +65,8 @@ One JSON object per line, each line ending in a newline; the file is empty when 
 | `text` | string | The memory |
 | `folder` | string or null | The path of the folder it belongs to; null when it has no folder |
 | `visibility` | `workspace` or `private` | The visibility of its folder; `private` when it has no folder |
-| `status` | string | `unreviewed`, `accepted`, `rejected` or `retired` |
-| `kind` | string or null | What the learning loop took it to be: `fact`, `decision`, `preference`, `procedure` or `correction`; null for a memory a person or an agent saved |
+| `status` | string | `unreviewed`, `accepted`, `rejected`, `retired` or `archived` (unused for 90 days and backed by one source; kept, not deleted) |
+| `kind` | string or null | What it is: `fact`, `decision`, `preference`, `procedure`, `correction`, `event` or `opinion`, as the learning loop took it or as a save named it; null for a save that named none |
 | `validFrom` | string | When it became true |
 | `validTo` | string or null | When it stopped being true; null while it still holds |
 | `supersedesId` | string or null | The id of the memory this one replaces |
@@ -93,7 +94,7 @@ Proposed changes to files, in every status. Same line format.
 |---|---|---|
 | `id` | string | The improvement's id |
 | `path` | string | The file it changes |
-| `status` | string | `pending`, `accepted`, `dismissed` or `superseded` |
+| `status` | string | `pending`, `accepted`, `dismissed`, `superseded`, `deferred` (waiting for the loop's check) or `dropped` (the check refused it) |
 | `baseVersion` | number | The file version it was written against |
 | `title` | string | What it changes, as an instruction |
 | `why` | string | Why |
@@ -102,7 +103,7 @@ Proposed changes to files, in every status. Same line format.
 
 ## Redaction
 
-One Brain removes secrets and personal data before it stores anything, so the export holds `[redacted:secret]`, `[redacted:email]`, `[redacted:phone]` or `[redacted:card]` where the original had one. The original values were never stored and cannot be exported.
+One Brain removes secrets and personal data before it stores anything, so the export holds `[redacted:secret]`, `[redacted:email]`, `[redacted:phone]`, `[redacted:card]`, `[redacted:iban]` or `[redacted:ssn]` where the original had one. The original values were never stored and cannot be exported.
 
 ## What an export does not hold
 

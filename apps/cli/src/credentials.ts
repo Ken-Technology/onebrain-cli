@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
   accessSync,
   chmodSync,
@@ -24,14 +24,17 @@ export type StoredLogin = {
   expiresAt: string;
 };
 
+type RunResult = { status: number; stdout: string };
 export type Runner = (
   command: string,
   args: string[],
   input?: string,
-) => { status: number; stdout: string };
+  signal?: AbortSignal,
+) => RunResult | Promise<RunResult>;
 
 export type CredentialStore = {
-  load(url: string): Promise<StoredLogin | null>;
+  /** `signal` stops a keychain read that has not answered (fail-open commands, D32). */
+  load(url: string, signal?: AbortSignal): Promise<StoredLogin | null>;
   save(login: StoredLogin): Promise<'keychain' | 'file'>;
 };
 
@@ -65,10 +68,27 @@ function onPath(name: string, path: string | undefined): boolean {
   });
 }
 
-const defaultRun: Runner = (command, args, input) => {
-  const result = spawnSync(command, args, { input, encoding: 'utf8', timeout: 10_000 });
-  return { status: result.status ?? 1, stdout: result.stdout ?? '' };
-};
+/**
+ * Runs the keychain helper without blocking: a locked keyring that never answers must not hold
+ * up the timers of a fail-open command. The helper is killed after 10 s, or when `signal` aborts.
+ * Its stderr is dropped. A helper that could not start, was killed or was stopped exits 1.
+ */
+const defaultRun: Runner = (command, args, input, signal) =>
+  new Promise((resolve) => {
+    let stdout = '';
+    const child = spawn(command, args, {
+      signal,
+      timeout: 10_000,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.on('error', () => resolve({ status: 1, stdout: '' }));
+    child.on('close', (status) => resolve({ status: status ?? 1, stdout }));
+    child.stdin.on('error', () => {}); // a helper that exits before reading its input
+    child.stdin.end(input);
+  });
 
 function parseLogin(text: string, encoding: 'json' | 'base64'): StoredLogin | null {
   try {
@@ -105,55 +125,56 @@ export function createCredentialStore(options: {
     chmodSync(file, 0o600);
   };
 
-  function keychainSave(account: string, json: string): boolean {
+  async function keychainSave(account: string, json: string): Promise<boolean> {
     if (!useKeychain) return false;
-    const result =
-      platform === 'darwin'
-        ? run(
-            'security',
-            ['-i'],
-            `add-generic-password -U -s ${SERVICE} -a ${account} -w ${Buffer.from(json).toString('base64')}\n`,
-          )
-        : run(
-            'secret-tool',
-            ['store', '--label=One Brain', 'service', SERVICE, 'account', account],
-            json,
-          );
+    const result = await (platform === 'darwin'
+      ? run(
+          'security',
+          ['-i'],
+          `add-generic-password -U -s ${SERVICE} -a ${account} -w ${Buffer.from(json).toString('base64')}\n`,
+        )
+      : run(
+          'secret-tool',
+          ['store', '--label=One Brain', 'service', SERVICE, 'account', account],
+          json,
+        ));
     return result.status === 0;
   }
 
   /** The keychain's login, or null when it has none. On a Mac a refusal throws KeychainRefused. */
-  function keychainLoad(account: string): StoredLogin | null {
+  async function keychainLoad(account: string, signal?: AbortSignal): Promise<StoredLogin | null> {
     if (!useKeychain) return null;
     if (platform === 'darwin') {
-      const result = run('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w']);
+      const args = ['find-generic-password', '-s', SERVICE, '-a', account, '-w'];
+      const result = await run('security', args, undefined, signal);
       if (result.status === 0) return parseLogin(result.stdout, 'base64');
       if (result.status === NO_SUCH_ITEM) return null;
       throw new KeychainRefused(result.status);
     }
-    const result = run('secret-tool', ['lookup', 'service', SERVICE, 'account', account]);
+    const args = ['lookup', 'service', SERVICE, 'account', account];
+    const result = await run('secret-tool', args, undefined, signal);
     return result.status === 0 ? parseLogin(result.stdout, 'json') : null;
   }
 
   /** Takes the keychain's item away if it can. A refusal is fine: `load` reads the file first. */
-  function keychainDelete(account: string): void {
+  async function keychainDelete(account: string): Promise<void> {
     if (!useKeychain) return;
     if (platform === 'darwin') {
-      run('security', ['delete-generic-password', '-s', SERVICE, '-a', account]);
-    } else run('secret-tool', ['clear', 'service', SERVICE, 'account', account]);
+      await run('security', ['delete-generic-password', '-s', SERVICE, '-a', account]);
+    } else await run('secret-tool', ['clear', 'service', SERVICE, 'account', account]);
   }
 
   return {
-    async load(url) {
+    async load(url, signal) {
       const account = new URL(url).origin;
       // The file holds an account only when the last save went there (a save the keychain
       // takes removes it): it is then the newest login, whatever the keychain still holds.
       const filed = readFile()[account] ?? null;
-      return filed ?? keychainLoad(account);
+      return filed ?? keychainLoad(account, signal);
     },
     async save(login) {
       const account = new URL(login.url).origin;
-      if (keychainSave(account, JSON.stringify(login))) {
+      if (await keychainSave(account, JSON.stringify(login))) {
         const all = readFile();
         if (account in all) {
           delete all[account];
@@ -162,7 +183,7 @@ export function createCredentialStore(options: {
         return 'keychain';
       }
       writeFile({ ...readFile(), [account]: login });
-      keychainDelete(account); // tidying: no older item stays behind; `load` reads the file first
+      await keychainDelete(account); // tidying: no older item stays behind; `load` reads the file first
       return 'file';
     },
   };

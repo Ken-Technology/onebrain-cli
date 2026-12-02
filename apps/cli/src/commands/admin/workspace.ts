@@ -1,11 +1,35 @@
 import { parseArgs } from 'node:util';
-import { CliError, type Io, unwrap } from '../../client.ts';
+import { type CliClient, CliError, type Io, unwrap } from '../../client.ts';
 import { table, usage } from './shared.ts';
 
 const USAGE = `Usage: onebrain admin workspace list
        onebrain admin workspace create <slug> [--name <name>] [--org <organization id>]
        onebrain admin workspace revoke-key <slug> --yes
        onebrain admin workspace delete <slug> --yes`;
+
+/** How often a delete asks whether the workspace is gone yet, and for how long (the job's expiry). */
+const GONE_POLL_MS = 2_000;
+const GONE_WAIT_MS = 20 * 60_000;
+
+/**
+ * DELETE answers 202 and the server removes the workspace in the background (DEV-17155): wait
+ * until GET answers 404. False when it is still there after GONE_WAIT_MS.
+ */
+async function waitUntilGone(api: CliClient['api'], slug: string): Promise<boolean> {
+  const deadline = Date.now() + GONE_WAIT_MS;
+  for (;;) {
+    const read = await api.GET('/v1/workspaces/{workspace}', {
+      params: { path: { workspace: slug } },
+    });
+    if (read.response.status === 404) return true;
+    // A read that meets the job's last statement, the delete of the workspace row, waits for it
+    // and then fails (500): the server is still at it, so ask again. Any other refusal ends the
+    // wait with its message.
+    if (read.response.status < 500) unwrap(read);
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, GONE_POLL_MS));
+  }
+}
 
 export async function run(args: string[], io: Io): Promise<number> {
   const { positionals, values } = parseArgs({
@@ -62,10 +86,18 @@ export async function run(args: string[], io: Io): Promise<number> {
     if (!values.yes) throw new CliError('This cannot be undone. Run it again with --yes.', 2);
     const { api } = await io.client({ needWorkspace: false });
     const params = { params: { path: { workspace: slug } } };
-    if (action === 'revoke-key')
+    if (action === 'revoke-key') {
       unwrap(await api.POST('/v1/workspaces/{workspace}/key/revoke', params));
-    else unwrap(await api.DELETE('/v1/workspaces/{workspace}', params));
-    io.stdout(action === 'revoke-key' ? 'revoked\n' : 'deleted\n');
+      io.stdout('revoked\n');
+      return 0;
+    }
+    unwrap(await api.DELETE('/v1/workspaces/{workspace}', params));
+    if (await waitUntilGone(api, slug)) {
+      io.stdout('deleted\n');
+    } else {
+      io.stderr(`The server is still deleting ${slug}; it finishes on its own.\n`);
+      io.stdout('deleting\n');
+    }
     return 0;
   }
 

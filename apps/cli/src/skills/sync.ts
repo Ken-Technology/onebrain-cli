@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { claudeFolder } from '../agents/claude-code.ts';
 import { type Io, unwrap } from '../client.ts';
 import { readManifest, writeManifest } from './manifest.ts';
 
@@ -11,9 +12,11 @@ export type SyncResult = {
   failed: string[];
 };
 
-const ROOTS = { agents: '.agents/skills', claude: '.claude/skills' } as const;
-type Root = keyof typeof ROOTS;
-const ROOT_NAMES = Object.keys(ROOTS) as Root[];
+/** Where clients read a person's skills: ~/.agents/skills (Codex reads it whatever CODEX_HOME says), and Claude Code's folder. */
+const folders = (io: Io) => [
+  join(io.home, '.agents/skills'),
+  join(claudeFolder(io.home, io.env), 'skills'),
+];
 
 // One path segment by the API's rule, so join(root, name) stays inside root. Case is kept.
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -31,7 +34,7 @@ export async function syncSkills(io: Io): Promise<SyncResult> {
   ).data;
   const manifest = readManifest(io.home);
   const result: SyncResult = { added: [], updated: [], unchanged: [], removed: [], failed: [] };
-  const dir = (root: Root, name: string) => join(io.home, ROOTS[root], name);
+  const targets = folders(io);
 
   for (const skill of listed) {
     if (!NAME.test(skill.name)) {
@@ -40,17 +43,22 @@ export async function syncSkills(io: Io): Promise<SyncResult> {
       continue;
     }
     const known = manifest.skills[skill.name];
-    const roots = ROOT_NAMES.filter((root) => {
-      if (known?.roots.includes(root) || !existsSync(dir(root, skill.name))) return true;
-      io.stderr(`skipped ${skill.name} in ${dir(root, skill.name)}: onebrain did not write it\n`);
+    const wrote = known?.roots ?? [];
+    // Also every other folder it wrote the skill to that still holds it, so each Claude Code
+    // folder a person switches between (CLAUDE_CONFIG_DIR) stays current.
+    const still = wrote.filter((root) => existsSync(join(root, skill.name)));
+    const roots = [...new Set([...targets, ...still])].filter((root) => {
+      if (wrote.includes(root) || !existsSync(join(root, skill.name))) return true;
+      io.stderr(`skipped ${skill.name} in ${join(root, skill.name)}: onebrain did not write it\n`);
       return false;
     });
     if (roots.length === 0) continue;
     if (
       known?.version === skill.version &&
-      roots.every((root) => known.roots.includes(root) && existsSync(dir(root, skill.name)))
+      roots.every((root) => wrote.includes(root) && existsSync(join(root, skill.name)))
     ) {
       result.unchanged.push(skill.name);
+      manifest.skills[skill.name] = { version: skill.version, roots };
       continue;
     }
     const detail = unwrap(
@@ -64,9 +72,9 @@ export async function syncSkills(io: Io): Promise<SyncResult> {
       continue;
     }
     for (const root of roots) {
-      rmSync(dir(root, skill.name), { recursive: true, force: true });
+      rmSync(join(root, skill.name), { recursive: true, force: true });
       for (const file of detail.files) {
-        const target = join(dir(root, skill.name), file.path);
+        const target = join(root, skill.name, file.path);
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, file.body);
       }
@@ -78,9 +86,7 @@ export async function syncSkills(io: Io): Promise<SyncResult> {
   const readable = new Set(listed.map((skill) => skill.name));
   for (const [name, entry] of Object.entries(manifest.skills)) {
     if (readable.has(name) || !NAME.test(name)) continue;
-    for (const root of entry.roots.filter((r) => r in ROOTS)) {
-      rmSync(dir(root, name), { recursive: true, force: true });
-    }
+    for (const root of entry.roots) rmSync(join(root, name), { recursive: true, force: true });
     result.removed.push(name);
   }
   const kept = Object.entries(manifest.skills).filter(([name]) => !result.removed.includes(name));

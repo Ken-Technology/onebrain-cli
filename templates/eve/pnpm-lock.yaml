@@ -176,8 +176,8 @@ importers:
   .:
     dependencies:
       '@useonebrain/eve':
-        specifier: ^0.1.0
-        version: 0.1.0(eve@1.2.0(ai@7.0.179(zod@4.6.7))(just-bash@3.6.0))
+        specifier: ^0.2.0
+        version: 0.2.0(eve@1.2.0(ai@7.0.179(zod@4.6.7))(just-bash@3.6.0))
       ai:
         specifier: ^7.0.173
         version: 7.0.179(zod@4.6.7)
@@ -481,14 +481,14 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@useonebrain/eve@0.1.0':
-    resolution: {integrity: sha512-PSSNknAHMzjwGIvKAwalHUU8VRPLkXjMtJh1bZgi58MCaJml+P+vYaGJE1JN8CZwLlzpfiRvC7LQFbWA5Q28pA==}
+  '@useonebrain/eve@0.2.0':
+    resolution: {integrity: sha512-DURuPPEi44v9vl+UDdKWtX/wmykD/UJtZXQ0LqdnCTBGIIPRzDHWThTLeualv+57Ve8cYsbJebybOUNWJdAwDw==}
     engines: {node: '>=22'}
     peerDependencies:
       eve: '>=1.0.0 <2'
 
-  '@useonebrain/sdk@0.1.0':
-    resolution: {integrity: sha512-BTzDoLTZKrBJws+7NCZ4om87pUz9fHHyH0Et2QsLLNP17Dn11ja+9zPI7mM9oC4YgRk7jfXlDwN9SUPRqUdPiw==}
+  '@useonebrain/sdk@0.2.0':
+    resolution: {integrity: sha512-W5+vIhcYfRY693GIRgBTJ3v5RZcHaMZwFP6ITCx1dhfxSfDP4nbDABR2T3hph9Yt07QuGWrSRwrOqLPlrOfwgQ==}
     engines: {node: '>=22'}
 
   '@vercel/oidc@3.2.0':
@@ -950,13 +950,13 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@useonebrain/eve@0.1.0(eve@1.2.0(ai@7.0.179(zod@4.6.7))(just-bash@3.6.0))':
+  '@useonebrain/eve@0.2.0(eve@1.2.0(ai@7.0.179(zod@4.6.7))(just-bash@3.6.0))':
     dependencies:
-      '@useonebrain/sdk': 0.1.0
+      '@useonebrain/sdk': 0.2.0
       eve: 1.2.0(ai@7.0.179(zod@4.6.7))(just-bash@3.6.0)
       zod: 4.6.7
 
-  '@useonebrain/sdk@0.1.0':
+  '@useonebrain/sdk@0.2.0':
     dependencies:
       openapi-fetch: 0.17.0
 

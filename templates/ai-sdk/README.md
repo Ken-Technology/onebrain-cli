@@ -43,7 +43,7 @@ To stop capturing, pass `capture: false` to `withOneBrain`. The package's [READM
 
 ## For maintainers
 
-`package-lock.json` pins the published `@useonebrain/sdk` and `@useonebrain/ai-sdk`. After a release, run `npm update --package-lock-only` here and commit the lockfile.
+`package-lock.json` pins the published `@useonebrain/sdk` and `@useonebrain/ai-sdk`. After a release, run `npm install @useonebrain/ai-sdk@^<version>` here and commit `package.json` and the lockfile: on a 0.x version a caret range stays within its minor, so `npm update` never reaches the next one.
 
 To try a change to the packages before it is released, install them from this repo as packed tarballs:
 
@@ -51,7 +51,7 @@ To try a change to the packages before it is released, install them from this re
 pnpm --filter @useonebrain/sdk pack --pack-destination /tmp/onebrain-tarballs
 pnpm --filter @useonebrain/ai-sdk pack --pack-destination /tmp/onebrain-tarballs
 cp -r templates/ai-sdk /tmp/onebrain-chat && cd /tmp/onebrain-chat
-npm install /tmp/onebrain-tarballs/useonebrain-sdk-0.1.0.tgz /tmp/onebrain-tarballs/useonebrain-ai-sdk-0.1.0.tgz
+npm install /tmp/onebrain-tarballs/useonebrain-sdk-0.2.1.tgz /tmp/onebrain-tarballs/useonebrain-ai-sdk-0.2.1.tgz
 ```
 
 Then fill in `.env.local` and run `npm run dev` as above.

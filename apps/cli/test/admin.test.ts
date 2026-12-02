@@ -100,12 +100,47 @@ describe('admin workspace', () => {
   });
 
   it('will not delete a workspace without --yes', async () => {
-    const { api, calls } = fakeApi({ 'DELETE /v1/workspaces/other': () => ({ status: 204 }) });
+    const { api, calls } = fakeApi({
+      'DELETE /v1/workspaces/other': () => ({ status: 202, body: { state: 'deleting' } }),
+      'GET /v1/workspaces/other': () => ({
+        status: 404,
+        body: { error: { code: 'not_found', message: 'No such workspace' } },
+      }),
+    });
     const t = testIo({ api });
     expect(await admin.run(['workspace', 'delete', 'other'], t.io)).toBe(2);
     expect(calls).toEqual([]);
     expect(t.stderr()).toContain('Run it again with --yes.');
     expect(await admin.run(['workspace', 'delete', 'other', '--yes'], t.io)).toBe(0);
+    expect(t.stdout()).toBe('deleted\n');
+  });
+
+  it('prints deleted only once the server has removed the workspace (DELETE answers 202)', async () => {
+    let reads = 0;
+    const { api, calls } = fakeApi({
+      'DELETE /v1/workspaces/other': () => ({ status: 202, body: { state: 'deleting' } }),
+      // Still there at the first look; the second meets the job's delete of the workspace row and
+      // fails (500), which is no reason to stop; gone at the third.
+      'GET /v1/workspaces/other': () => {
+        reads += 1;
+        if (reads === 1) return { body: { slug: 'other' } };
+        if (reads === 2) {
+          return { status: 500, body: { error: { code: 'internal', message: 'Internal error' } } };
+        }
+        return {
+          status: 404,
+          body: { error: { code: 'not_found', message: 'No such workspace' } },
+        };
+      },
+    });
+    const t = testIo({ api });
+    expect(await admin.run(['workspace', 'delete', 'other', '--yes'], t.io)).toBe(0);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'DELETE /v1/workspaces/other',
+      'GET /v1/workspaces/other',
+      'GET /v1/workspaces/other',
+      'GET /v1/workspaces/other',
+    ]);
     expect(t.stdout()).toBe('deleted\n');
   });
 
@@ -213,7 +248,7 @@ describe('admin members and groups', () => {
     expect(t.stderr()).toContain('Usage');
     expect(await admin.run(['loop', 'nope'], t.io)).toBe(2);
     expect(t.stderr()).toContain(
-      'Areas: workspace, members, groups, agents, keys, folders, grants, access, loop.',
+      'Areas: workspace, members, groups, agents, keys, folders, grants, access, loop, erase.',
     );
   });
 });

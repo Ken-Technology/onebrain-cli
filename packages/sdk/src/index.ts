@@ -23,6 +23,7 @@ export {
 export { OneBrainError, type Reply } from './errors.ts';
 export { type Message, type MessagePart, ONE_BRAIN_NOTICE, toTranscript } from './transcript.ts';
 export {
+  type BusyLimits,
   type Part,
   type PartOutcome,
   type PostSource,

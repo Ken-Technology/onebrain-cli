@@ -117,7 +117,7 @@ export function oneBrainTools(input: { client: ClientFactory; options: ToolsOpti
     }),
     write: defineTool({
       description:
-        'Create or change a One Brain file or skill file. baseVersion defaults to the current version. In a review folder the write becomes an improvement a person accepts.',
+        "Create or change a One Brain file or skill file. baseVersion defaults to the current version. The write applies at once as a new version, with history and undo, except a change to a skill: One Brain checks it first, then applies or drops it, and never applies a script. In a folder an admin set to review, it becomes an improvement for that folder's reviewers instead.",
       inputSchema: z.object({
         path,
         body: z.string().max(8_000_000),

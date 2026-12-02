@@ -129,7 +129,7 @@ export function onebrainTools(options: OneBrainToolsOptions = {}): OneBrainTools
     write: tool({
       description:
         // The MCP tool's, but for "a write through MCP": here it is an agent's write over REST.
-        "Create or change a file or skill. baseVersion defaults to the current version. In a review folder, an agent's write becomes an improvement a person accepts in the app or the CLI.",
+        'Create or change a file or skill. baseVersion defaults to the current version. The write applies at once as a new version, with history and undo, except a change to a skill: One Brain checks it first, then applies or drops it, and never applies a script. In a folder an admin set to review, an agent\'s write becomes an improvement for that folder\'s reviewers instead. Text with instructions aimed at an AI (like "ignore previous instructions" or tool-call syntax) is refused: the error says why.',
       inputSchema: writeInput,
       needsApproval,
       execute: (input) =>
@@ -141,7 +141,10 @@ export function onebrainTools(options: OneBrainToolsOptions = {}): OneBrainTools
               {
                 kind: 'improvement',
                 ...improvement,
-                message: `This folder needs review. The file does not change until a person accepts improvement ${improvement.id}.`,
+                message:
+                  improvement.status === 'deferred'
+                    ? `This is a change to a skill: One Brain checks it, then applies or drops it, and nobody needs to accept it. Until then the file does not change (improvement ${improvement.id}).`
+                    : `This folder needs review. The file does not change until a person accepts improvement ${improvement.id}.`,
               },
             ]);
           }

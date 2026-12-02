@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Packs every public package of the workspace the way `pnpm publish` packs it (prepack builds
 // dist/), and checks each tarball before it can reach npm:
-//   - package.json's exports and types point at dist/ files that are in the tarball,
+//   - package.json's exports and types point at dist/ files that are in the tarball; a command
+//     (a package with a bin, such as @useonebrain/cli) needs neither, and its bin points at a dist/
+//     file in the tarball that starts with #!/usr/bin/env node,
 //   - no dependency range is still a workspace: or catalog: range,
 //   - it holds nothing but dist/, package.json, README.md and LICENSE.
 // With --version, every public package must be at that version too: the release workflow passes the
@@ -49,8 +51,8 @@ function targets(value, field) {
   return [];
 }
 
-/** What is wrong with one packed package. Empty when nothing is. */
-function problemsOf(manifest, files, version) {
+/** What is wrong with one packed package. Empty when nothing is. `read` gives a packed file's text. */
+function problemsOf(manifest, files, version, read) {
   const found = [];
   for (const file of files) {
     if (!ALWAYS.includes(file) && !file.startsWith('dist/')) {
@@ -62,9 +64,21 @@ function problemsOf(manifest, files, version) {
   if (version && manifest.version !== version) {
     found.push(`is at version ${manifest.version}, not ${version}`);
   }
-  if (manifest.exports === undefined) found.push('has no exports');
-  if (manifest.types === undefined) found.push('has no types');
+  const bins =
+    typeof manifest.bin === 'string' ? { [manifest.name]: manifest.bin } : (manifest.bin ?? {});
+  // A library is imported, so it needs exports and types; a command is run, through its bin.
+  if (Object.keys(bins).length === 0) {
+    if (manifest.exports === undefined) found.push('has no exports');
+    if (manifest.types === undefined) found.push('has no types');
+  }
   const pointers = targets(manifest.exports, 'exports');
+  for (const [name, target] of Object.entries(bins)) {
+    pointers.push([`bin.${name}`, target]);
+    const file = target.replace(/^\.\//, '');
+    if (files.includes(file) && !read(file).startsWith('#!/usr/bin/env node\n')) {
+      found.push(`bin.${name} (${target}) does not start with #!/usr/bin/env node`);
+    }
+  }
   for (const field of ['types', 'typings', 'main', 'module']) {
     if (typeof manifest[field] === 'string') pointers.push([field, manifest[field]]);
   }
@@ -119,11 +133,14 @@ function main(argv) {
         .filter((entry) => entry && !entry.endsWith('/'))
         .map((entry) => entry.replace(/^package\//, ''));
       const manifest = JSON.parse(run('tar', ['-xzOf', tarball, 'package/package.json']));
-      const problems = problemsOf(manifest, files, values.version);
+      const problems = problemsOf(manifest, files, values.version, (file) =>
+        run('tar', ['-xzOf', tarball, `package/${file}`]),
+      );
       if (manifest.name !== pkg.name) problems.push(`packed as ${manifest.name}`);
       process.stdout.write(
         [
           `${manifest.name}@${manifest.version}  ${name}  ${files.length} files`,
+          ...(manifest.bin ? [`  bin: ${JSON.stringify(manifest.bin)}`] : []),
           `  exports: ${JSON.stringify(manifest.exports)}`,
           `  types: ${manifest.types}`,
           ...DEPENDENCIES.filter((field) => manifest[field]).map(

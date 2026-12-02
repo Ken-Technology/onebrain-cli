@@ -1,6 +1,6 @@
 {
   "name": "@useonebrain/ai-sdk",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Your team's One Brain in the Vercel AI SDK: search, read and remember tools, recall before each call, and session capture after each turn.",
   "license": "MIT",
   "type": "module",
@@ -34,7 +34,6 @@
   ],
   "publishConfig": {
     "access": "public",
-    "provenance": true,
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",

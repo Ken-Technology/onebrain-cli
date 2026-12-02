@@ -47,7 +47,10 @@ describe('skills sync', () => {
     }
     expect(
       JSON.parse(read(t.home, '.config/onebrain/skills.json')).skills['reply-pricing'],
-    ).toEqual({ version: 1, roots: ['agents', 'claude'] });
+    ).toEqual({
+      version: 1,
+      roots: [join(t.home, '.agents/skills'), join(t.home, '.claude/skills')],
+    });
     expect(t.stdout()).toContain('added reply-pricing');
     expect(t.stdout()).toContain('Synced 1 skills: 1 added, 0 updated, 0 unchanged, 0 removed.');
   });
@@ -83,7 +86,7 @@ describe('skills sync', () => {
     expect(t.stderr()).toContain('skipped reply-pricing');
     expect(
       JSON.parse(read(home, '.config/onebrain/skills.json')).skills['reply-pricing'].roots,
-    ).toEqual(['agents']);
+    ).toEqual([join(home, '.agents/skills')]);
   });
 
   it('does not download a skill whose version has not changed', async () => {
@@ -103,6 +106,69 @@ describe('skills sync', () => {
     expect(
       JSON.parse(read(home, '.config/onebrain/skills.json')).skills['reply-pricing'].version,
     ).toBe(2);
+  });
+
+  it("writes Claude Code's copy under CLAUDE_CONFIG_DIR; Codex reads ~/.agents/skills whatever CODEX_HOME says", async () => {
+    const { home } = testIo();
+    const env = { CLAUDE_CONFIG_DIR: join(home, 'claude-work'), CODEX_HOME: join(home, 'codex') };
+    const t = testIo({ home, env, api: server([skill('reply-pricing')]).api });
+    expect(await skills.run(['sync'], t.io)).toBe(0);
+    expect(read(home, 'claude-work/skills/reply-pricing/SKILL.md')).toBe(SKILL_MD);
+    expect(read(home, '.agents/skills/reply-pricing/SKILL.md')).toBe(SKILL_MD);
+    for (const unused of ['.claude', 'codex']) expect(existsSync(join(home, unused))).toBe(false);
+  });
+
+  it('never overwrites a skill folder it did not write in a new Claude Code folder', async () => {
+    const { home } = testIo();
+    await skills.run(['sync'], testIo({ home, api: server([skill('reply-pricing')]).api }).io);
+    mkdirSync(join(home, 'claude-work/skills/reply-pricing'), { recursive: true });
+    writeFileSync(join(home, 'claude-work/skills/reply-pricing/SKILL.md'), 'hand made');
+    const env = { CLAUDE_CONFIG_DIR: join(home, 'claude-work') };
+    const t = testIo({ home, env, api: server([skill('reply-pricing', 2)]).api });
+    expect(await skills.run(['sync'], t.io)).toBe(0);
+    expect(read(home, 'claude-work/skills/reply-pricing/SKILL.md')).toBe('hand made');
+    expect(t.stderr()).toContain('skipped reply-pricing');
+    await skills.run(['sync'], testIo({ home, env, api: server([]).api }).io);
+    expect(read(home, 'claude-work/skills/reply-pricing/SKILL.md')).toBe('hand made');
+  });
+
+  it('keeps every Claude Code folder it wrote to current, and removes the skill from each', async () => {
+    const { home } = testIo();
+    const sync = (dir: string, list: ReturnType<typeof skill>[]) =>
+      skills.run(
+        ['sync'],
+        testIo({ home, env: { CLAUDE_CONFIG_DIR: join(home, dir) }, api: server(list).api }).io,
+      );
+    await sync('account-a', [skill('reply-pricing')]);
+    writeFileSync(join(home, 'account-a/skills/reply-pricing/SKILL.md'), 'old');
+    await sync('account-b', [skill('reply-pricing', 2)]);
+    expect(read(home, 'account-a/skills/reply-pricing/SKILL.md')).toBe(SKILL_MD);
+    expect(read(home, 'account-b/skills/reply-pricing/SKILL.md')).toBe(SKILL_MD);
+    await sync('account-b', []);
+    for (const root of ['.agents/skills', 'account-a/skills', 'account-b/skills']) {
+      expect(existsSync(join(home, root, 'reply-pricing')), root).toBe(false);
+    }
+  });
+
+  it('reads the record an earlier version kept, by folder name', async () => {
+    const { home } = testIo();
+    for (const root of ['.agents/skills', '.claude/skills']) {
+      mkdirSync(join(home, root, 'old-skill'), { recursive: true });
+    }
+    mkdirSync(join(home, '.config/onebrain'), { recursive: true });
+    writeFileSync(
+      join(home, '.config/onebrain/skills.json'),
+      JSON.stringify({
+        version: 1,
+        skills: { 'old-skill': { version: 1, roots: ['agents', 'claude'] } },
+      }),
+    );
+    const env = { CLAUDE_CONFIG_DIR: join(home, 'claude-work') };
+    const t = testIo({ home, env, api: server([]).api });
+    expect(await skills.run(['sync'], t.io)).toBe(0);
+    expect(existsSync(join(home, '.agents/skills/old-skill'))).toBe(false);
+    expect(existsSync(join(home, '.claude/skills/old-skill'))).toBe(false);
+    expect(t.stdout()).toContain('removed old-skill');
   });
 
   it('refuses a file path that leaves the skill folder', async () => {

@@ -60,7 +60,14 @@ On each turn:
 2. **Tools.** The model gets `onebrain__search`, `onebrain__read`, `onebrain__list`, `onebrain__remember`, `onebrain__write` and `onebrain__forget`, the same operations as One Brain's MCP tools. `write` and `forget` wait for a person's approval. Every result carries One Brain's notice.
 3. **Capture.** After the turn, its messages are stored in One Brain as one session.
 
-When One Brain can't be reached, recall and capture log a warning and the turn goes on without them. Nothing here fails or holds up a turn: each request gives up after 15 seconds.
+When One Brain can't be reached, recall and capture log a warning and the turn goes on without them. Nothing here fails or holds up a turn: each request gives up after 15 seconds. So does the workspace lookup (`GET /v1/me`, when no workspace is named) with its retries while One Brain is busy: it is asked once per key holder for every call that waits on it, and a turn aborted meanwhile stops waiting at once. The slug it gives is kept until a request with it answers 401, 403 or 404 (a key moved to another workspace, a person who left it): then the next call asks again.
+
+Recall gives the model only what One Brain is sure of:
+
+- **`minConfidence`** (0 to 1, default 0.6, the floor One Brain uses for its own recall): recall asks only for results at least this sure. `0` asks for every result.
+- **`scope`** (a list of folders, path prefixes, at most 20): recall searches only under them. Default: no limit. It works next to `folder`, which stays one folder.
+- **Never untrusted content:** an untrusted result (tier 6, One Brain's quarantine) never enters the conversation, whatever `minConfidence` says. Neither does a person result: recall gives the model files, skills and memories.
+- **The tools are not filtered:** the six tools send the search the model asks for, with no floor added.
 
 ## Capture
 
@@ -74,7 +81,7 @@ It leaves out the model's reasoning, eve's own messages (instructions, compactio
 
 Each turn is one session source with the ref `eve:<session id>#turn-<n>`, so a turn is never sent twice: eve running a capture again with the same operation id sends nothing. When eve compacts the conversation in the middle of a turn, the turn's messages so far go first as `eve:<session id>#turn-<n>#compaction-<k>`, and the rest go when the turn ends.
 
-The session goes in `capture.folder`, else in the workspace's capture folder, else it stays private to the person the key belongs to. A workspace agent's key belongs to no one, so it needs a folder. The first capture logs one line that says where turns go. When One Brain refuses a capture because of how things are set up (no capture folder for a workspace agent's key, a folder the key may not write), the package warns once with what to do and turns capture off for the process. With an `apiKey` function, it turns capture off for that caller only.
+The session goes in `capture.folder`, else in the workspace's capture folder, else it stays private to the person the key belongs to. A workspace agent's key belongs to no one, so it needs a folder. The first capture logs one line that says where turns go. When One Brain refuses a capture because of how things are set up (no capture folder for a workspace agent's key, a folder the key may not write), the package warns once with what to do and turns capture off for the process. With an `apiKey` function, it turns capture off for that caller only. A refusal on a workspace slug kept from an earlier turn only skips that turn, since the key may have moved to another workspace: the workspace is asked again, and a capture refused on the same workspace after that turns capture off, by the second turn. Only captures count here: a tool's read of a file that is not there does not.
 
 ```ts
 provider: onebrain({ capture: false }),                  // store nothing
@@ -88,7 +95,7 @@ provider: onebrain({ capture: { folder: 'agents/eve' } }), // in this folder
 | `apiKey` | `ONEBRAIN_API_KEY` | A workspace agent key or a person's OAuth token, or a function of the eve session that returns one |
 | `url` | `ONEBRAIN_URL`, else `https://api.useonebrain.com` | The One Brain API |
 | `workspace` | `ONEBRAIN_WORKSPACE`, else the key's own workspace | The workspace slug |
-| `recall` | `{ limit: 5, snippetChars: 500 }` | Also `kinds` (`file`, `skill`, `memory`) and `folder`. `false` turns recall off |
+| `recall` | `{ limit: 5, snippetChars: 500, minConfidence: 0.6 }` | Also `kinds` (`file`, `skill`, `memory`), `folder` and `scope`. `false` turns recall off |
 | `capture` | on | `{ folder, private }`, or `false` |
 | `tools` | all six, `write` and `forget` on approval | `{ include, approval }`, or `false` for none |
 | `fetch` | the global `fetch` | What requests are sent with |

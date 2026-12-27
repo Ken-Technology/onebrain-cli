@@ -1,0 +1,267 @@
+import { parseArgs } from 'node:util';
+import { refusal, whyPrivate } from '../capture/private.ts';
+import { type Command, type Io, unwrap } from '../client.ts';
+import { oneLine } from '../hook.ts';
+import { cleaned, named, printed, typed } from '../messages/clean.ts';
+import { mailDir, readCard } from '../messages/mail.ts';
+import { maskedLine } from '../messages/masked.ts';
+import { printSearch } from '../messages/search.ts';
+import { noteAsked } from '../messages/wake.ts';
+
+const USAGE = `Usage: onebrain message <to> <text...|-> [--needs-reply] [--from <address>]
+       onebrain message --reply-to <id> <text...|-> [--from <address>]
+       onebrain message --find [words...] [--json]
+       onebrain message log [--with <address>] [--limit <n>] [--before <id>] [--json]
+       onebrain message log --search "<words>"`;
+
+/**
+ * The five forms, and the flags each takes. An answer may name who asked in front of --reply-to, as
+ * agents write it: the server refuses it when that is anybody else (DEV-33777). It cannot ask.
+ */
+const FLAGS = {
+  send: ['needs-reply', 'from', 'reply-to'],
+  reply: ['reply-to', 'from'],
+  find: ['find', 'from', 'json'],
+  log: ['with', 'limit', 'before', 'json'],
+  search: ['search'],
+};
+/** What <to> can be. An address is k7f2, or k7f2.1 for a sub-agent, so none is the word log. */
+const TO = /^(orchestrator|sub-agents|[a-hjkmnp-z2-9]{4,6}(\.[1-9][0-9]{0,3})?)$/;
+/** The messages of one page of the log when nobody says how many. */
+const PAGE = 50;
+const WHO = {
+  self: 'this agent',
+  orchestrator: 'your orchestrator',
+  sub_agent: 'your sub-agent',
+  sibling: 'another agent of yours',
+  yours: 'another agent of yours',
+};
+
+const parse = (args: string[]) =>
+  parseArgs({
+    args,
+    allowPositionals: true,
+    tokens: true,
+    options: {
+      'needs-reply': { type: 'boolean' },
+      from: { type: 'string' },
+      'reply-to': { type: 'string' },
+      find: { type: 'boolean' },
+      json: { type: 'boolean' },
+      with: { type: 'string' },
+      limit: { type: 'string' },
+      before: { type: 'string' },
+      search: { type: 'string' },
+    },
+  });
+type Given = ReturnType<typeof parse>;
+
+/**
+ * Which form it is. A receiver or `log` counts only in front of --reply-to and --find: after them
+ * every word is text, or looked for.
+ */
+function formOf({ values, tokens }: Given): keyof typeof FLAGS {
+  const first = tokens.find(
+    (token) =>
+      token.kind === 'positional' ||
+      (token.kind === 'option' && (token.name === 'reply-to' || token.name === 'find')),
+  );
+  const word = first?.kind === 'positional' ? first.value : '';
+  if (word === 'log') return values.search === undefined ? 'log' : 'search';
+  if (TO.test(word)) return 'send';
+  if (values['reply-to'] !== undefined) return 'reply';
+  return values.find ? 'find' : 'send';
+}
+
+/** What others wrote, without the characters a terminal would act on. */
+const plain = (text: string) => text.replace(/(?![\t\n])\p{Cc}/gu, '');
+/** The same as a part of one line. */
+const part = (text: string | null) => oneLine(plain(text ?? '')) || '-';
+
+/** The session of Claude Code this runs in, once it has an address. A sub-agent's commands get the one of its session. */
+function sessionHere(io: Io): { dir: string; address: string } | null {
+  const dir = mailDir(io.home, 'claude-code', io.env.CLAUDE_CODE_SESSION_ID ?? '');
+  const address = dir && readCard(dir)?.address;
+  return dir && address ? { dir, address } : null;
+}
+
+async function send(io: Io, { values, positionals }: Given, to: string | undefined) {
+  const given = positionals.join(' ');
+  const words = given && given !== '-' ? given : await io.readStdin();
+  if (!words?.trim()) {
+    io.stderr(`${USAGE}\n`);
+    return 2;
+  }
+  // From a folder marked only as private it may: the server keeps it to agents of the same person.
+  // It is told so, and then takes no sender but a session of such a folder, whatever --from names.
+  const why = whyPrivate(io.cwd, io.home);
+  if (why && why.mark !== 'private') {
+    io.stderr(`${refusal(why)}\n`);
+    return 1;
+  }
+  const here = sessionHere(io);
+  const from = values.from ?? here?.address;
+  if (!from) {
+    io.stderr(
+      'There is no agent session here to write from. Pass --from with the address of one of yours.\n',
+    );
+    return 1;
+  }
+  // Imported only here: it takes about 90 ms to load, which the log would pay too.
+  const { maskSecrets } = await import('@useonebrain/sdk/redaction');
+  const { text, masked } = maskSecrets(words);
+  const { api, workspace } = await io.client();
+  const replyTo = values['reply-to'];
+  const inPrivate = why ? { private: true } : {};
+  const { data } = unwrap(
+    await api.POST('/v1/workspaces/{workspace}/agent-messages', {
+      params: { path: { workspace } },
+      body:
+        replyTo !== undefined
+          ? { from, text, ...inPrivate, replyTo, ...(to === undefined ? {} : { to }) }
+          : {
+              from,
+              text,
+              ...inPrivate,
+              to: to as string,
+              ...(values['needs-reply'] ? { needsReply: true } : {}),
+            },
+    }),
+  );
+  for (const one of data) {
+    if (one.ref && here && from === here.address) {
+      try {
+        noteAsked(here.dir, one.ref, one.to);
+      } catch {} // a headless run then does not wait for this answer
+    }
+    if (one.state === 'checking') {
+      io.stdout(`To ${one.to}, once the access rules were asked.\n`);
+    } else if (one.ref) io.stdout(`Asked ${one.to}. Its answer names ${one.ref}.\n`);
+    else io.stdout(`Sent to ${one.to}.\n`);
+  }
+  // The server cannot tell the session from a sub-agent in it, which runs the same command.
+  if (to === 'sub-agents' || data.some((one) => one.to.startsWith(`${from}.`))) {
+    io.stdout('It is not shown as from their orchestrator: only the tool message does that.\n');
+  }
+  if (masked > 0) io.stdout(`${maskedLine(masked)}\n`);
+  return 0;
+}
+
+async function find(io: Io, { values, positionals }: Given) {
+  const from = values.from ?? sessionHere(io)?.address;
+  const { api, workspace } = await io.client();
+  const response = unwrap(
+    await api.GET('/v1/workspaces/{workspace}/agent-sessions', {
+      params: {
+        path: { workspace },
+        query: { find: positionals.join(' '), ...(from ? { from } : {}) },
+      },
+    }),
+  );
+  if (values.json) {
+    io.stdout(`${JSON.stringify(cleaned(response), null, 2)}\n`);
+    return 0;
+  }
+  for (const { address, state, relation, who, repo, branch, task } of response.data) {
+    const is = relation === 'teammate' ? `${named(who ?? 'a teammate')}'s agent` : WHO[relation];
+    const ours = [address, state, is].map(part).join('  ');
+    const theirs = [repo, branch, task].map(part).join('  ');
+    io.stdout(`${printed(`${ours}  ${typed(theirs)}`)}\n`);
+  }
+  if (response.data.length === 0) io.stderr('No agents.\n');
+  return 0;
+}
+
+async function log(io: Io, { values, positionals }: Given) {
+  const limit = values.limit === undefined ? PAGE : Number(values.limit);
+  if (positionals.length > 1 || !Number.isInteger(limit) || limit < 1) {
+    io.stderr(`${USAGE}\n`);
+    return 2;
+  }
+  const { with: agent, before } = values;
+  const { api, workspace } = await io.client();
+  const response = unwrap(
+    await api.GET('/v1/workspaces/{workspace}/agent-messages', {
+      params: {
+        path: { workspace },
+        query: {
+          limit,
+          ...(agent === undefined ? {} : { with: agent }),
+          ...(before === undefined ? {} : { before }),
+        },
+      },
+    }),
+  );
+  if (values.json) {
+    io.stdout(`${JSON.stringify(cleaned(response), null, 2)}\n`);
+    return 0;
+  }
+  for (const one of response.data) {
+    // No address and no notice: a person wrote it, or a session that turned private since.
+    const name = named(part(one.fromWho));
+    const from =
+      one.kind === 'notice' ? 'One Brain' : one.from === null ? name : `${one.from} (${name})`;
+    const whose = named(part(one.toWho));
+    const to = one.to === null ? whose : `${one.to} (${whose})`;
+    const text = one.text === null ? '(deleted)' : plain(one.text).trimEnd();
+    const head = `${one.sentAt}  ${one.kind}  ${from} -> ${to}  ${one.state}`;
+    const below = `\n${text.replace(/^/gm, '  ')}`;
+    io.stdout(
+      `${one.kind === 'notice' ? printed(typed(head) + below) : printed(typed(head + below))}\n`,
+    );
+  }
+  const last = response.data.at(-1);
+  if (!last) io.stderr('No messages.\n');
+  else if (response.data.length >= limit) {
+    const flags = { before: last.id, with: agent, limit: values.limit, workspace: io.workspace };
+    const again = Object.entries(flags).flatMap(([flag, value]) =>
+      value ? [`--${flag} ${value}`] : [],
+    );
+    io.stderr(`Older ones: onebrain message log ${again.join(' ')}\n`);
+  }
+  return 0;
+}
+
+async function search(io: Io, { values, positionals }: Given) {
+  if (positionals.length > 1 || !values.search?.trim()) {
+    io.stderr(`${USAGE}\n`);
+    return 2;
+  }
+  io.stdout(await printSearch(await io.client(), values.search));
+  return 0;
+}
+
+export default {
+  name: 'message',
+  describe: [
+    'Message another AI agent, answer one, find one, or read what was said',
+    '',
+    USAGE,
+    '',
+    '<to> is an address such as k7f2, orchestrator or sub-agents. The sender is the session the',
+    'command runs in; a sub-agent passes its own address with --from. An agent never reads what comes',
+    'from here as the words of its orchestrator: the tool message is for that.',
+  ].join('\n'),
+  run: async (args, io) => {
+    let given: Given;
+    try {
+      given = parse(args);
+    } catch (error) {
+      io.stderr(`error: ${(error as Error).message}\n${USAGE}\n`);
+      return 2;
+    }
+    const form = formOf(given);
+    const { values } = given;
+    const strange =
+      Object.keys(values).some((flag) => !FLAGS[form].includes(flag)) ||
+      (values['needs-reply'] === true && values['reply-to'] !== undefined);
+    const to = form === 'send' && !strange ? given.positionals.shift() : undefined;
+    if (strange || (form === 'send' && !to)) {
+      io.stderr(`${USAGE}\n`);
+      return 2;
+    }
+    if (form === 'log') return log(io, given);
+    if (form === 'search') return search(io, given);
+    return form === 'find' ? find(io, given) : send(io, given, to);
+  },
+} satisfies Command;

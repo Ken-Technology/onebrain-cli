@@ -2,7 +2,7 @@
 
 The client for [One Brain](https://useonebrain.com), your team's knowledge base for AI agents: files, skills, memories, and the sessions it learns from. Give your agent search, read and remember in a few lines, and capture its conversations so One Brain can propose improvements from them.
 
-It runs wherever `fetch` does: Node 22 and later, Vercel Functions and Cloudflare Workers, with no Node built-ins.
+It runs wherever `fetch` does: Node 22 and later, Vercel Functions and Cloudflare Workers, with no Node built-ins. The one exception is [`@useonebrain/sdk/redaction`](#mask-secrets), which needs Node.
 
 ## Install
 
@@ -10,12 +10,22 @@ It runs wherever `fetch` does: Node 22 and later, Vercel Functions and Cloudflar
 npm install @useonebrain/sdk
 ```
 
+This package is for agents you write. For Claude Code, Codex, Cursor and Gemini CLI, and for a server of your own, there is the [`onebrain` command](https://www.npmjs.com/package/@useonebrain/cli):
+
+```bash
+npx @useonebrain/cli connect https://<your server>/join#<secret>   # a person's machine, with the link an admin gave
+npx @useonebrain/cli server up                                     # your team's own One Brain server, with Docker
+```
+
 ## Use it
 
 ```ts
 import { createOneBrain } from '@useonebrain/sdk';
 
-const brain = createOneBrain({ apiKey: process.env.ONEBRAIN_API_KEY });
+const brain = createOneBrain({
+  url: 'https://brain.example.com', // your team's server
+  apiKey: process.env.ONEBRAIN_API_KEY,
+});
 
 const { data } = await brain.search({ query: 'Acme renewal', limit: 5 });
 const file = await brain.read({ path: data[0].path });
@@ -28,18 +38,20 @@ await brain.remember({ text: 'Acme moved its renewal to April', folder: 'clients
 | `read({ path })` / `read({ id })` | A file, or a skill folder with its files, by path; a memory by id |
 | `list({ path? })` / `list({ skills: true })` | A folder's children (the root by default), or the skills |
 | `remember({ text, folder?, private?, source? })` | Saves a memory. With a folder it is shared with whoever reads the folder; without one it is private |
-| `write({ path, body, baseVersion?, title?, why? })` | Creates or changes a file. In a review folder it becomes an improvement a person accepts |
+| `write({ path, body, baseVersion?, title?, why? })` | Creates or changes a file. It applies at once, with history and undo. An agent's change to a skill is refused with `forbidden` unless an admin set its folder to direct, and so is its write in a folder an admin set to review: save it with `remember` instead |
 | `forget({ id, reason, correction? })` | Retires a memory that is wrong or out of date, with an optional correction |
+| `moveMemories({ ids, to, from? })` | Moves 1 to 200 memories to a folder, whose readers become theirs. Answers `{ moved, merged, skipped }`, each skipped id with its reason: `not_found`, `forbidden` (an agent's move that would add readers is one, unless the workspace allows it), `forgotten`, `same_folder`, `refused` (a merge the server never makes: sending it again changes nothing) or `elsewhere` (with `from`, a memory no longer live and directly in that folder). A 409 `conflict` moved nothing: send the same call again |
+| `folderMap()` | The workspace's folder map: the landing folder, each folder with one line on what goes there and the repositories filed there, and what the last tuning of similarity routing found. `landing` is null when the workspace has none |
 | `skills.list()`, `skills.get(name)`, `skills.file(name, path)` | The skills, one skill with its files, one file of a skill |
-| `capture({ messages, ref?, client?, folder?, private? })` | Stores a conversation as a session One Brain learns from |
-| `workspace()` | The workspace slug the client works in |
+| `capture({ messages, ref?, client?, folder?, private?, repo? })` | Stores a conversation as a session One Brain learns from. `repo` names the repository it was worked in, so the folder map files its memories with that repository's |
+| `workspace({ signal?, deadline? })` | The workspace slug the client works in. While `GET /v1/me` is busy, `signal` aborting stops the wait at once, and the wait ends at `deadline` (a `Date.now()` time). Calls made while a lookup is out share it: each one's `signal` and `deadline` end only its own wait, and the lookup itself sends no request and starts no wait past the deadline of the call that started it. A call that would have waited longer, and finds the lookup ended at that deadline, tries once more: it joins the lookup out then only if that one runs with no deadline or none earlier than its own, and else starts a lookup of its own that no other call joins, and that its `signal` aborting ends |
 | `api` | The typed client underneath, signed in, for every other route |
 
-Each method resolves with the body the One Brain API answers, typed from its OpenAPI spec. They are the same operations as One Brain's MCP tools of the same names.
+Each method resolves with the body the One Brain API answers, typed from its OpenAPI spec. They are the same operations as One Brain's MCP tools of the same names (`moveMemories` is `move_memories`, `folderMap` is `folder_map`).
 
 ## Sign in
 
-`apiKey` is either a workspace agent key (`ob_...`, made in the One Brain app under Agents, or with `onebrain admin keys create <agent>`) or a person's OAuth access token. Both go as a Bearer token. Pass a function to hand out a fresh token before each request:
+`apiKey` is either a workspace agent key (`ob_...`, made on the server's admin page under Agents and keys, or with `onebrain admin keys create <agent>`) or a person's OAuth access token. Both go as a Bearer token. Pass a function to hand out a fresh token before each request:
 
 ```ts
 const brain = createOneBrain({ apiKey: async () => await getAccessToken() });
@@ -47,9 +59,9 @@ const brain = createOneBrain({ apiKey: async () => await getAccessToken() });
 
 | Option | Default |
 |---|---|
-| `url` | `ONEBRAIN_URL`, else `https://api.useonebrain.com` |
+| `url` | `ONEBRAIN_URL`. One of the two has to name your server, such as `https://brain.example.com` |
 | `apiKey` | `ONEBRAIN_API_KEY` |
-| `workspace` | `ONEBRAIN_WORKSPACE`, else the key's own workspace, asked once from `GET /v1/me` |
+| `workspace` | `ONEBRAIN_WORKSPACE`, else the key's own workspace, asked once from `GET /v1/me` (sent again after a 503 `busy` up to 3 times, each after its Retry-After, at most 10 seconds) |
 | `fetch` | the global `fetch` |
 
 The environment is read only where there is one: in a Cloudflare Worker without `nodejs_compat`, pass the options from your bindings.
@@ -89,6 +101,46 @@ try {
 }
 ```
 
+## Mask secrets
+
+```ts
+import { redact } from '@useonebrain/sdk/redaction';
+
+const { text, found } = redact(output, { toolOutput: true });
+```
+
+`redact` masks API keys and other secrets, email addresses, phone numbers, card numbers, IBANs and US Social Security numbers, by the same rules the One Brain server uses. `text` is the masked text (`[redacted:secret]`, `[redacted:email]`, ...) and `found` counts what was masked by kind. `toolOutput` also masks the passwords, cookies and long tokens that commands and their output carry. `personal: false` leaves out email addresses, phone numbers and the other personal data, and still masks a password in a URL. A hash that says it is one (`sha256:` and its 64 digits, as in the digest of an image) stays, with or without `digests: false`. It runs on your machine and sends nothing. It reads its rules from disk, so it needs Node and has an import path of its own.
+
+`maskSecrets(text)` is `redact` with `toolOutput: true` and `personal: false`, for what one agent writes to another: only secrets go. It returns `{ text, masked }`, where `masked` is how many there were.
+
 ## License
 
 MIT
+
+### gitleaks
+
+The secret rules in `@useonebrain/sdk/redaction` (`dist/redaction/rules.json`) are translated from [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1, `config/gitleaks.toml`, which comes under [this license](https://github.com/gitleaks/gitleaks/blob/v8.30.1/LICENSE):
+
+```text
+MIT License
+
+Copyright (c) 2019 Zachary Rice
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

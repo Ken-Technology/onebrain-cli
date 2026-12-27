@@ -1,4 +1,7 @@
-import { CliError, type Command, unwrap } from '../client.ts';
+import { moveOn } from '../capture/connection.ts';
+import { targetOf } from '../capture/target.ts';
+import { settle } from '../capture/whose.ts';
+import { CliError, type Command, deviceInUse, unwrap } from '../client.ts';
 import { writeConfig } from '../config.ts';
 
 const USAGE = 'Usage: onebrain workspace use <slug>\n       onebrain workspace [list]';
@@ -12,9 +15,23 @@ export default {
       if (io.env.ONEBRAIN_API_KEY) {
         throw new CliError('An agent key is bound to its workspace.', 2);
       }
+      const device = deviceInUse(io);
+      if (device && device.workspace !== slug) {
+        throw new CliError(
+          `This machine is connected to workspace ${device.workspace}, and its key opens only that one. To move it, run onebrain connect with a link to ${slug}, or onebrain connect --workspace ${slug} where you sign in with your browser.`,
+          2,
+        );
+      }
+      if (device) {
+        io.stdout(`This machine is connected to workspace ${slug}.\n`);
+        return 0;
+      }
       const { api } = await io.client({ needWorkspace: false });
+      await settle(io); // what waits is of the workspace it was until now
+      const before = targetOf(io);
       unwrap(await api.PUT('/v1/me/workspace', { body: { workspace: slug } }));
       writeConfig(io.home, { workspace: slug });
+      moveOn(io, before);
       io.stdout(`Now using workspace ${slug}.\n`);
       return 0;
     }

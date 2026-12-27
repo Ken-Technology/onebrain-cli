@@ -2,7 +2,7 @@ import createClient from 'openapi-fetch';
 import { OneBrainError, unwrap } from './errors.ts';
 import type { components, operations, paths } from './schema.ts';
 import { type Message, transcriptMessages } from './transcript.ts';
-import { type Part, uploadSession } from './upload.ts';
+import { type BusyLimits, type Part, sendAgainWhileBusy, uploadSession } from './upload.ts';
 
 type Schemas = components['schemas'];
 type Json<O extends keyof operations, S extends number> = operations[O]['responses'] extends {
@@ -33,10 +33,15 @@ export type WriteInput = {
   title?: string;
   why?: string;
 };
-/** The file at its new version, or the pending improvement a write in a review folder becomes. */
-export type WriteResponse = Json<'putFile', 200> | Json<'putFile', 202>;
+/** The file at its new version. */
+export type WriteResponse = Json<'putFile', 200>;
 export type ForgetInput = { id: string; reason: string; correction?: string };
 export type ForgetResponse = Json<'forget', 200>;
+/** 1 to 200 memory ids and the folder they move to, as the MCP tool takes them. */
+export type MoveMemoriesInput = Schemas['MoveMemoriesBody'];
+export type MoveMemoriesResponse = Json<'moveMemories', 200>;
+/** The workspace's folder map: where new memories go, as the MCP tool `folder_map` reads it. */
+export type FolderMapResponse = Json<'getFolderMap', 200>;
 export type SkillFile = Schemas['SkillDetail']['files'][number];
 export type CaptureInput = {
   /** The messages to store. Send only the ones not captured yet: see capture(). */
@@ -49,12 +54,17 @@ export type CaptureInput = {
   folder?: string;
   /** Keep it private to the person the caller acts for. A workspace agent has no private sources. */
   private?: boolean;
+  /**
+   * The repository the session was worked in: its name, or a git remote's URL. The workspace's
+   * folder map files the session's memories in the folder that repository is mapped to.
+   */
+  repo?: string;
   /** When the conversation happened. Default: now. */
   occurredAt?: Date | string;
 };
 
 export type OneBrainOptions = {
-  /** The API's base URL. Default: env ONEBRAIN_URL, else https://api.useonebrain.com. */
+  /** The API's base URL, such as https://brain.example.com. Default: env ONEBRAIN_URL. One of the two has to name it. */
   url?: string;
   /**
    * A workspace agent key (`ob_...`) or a person's OAuth access token, sent as a Bearer token. A
@@ -67,8 +77,6 @@ export type OneBrainOptions = {
   /** The fetch to send requests with. Default: the global fetch at the time of the request. */
   fetch?: typeof globalThis.fetch;
 };
-
-export const DEFAULT_URL = 'https://api.useonebrain.com';
 
 /**
  * An environment variable, or undefined. Never throws: there is no `process` in a Cloudflare
@@ -111,6 +119,30 @@ function withoutTrailingSlashes(url: string): string {
 }
 
 /**
+ * `promise`, or a rejection as soon as `limits.signal` aborts (with its reason) or
+ * `limits.deadline` passes (with a TimeoutError). `promise` itself goes on.
+ */
+function untilLimits<T>(promise: Promise<T>, limits: BusyLimits): Promise<T> {
+  const { signal, deadline } = limits;
+  if (signal === undefined && deadline === undefined) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal?.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer =
+      deadline === undefined
+        ? undefined
+        : setTimeout(
+            () => reject(new DOMException('The deadline passed', 'TimeoutError')),
+            Math.max(0, deadline - Date.now()),
+          );
+    promise.then(resolve, reject).finally(() => {
+      signal?.removeEventListener('abort', onAbort);
+      if (timer !== undefined) clearTimeout(timer);
+    });
+  });
+}
+
+/**
  * A One Brain client: the workspace's files, skills and memories, and session capture. It runs
  * wherever fetch does: Node 22 and later, Vercel Functions, Cloudflare Workers.
  *
@@ -119,7 +151,13 @@ function withoutTrailingSlashes(url: string): string {
  * signed in, for every other route.
  */
 export function createOneBrain(options: OneBrainOptions = {}) {
-  const url = withoutTrailingSlashes(options.url ?? env('ONEBRAIN_URL') ?? DEFAULT_URL);
+  const url = withoutTrailingSlashes(options.url ?? env('ONEBRAIN_URL') ?? '');
+  if (!url) {
+    throw new OneBrainError(
+      'no_url',
+      'No One Brain server: pass url to createOneBrain or set ONEBRAIN_URL.',
+    );
+  }
   const apiKey = options.apiKey ?? env('ONEBRAIN_API_KEY');
   const fetchWith = options.fetch;
   const api = createClient<paths>({
@@ -142,31 +180,79 @@ export function createOneBrain(options: OneBrainOptions = {}) {
   });
 
   const named = options.workspace ?? env('ONEBRAIN_WORKSPACE');
-  let resolving: Promise<string> | null = null;
-  /**
-   * The workspace slug: the one named, else the caller's own from GET /v1/me, asked once. An agent
-   * key is bound to one workspace; a person gets their current one, or their only one.
-   */
-  const workspace = (): Promise<string> => {
-    if (named) return Promise.resolve(named);
-    resolving ??= (async () => {
-      const me = unwrap(await api.GET('/v1/me'));
-      const slug =
-        me.currentWorkspace?.slug ??
-        (me.workspaces.length === 1 ? me.workspaces[0]?.slug : undefined);
-      if (!slug) {
-        throw new OneBrainError(
-          'no_workspace',
-          'No workspace to use: pass workspace to createOneBrain or set ONEBRAIN_WORKSPACE.',
-        );
+  /** The lookup out, if any, and the deadline it runs within: that of the call that started it. */
+  let resolving: { slug: Promise<string>; deadline: number | undefined } | null = null;
+  const lookUp = (limits: BusyLimits, again: boolean): Promise<string> => {
+    if (limits.signal?.aborted) return Promise.reject(limits.signal.reason);
+    // A second try joins the lookup out only if that one may run as long as this call waits: else
+    // it starts one that no other call joins, so another caller's deadline cannot end it again.
+    const out = resolving;
+    const joins =
+      out !== null &&
+      (!again ||
+        out.deadline === undefined ||
+        (limits.deadline !== undefined && out.deadline >= limits.deadline));
+    let found = joins ? out : null;
+    if (found === null) {
+      // A lookup no other call joins is this call's own, so its signal ends the request too.
+      const own = resolving !== null;
+      const started = {
+        deadline: limits.deadline,
+        slug: (async () => {
+          const me = unwrap(
+            await sendAgainWhileBusy((signal) => api.GET('/v1/me', { signal }), {
+              deadline: limits.deadline,
+              signal: own ? limits.signal : undefined,
+            }),
+          );
+          const slug =
+            me.currentWorkspace?.slug ??
+            (me.workspaces.length === 1 ? me.workspaces[0]?.slug : undefined);
+          if (!slug) {
+            throw new OneBrainError(
+              'no_workspace',
+              'No workspace to use: pass workspace to createOneBrain or set ONEBRAIN_WORKSPACE.',
+            );
+          }
+          return slug;
+        })().catch((error: unknown) => {
+          if (resolving === started) resolving = null; // asked again on the next call
+          throw error;
+        }),
+      };
+      if (resolving === null) resolving = started;
+      found = started;
+    }
+    const shared = found;
+    const mine = shared.slug.catch((error: unknown) => {
+      // Ended at the deadline of the call that started it, which this one would have waited past.
+      const outlived =
+        shared.deadline !== undefined &&
+        (limits.deadline === undefined || limits.deadline > shared.deadline);
+      const ended =
+        limits.signal?.aborted === true ||
+        (limits.deadline !== undefined && Date.now() >= limits.deadline);
+      if (!again && outlived && !ended && (error as Error | null)?.name === 'TimeoutError') {
+        return lookUp(limits, true);
       }
-      return slug;
-    })().catch((error: unknown) => {
-      resolving = null; // asked again on the next call
       throw error;
     });
-    return resolving;
+    return untilLimits(mine, limits);
   };
+  /**
+   * The workspace slug: the one named, else the caller's own from GET /v1/me, asked once. An agent
+   * key is bound to one workspace; a person gets their current one, or their only one. A 503 busy
+   * is asked again up to 3 times, as uploadSession sends a post again: a caller that has no
+   * workspace sends nothing, and eve drops that turn's capture (DEV-17725). Every call made while
+   * a lookup is out shares it, so the lookup runs within the deadline of the call that started it
+   * only, and each call's own `limits` (a signal, a deadline) end only that call's wait. A call
+   * that would have waited past that deadline, and finds the lookup ended there, tries once more:
+   * it joins the lookup out then only if that one runs with no deadline or none earlier than its
+   * own, and else starts a lookup of its own that no other call joins, and that its signal
+   * aborting ends.
+   */
+  const workspace = (limits: BusyLimits = {}): Promise<string> =>
+    named ? Promise.resolve(named) : lookUp(limits, false);
   const at = async () => ({ params: { path: { workspace: await workspace() } } });
 
   const getFile = async (path: string) =>
@@ -290,8 +376,9 @@ export function createOneBrain(options: OneBrainOptions = {}) {
 
     /**
      * Creates or changes a file or a skill's file: the MCP tool `write`. Without baseVersion it is
-     * based on the current version. In a review folder an agent's write becomes an improvement a
-     * person accepts: the answer is then `{ improvement }`.
+     * based on the current version. An agent's write in a folder an admin set to review, or to a
+     * skill whose folder no admin set to direct, is refused with `forbidden`: save it with
+     * `remember` instead.
      */
     write: async (input: WriteInput): Promise<WriteResponse> => {
       let baseVersion = input.baseVersion;
@@ -331,6 +418,36 @@ export function createOneBrain(options: OneBrainOptions = {}) {
       ),
 
     /**
+     * Moves up to 200 memories to a folder, whose readers become theirs: the MCP tool
+     * `move_memories`. Answers how many moved, how many merged into a memory the folder already
+     * held, and each id skipped with why. An agent's move that would add readers is skipped as
+     * `forbidden` unless the workspace lets agents do that (agentsMayWiden); `refused` is a merge
+     * the server never makes, whoever asks, so sending it again changes nothing. With `from`, a
+     * memory no longer live and directly in that folder is skipped as `elsewhere`. A 409
+     * `conflict` moved nothing: send the same call again.
+     */
+    moveMemories: async (input: MoveMemoriesInput): Promise<MoveMemoriesResponse> =>
+      unwrap(
+        await api.POST('/v1/workspaces/{workspace}/memories/move', {
+          ...(await at()),
+          body: {
+            ids: input.ids,
+            to: input.to,
+            ...(input.from === undefined ? {} : { from: input.from }),
+          },
+        }),
+      ),
+
+    /**
+     * The workspace's folder map: the landing folder, each folder of the map the caller may see
+     * with one line on what goes there and the repositories filed there, and what the last tuning
+     * of the similarity step found. `landing` is null when the workspace has no map. Read it to
+     * pick the folder a memory belongs in.
+     */
+    folderMap: async (): Promise<FolderMapResponse> =>
+      unwrap(await api.GET('/v1/workspaces/{workspace}/folder-map', { ...(await at()) })),
+
+    /**
      * Stores a conversation as a session source, the way `onebrain capture` stores a transcript:
      * toTranscript writes it as the plain transcript the learning loop reads. With no folder and
      * no `private`, the server decides where it lands: the workspace's capture folder, else
@@ -343,7 +460,10 @@ export function createOneBrain(options: OneBrainOptions = {}) {
      * A conversation over the largest source the server stores is sent in parts, cut between
      * messages, with refs `<ref>#part-<n>`. Resolves with the stored sources, one per part. The
      * same content stored before in the same place is a success too (`duplicate: true`). Throws a
-     * OneBrainError when the server refuses it, or any part of it once the rest are sent.
+     * OneBrainError when the server refuses it, or a part of it (the first part refused). A part
+     * refused for another reason is thrown once the rest are sent, but a part still busy after 3
+     * retries, or a second 429, stops the capture there and the parts after it are not sent
+     * (uploadSession). Captured again, the parts stored before come back as duplicates.
      */
     capture: async (input: CaptureInput): Promise<Schemas['Source'][]> => {
       if (input.private && input.folder !== undefined) {
@@ -380,6 +500,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
         if (input.folder !== undefined) form.append('folder', input.folder);
         if (input.private) form.append('visibility', 'private');
         if (ref !== undefined) form.append('externalRef', part ? `${ref}#part-${part.n}` : ref);
+        if (input.repo !== undefined) form.append('repo', input.repo);
         form.append('occurredAt', occurredAt);
         const name = part ? `session part ${part.n} of ${part.of}.txt` : 'session.txt';
         // A copy: a Blob of a view into a larger buffer would not type as a BlobPart everywhere.

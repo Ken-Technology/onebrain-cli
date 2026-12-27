@@ -2,9 +2,11 @@ import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { createOneBrainClient } from '@useonebrain/sdk';
+import { beginHere } from '../src/capture/connection.ts';
 import type { Io, OneBrainClient } from '../src/client.ts';
+import { writeConfig } from '../src/config.ts';
 
 export type FakeCall = {
   method: string;
@@ -48,7 +50,8 @@ export function fakeFetch(routes: FakeRoutes, calls: FakeCall[] = []): typeof fe
       form,
       headers: request.headers,
     };
-    calls.push(call);
+    // What the sender asks beside the sessions it sends (capture/settings.ts) counts as no call.
+    if (!call.path.endsWith('/capture/config')) calls.push(call);
     const handler = routes[`${call.method} ${call.path}`];
     if (!handler) {
       return Response.json(
@@ -161,6 +164,36 @@ export function fakeApi(routes: FakeRoutes): { api: OneBrainClient; calls: FakeC
   return { api, calls };
 }
 
+/** `~/...` paths in text written with this system's separator, as init prints them. */
+export const native = (text: string) =>
+  text.replace(/~\/[^\s,]*/g, (path) => path.replaceAll('/', sep));
+
+/**
+ * The shape of a hook command init writes on this system for `client`, ending in `words`: this Node
+ * and this CLI in double quotes for sh, or PowerShell's call (`& '...' '...'`) on Windows for the
+ * clients whose hooks run in PowerShell there (init.ts, hookCommand).
+ */
+export const hookShape = (client: string, words: string) =>
+  process.platform === 'win32' && ['claude-code', 'codex', 'cursor'].includes(client)
+    ? new RegExp(`^& '.+' '.+index\\.ts' ${words}$`)
+    : new RegExp(`^".+" ".+index\\.ts" ${words}$`);
+
+/**
+ * The variables that name the home folder for a process or a getClient a test starts: HOME, and
+ * USERPROFILE, which Windows reads instead. With HOME alone a Windows run would use the real
+ * profile's ~/.config/onebrain.
+ */
+export const homeVars = (home: string) => ({ HOME: home, USERPROFILE: home });
+
+/**
+ * Signs a person in on a machine, as onebrain login leaves it, before anything is said there: nobody's
+ * sessions are sent to nobody, nor what they said before (capture/connection.ts).
+ */
+export function signedIn(home: string): void {
+  writeConfig(home, { person: 'person-1', workspace: 'kenso' });
+  beginHere({ home, env: {}, workspace: null });
+}
+
 export function testIo(
   options: {
     api?: OneBrainClient;
@@ -181,7 +214,7 @@ export function testIo(
       err += text;
     },
     readStdin: async () => options.stdin ?? null,
-    env: { HOME: home, ...options.env },
+    env: { ...homeVars(home), ...options.env },
     home,
     cwd: home,
     client: async () => ({

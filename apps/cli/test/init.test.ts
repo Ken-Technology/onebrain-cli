@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { clients, type McpServer } from '../src/agents/index.ts';
+import { elapsedMs, processStart, type StartOf } from '../src/capture/desktop.ts';
+import { readSessions } from '../src/capture/state.ts';
 import init, { handleHook } from '../src/commands/init.ts';
-import { fakeApi, testIo } from './helpers.ts';
+import { fakeApi, hookShape, native, signedIn, testIo } from './helpers.ts';
 
 const server: McpServer = {
   name: 'onebrain',
@@ -15,8 +17,6 @@ const command = (name: string) =>
   `"/usr/bin/node" "/opt/onebrain/apps/cli/src/index.ts" init hook ${name}`;
 const json = (home: string, path: string) => JSON.parse(readFileSync(join(home, path), 'utf8'));
 const text = (home: string, path: string) => readFileSync(join(home, path), 'utf8');
-const emptySkills = () =>
-  fakeApi({ 'GET /v1/workspaces/kenso/skills': () => ({ body: { data: [] } }) }).api;
 
 describe('Claude Code', () => {
   it('adds the server and the hook once and keeps every other setting', () => {
@@ -140,6 +140,22 @@ describe('Cursor', () => {
       clients.cursor.readHook(JSON.stringify({ session_id: 'c1', transcript_path: null })),
     ).toBeNull();
   });
+
+  // What Cursor's PowerShell wrapper hands the hook on Windows (seen on the Zenbook, DEV-18922):
+  // two byte order marks, and a line end of its own.
+  it('reads its hook input behind the byte order marks Windows PowerShell puts in front', () => {
+    const input = `\uFEFF\uFEFF${JSON.stringify({ session_id: 'c1', transcript_path: 'C:\\t\\c.jsonl' })}\n\r\n`;
+    expect(clients.cursor.readHook(input)).toEqual({
+      transcriptPath: 'C:\\t\\c.jsonl',
+      sessionId: 'c1',
+    });
+    // Only the marks in front go: one inside the input is the input's own.
+    const inside = `\uFEFF${JSON.stringify({ session_id: 'c\uFEFF1', transcript_path: 'C:\\t\\\uFEFFc.jsonl' })}`;
+    expect(clients.cursor.readHook(inside)).toEqual({
+      transcriptPath: 'C:\\t\\\uFEFFc.jsonl',
+      sessionId: 'c\uFEFF1',
+    });
+  });
 });
 
 describe('Gemini CLI', () => {
@@ -162,43 +178,78 @@ describe('Gemini CLI', () => {
 });
 
 describe('init hook', () => {
-  it('starts a capture of the transcript the hook names, and exits 0 even on bad input', async () => {
-    const started: string[][] = [];
-    const input = JSON.stringify({
-      session_id: 's1',
-      transcript_path: '/t/s1.jsonl',
-      hook_event_name: 'SessionEnd',
+  const input = (more: Record<string, unknown> = {}) =>
+    JSON.stringify({ session_id: 's1', transcript_path: '/t/s1.jsonl', ...more });
+  /** Runs a hook, and answers the sessions it noted and how often it started the sender. */
+  const hook = async (args: string[], stdin: string | null, home?: string) => {
+    const t = testIo({ stdin, ...(home ? { home } : {}) });
+    let started = 0;
+    const code = await handleHook(args, t.io, () => {
+      started += 1;
     });
-    const hook = (args: string[], stdin: string | null) =>
-      handleHook(args, testIo({ stdin }).io, (capture) => started.push(capture));
-    expect(await hook(['claude-code', '--private'], input)).toBe(0);
-    expect(started).toEqual([['capture', '/t/s1.jsonl', '--ref', 'claude-code:s1', '--private']]);
-    expect(await hook(['claude-code', '--private'], 'oops')).toBe(0);
-    expect(await hook(['nope', '--private'], input)).toBe(0);
-    expect(await hook(['claude-code', '--private'], null)).toBe(0);
-    expect(started).toHaveLength(1);
-  });
+    expect([code, t.stdout() + t.stderr()]).toEqual([0, '']);
+    return { sessions: readSessions(t.home), started, own: t.io.cwd };
+  };
 
-  it('captures privately unless the hook says --share-captures, a hook from before the choice too', async () => {
-    const started: string[][] = [];
-    const input = JSON.stringify({ session_id: 's1', transcript_path: '/t/s1.jsonl' });
-    for (const args of [['codex', '--share-captures'], ['codex']]) {
-      await handleHook(args, testIo({ stdin: input }).io, (capture) => started.push(capture));
+  it('notes the session the hook names and starts the sender, and exits 0 even on bad input', async () => {
+    const { sessions, started } = await hook(
+      ['claude-code', '--private'],
+      input({ hook_event_name: 'SessionEnd' }),
+    );
+    expect(started).toBe(1);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({
+      client: 'claude-code',
+      sessionId: 's1',
+      path: '/t/s1.jsonl',
+      private: true,
+      ended: true,
+      offset: 0,
+    });
+    // No session in it: what waits from before still goes out.
+    for (const stdin of ['oops', 'null', '[]', null]) {
+      expect(await hook(['claude-code', '--private'], stdin)).toMatchObject({
+        sessions: [],
+        started: 1,
+      });
     }
-    expect(started).toEqual([
-      ['capture', '/t/s1.jsonl', '--ref', 'codex:s1'],
-      ['capture', '/t/s1.jsonl', '--ref', 'codex:s1', '--private'],
-    ]);
+    expect(await hook(['nope', '--private'], input())).toMatchObject({ sessions: [], started: 0 });
   });
 
-  it('exits 0 when starting the capture throws', async () => {
-    const input = JSON.stringify({ session_id: 's1', transcript_path: '/t/s1.jsonl' });
+  it('is private unless the hook says --shared or --share-captures, a hook from before the choice too', async () => {
+    const isPrivate = async (...flags: string[]) =>
+      (await hook(['codex', ...flags], input())).sessions[0]?.private;
+    expect(await isPrivate('--shared')).toBe(false);
+    expect(await isPrivate('--share-captures')).toBe(false);
+    expect(await isPrivate()).toBe(true);
+    expect(await isPrivate('--private')).toBe(true);
+  });
+
+  it("notes the folder the session worked in: the hook's cwd, Cursor's first workspace root, else its own", async () => {
+    const cwdOf = async (name: string, extra: Record<string, unknown>) => {
+      const { sessions, own } = await hook([name, '--shared'], input(extra));
+      return { cwd: sessions[0]?.cwd, own };
+    };
+    expect((await cwdOf('claude-code', { cwd: '/work/ken-backend' })).cwd).toBe(
+      '/work/ken-backend',
+    );
+    expect(
+      (await cwdOf('cursor', { workspace_roots: ['/work/ken-frontend', '/work/other'] })).cwd,
+    ).toBe('/work/ken-frontend');
+    // How Cursor writes a folder on Windows.
+    expect((await cwdOf('cursor', { workspace_roots: ['/c:/work/app'] })).cwd).toBe('c:/work/app');
+    for (const extra of [{}, { cwd: '' }, { cwd: 7 }, { workspace_roots: [] }]) {
+      const { cwd, own } = await cwdOf('codex', extra);
+      expect(cwd, JSON.stringify(extra)).toBe(own);
+    }
+  });
+
+  it('exits 0 when starting the sender throws', async () => {
     const boom = () => {
       throw new Error('no spawn');
     };
-    expect(await handleHook(['claude-code', '--private'], testIo({ stdin: input }).io, boom)).toBe(
-      0,
-    );
+    const { io } = testIo({ stdin: input() });
+    expect(await handleHook(['claude-code', '--private'], io, boom)).toBe(0);
   });
 
   const DAY = 24 * 3600_000;
@@ -210,17 +261,24 @@ describe('init hook', () => {
       seenAt: new Date(Date.now() - ageMs).toISOString(),
       ...(pid === undefined ? {} : { pid }),
     });
-  /** How many captures the hook started with this content in desktop.json (null: no file). */
-  const started = async (name: string, content: string | null) => {
-    const input = JSON.stringify({ session_id: 's1', transcript_path: '/t/s1.jsonl' });
-    const t = testIo({ stdin: input });
+  /**
+   * How many sessions the hook noted with this content in desktop.json (null: no file), with the
+   * system's own reading of a process's start unless `startOf` stands in for it. The sender starts
+   * for each one noted, and only then.
+   */
+  const started = async (name: string, content: string | null, startOf?: StartOf) => {
+    const t = testIo({ stdin: input() });
     if (content !== null) {
       mkdirSync(join(t.home, '.config/onebrain'), { recursive: true });
       writeFileSync(join(t.home, '.config/onebrain/desktop.json'), content);
     }
-    const captures: string[][] = [];
-    expect(await handleHook([name, '--private'], t.io, (args) => captures.push(args))).toBe(0);
-    return captures.length;
+    let senders = 0;
+    const start = () => {
+      senders += 1;
+    };
+    expect(await handleHook([name, '--private'], t.io, start, startOf)).toBe(0);
+    expect(readSessions(t.home)).toHaveLength(senders);
+    return senders;
   };
 
   it('steps aside while the Mac app captures sessions, and only then', async () => {
@@ -274,6 +332,53 @@ describe('init hook', () => {
     expect(await started('claude-code', marker(mine))).toBe(0);
   });
 
+  // DEV-19193: after a crash, another process may get the app's id. It started after the app
+  // last wrote the marker, so it is not the app.
+  it('does not step aside for a process that got the id of an app that is gone', async () => {
+    const mine = ['claude-code'];
+    // This process started minutes ago at most, long after a marker written a day ago.
+    expect(await started('claude-code', marker(mine, DAY, process.pid))).toBe(1);
+    // The same marker with the start as the system tells it for the app: before `seenAt`.
+    const app = marker(mine, DAY, process.pid);
+    const seenAt = Date.now() - DAY;
+    expect(await started('claude-code', app, () => seenAt - 60_000)).toBe(0);
+    // `ps` counts whole seconds, so a start a few seconds after `seenAt` is still the app's.
+    expect(await started('claude-code', app, () => seenAt + 3_000)).toBe(0);
+    expect(await started('claude-code', app, () => seenAt + 10_000)).toBe(1);
+    // A start that cannot be read leaves the id's word: the app's.
+    expect(await started('claude-code', app, () => null)).toBe(0);
+    // Nothing is asked of the system for a client the app does not capture.
+    const asked: number[] = [];
+    const startOf = (pid: number) => {
+      asked.push(pid);
+      return null;
+    };
+    expect(await started('gemini', app, startOf)).toBe(1);
+    expect(await started('cursor', app, startOf)).toBe(1);
+    expect(asked).toEqual([]);
+  });
+
+  it("reads a process's start from the system", () => {
+    const now = Date.now();
+    const start = processStart(process.pid);
+    expect(start).not.toBeNull();
+    // `ps` tells the age in whole seconds.
+    expect(Math.abs((start ?? 0) - (now - process.uptime() * 1000))).toBeLessThan(3_000);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    expect(processStart(gone)).toBeNull();
+    expect(processStart(-1)).toBeNull();
+    expect(processStart(1.5)).toBeNull();
+  });
+
+  it("reads a process's age as ps prints it", () => {
+    expect(elapsedMs('   05:07\n')).toBe(307_000);
+    expect(elapsedMs('02:03:04')).toBe(7_384_000);
+    expect(elapsedMs('1-02:03:04')).toBe(93_784_000);
+    expect(elapsedMs('')).toBeNull();
+    expect(elapsedMs('1-03:04')).toBeNull();
+    expect(elapsedMs('soon')).toBeNull();
+  });
+
   it('does not read stdin when it steps aside', async () => {
     const t = testIo();
     mkdirSync(join(t.home, '.config/onebrain'), { recursive: true });
@@ -297,9 +402,9 @@ describe('init and session captures', () => {
   const hookOf = (home: string) =>
     json(home, '.claude/settings.json').hooks.SessionEnd[0].hooks[0].command as string;
   const run = async (home: string | null, args: string[]) => {
-    const t = testIo({ api: emptySkills(), ...(home ? { home } : {}) });
+    const t = testIo({ ...(home ? { home } : {}) });
     mkdirSync(join(t.home, '.claude'), { recursive: true });
-    expect(await init.run(['--skip-skills', ...args], t.io)).toBe(0);
+    expect(await init.run(args, t.io)).toBe(0);
     return { home: t.home, out: t.stdout(), hook: hookOf(t.home) };
   };
 
@@ -349,42 +454,75 @@ describe('init and session captures', () => {
 });
 
 describe('init', () => {
-  it('sets up only the clients it finds, then syncs skills', async () => {
-    const t = testIo({ api: emptySkills(), env: { ONEBRAIN_API_KEY: 'ob_x' } });
+  it('sets up only the clients it finds', async () => {
+    const t = testIo({ env: { ONEBRAIN_API_KEY: 'ob_x' } });
     mkdirSync(join(t.home, '.claude'));
     expect(await init.run([], t.io)).toBe(0);
     expect(t.stdout()).toContain(
-      'Claude Code: MCP server in ~/.claude.json, session-end hook in ~/.claude/settings.json',
+      native(
+        'Claude Code: MCP server in ~/.claude.json, session-end hook in ~/.claude/settings.json',
+      ),
     );
     expect(t.stdout()).not.toContain('Codex');
     expect(existsSync(join(t.home, '.codex'))).toBe(false);
-    expect(t.stdout()).toContain('Synced 0 skills');
     expect(json(t.home, '.claude/settings.json').hooks.SessionEnd[0].hooks[0].command).toMatch(
-      /^".+" ".+index\.ts" init hook claude-code --private$/,
+      hookShape('claude-code', 'init hook claude-code --private'),
     );
   });
 
-  it('says so and still syncs when no client is found', async () => {
-    const t = testIo({ api: emptySkills() });
+  it('says so when no client is found', async () => {
+    const t = testIo();
     expect(await init.run([], t.io)).toBe(0);
     expect(t.stderr()).toContain('No supported AI client found. Pass --client <name>');
-    expect(t.stdout()).toContain('Synced 0 skills');
+    expect(t.stdout()).toBe('');
   });
 
-  it('honours --client, --skip-hook and --skip-skills', async () => {
-    const t = testIo({ api: emptySkills() });
-    expect(await init.run(['--client', 'gemini', '--skip-hook', '--skip-skills'], t.io)).toBe(0);
-    expect(t.stdout()).toBe('Gemini CLI: MCP server in ~/.gemini/settings.json\n');
-    expect(json(t.home, '.gemini/settings.json').hooks).toBeUndefined();
+  it('honours --client and --skip-hook, and takes --skip-skills from an old script', async () => {
+    for (const old of [[], ['--skip-skills']]) {
+      const t = testIo();
+      expect(await init.run(['--client', 'gemini', '--skip-hook', ...old], t.io)).toBe(0);
+      expect(t.stdout()).toBe(native('Gemini CLI: MCP server in ~/.gemini/settings.json\n'));
+      expect(t.stderr()).toBe('');
+      expect(json(t.home, '.gemini/settings.json').hooks).toBeUndefined();
+    }
+  });
+
+  it('writes no skill folder, asks the API for nothing, and leaves the skills it once wrote alone', async () => {
+    const { api, calls } = fakeApi({});
+    const fresh = testIo({ api });
+    signedIn(fresh.home);
+    expect(await init.run(['--client', 'claude-code'], fresh.io)).toBe(0);
+    for (const path of ['.agents', '.claude/skills', '.config/onebrain/skills.json']) {
+      expect(existsSync(join(fresh.home, path)), path).toBe(false);
+    }
+    // A home an earlier version synced: a skill in both folders, and the record of it.
+    const before = testIo({ api });
+    signedIn(before.home);
+    const record = JSON.stringify({
+      version: 1,
+      skills: { 'reply-pricing': { version: 1, roots: [join(before.home, '.agents/skills')] } },
+    });
+    const kept = {
+      '.agents/skills/reply-pricing/SKILL.md': 'old',
+      '.claude/skills/reply-pricing/SKILL.md': 'old',
+      '.config/onebrain/skills.json': record,
+    };
+    for (const [path, body] of Object.entries(kept)) {
+      mkdirSync(dirname(join(before.home, path)), { recursive: true });
+      writeFileSync(join(before.home, path), body);
+    }
+    expect(await init.run([], before.io)).toBe(0);
+    for (const [path, body] of Object.entries(kept)) expect(text(before.home, path)).toBe(body);
+    expect(calls).toEqual([]);
   });
 
   it('refuses a client name it does not know', async () => {
-    const t = testIo({ api: emptySkills() });
+    const t = testIo();
     await expect(init.run(['--client', 'vim'], t.io)).rejects.toMatchObject({ exitCode: 2 });
   });
 
   it('reports a config file it cannot parse, carries on, and leaves it alone', async () => {
-    const t = testIo({ api: emptySkills() });
+    const t = testIo();
     mkdirSync(join(t.home, '.cursor'));
     writeFileSync(join(t.home, '.cursor/mcp.json'), '{ not json');
     expect(await init.run(['--client', 'cursor', '--client', 'gemini'], t.io)).toBe(1);

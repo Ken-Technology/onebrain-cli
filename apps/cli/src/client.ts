@@ -1,6 +1,5 @@
-import { homedir } from 'node:os';
 import { createOneBrainClient, type OneBrainClient } from '@useonebrain/sdk';
-import { readConfig } from './config.ts';
+import { homeOf, readConfig } from './config.ts';
 import {
   type CredentialStore,
   createCredentialStore,
@@ -10,7 +9,27 @@ import {
   refreshShared,
   type StoredLogin,
 } from './credentials.ts';
+import { type Device, readDevice } from './device.ts';
+import {
+  CliError,
+  chosenSignIn,
+  givenSignIn,
+  keyId,
+  keyWorkspaces,
+  rememberKeyWorkspace,
+  SignedOut,
+  sendable,
+} from './sign-in.ts';
 
+export {
+  apiUrl,
+  CliError,
+  chosenSignIn,
+  LOOPBACK,
+  SignedOut,
+  sameServer,
+  UnsendableToken,
+} from './sign-in.ts';
 export type { OneBrainClient };
 
 export type CliClient = { api: OneBrainClient; workspace: string };
@@ -24,23 +43,77 @@ export type Io = {
   env: Record<string, string | undefined>;
   home: string;
   cwd: string;
-  /** getClient with the global --workspace flag. */
-  client: (options?: { needWorkspace?: boolean }) => Promise<CliClient>;
+  /** The global --workspace flag. */
+  workspace?: string | null;
+  /**
+   * getClient with the global --workspace flag. fetch bounds every request it sends, signal stops
+   * a keychain read, renew: false never refreshes the sign-in (fail-open commands),
+   * retryBusy: false never sends a 503 busy again (a command that retries itself, or has no time
+   * to wait), and retryLookup: false does the same for the workspace lookup (no time to wait).
+   */
+  client: (options?: {
+    needWorkspace?: boolean;
+    fetch?: typeof fetch;
+    signal?: AbortSignal;
+    renew?: boolean;
+    retryBusy?: boolean;
+    retryLookup?: boolean;
+  }) => Promise<CliClient>;
 };
 
 export type Command = {
   name: string;
   describe: string;
+  /** Only hooks call it: `onebrain --help` leaves it out. */
+  hidden?: boolean;
   run: (args: string[], io: Io) => Promise<number>;
 };
 
-export class CliError extends Error {
-  exitCode: number;
-  constructor(message: string, exitCode = 1) {
-    super(message);
-    this.name = 'CliError';
-    this.exitCode = exitCode;
+/**
+ * Runs `work` for `ms` at most: its fetch and its signal are cut off then, and it is waited for no
+ * longer. A request with a limit of its own is one to the sign-in's issuer. Cut off, it could end the
+ * sign-in: the issuer may have replaced the refresh token already.
+ */
+export async function within<T>(
+  ms: number,
+  work: (bounded: typeof fetch, signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const bounded = ((input: string | URL | Request, init?: RequestInit) =>
+    fetch(input, init?.signal ? init : { ...init, signal })) as typeof fetch;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('late'));
+    }, ms);
+  });
+  try {
+    return await Promise.race([work(bounded, signal), late]);
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/**
+ * getClient with renew: false met a login that needs a refresh: it expires within a minute, or
+ * the server answered 401. Nothing was refreshed: no lock taken, no issuer called.
+ */
+export class RenewalNeeded extends CliError {
+  constructor() {
+    super('Your sign-in needs a refresh. Run onebrain whoami.');
+    this.name = 'RenewalNeeded';
+  }
+}
+
+/** For renew: false: a 401 throws RenewalNeeded where refreshingFetch would refresh. */
+function renewalNeededOn401(base: typeof fetch): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await base(input, init);
+    if (response.status === 401) throw new RenewalNeeded();
+    return response;
+  }) as typeof fetch;
 }
 
 export class ApiError extends CliError {
@@ -56,9 +129,73 @@ export class ApiError extends CliError {
   }
 }
 
-/** createOneBrainClient plus the X-OneBrain-Via: cli header the API records on every write. */
-export function connect(url: string, token: string, fetchFn?: typeof fetch): OneBrainClient {
-  const api = createOneBrainClient({ baseUrl: url, token, ...(fetchFn ? { fetch: fetchFn } : {}) });
+/**
+ * Times a request answered 503 busy is sent again (DEV-17150): the API's line was full, three long
+ * jobs already ran, or Postgres ended the request as a deadlock victim. Nothing changed, so it is
+ * safe to send again.
+ */
+const BUSY_RETRIES = 3;
+/** The longest wait before one, whatever Retry-After says. */
+const BUSY_MAX_WAIT_SECONDS = 10;
+
+/** Whether an answer is 503 busy. Reads a copy of the body, so the answer stays readable. */
+async function isBusy(response: Response): Promise<boolean> {
+  if (response.status !== 503) return false;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { error?: { code?: unknown } } | null;
+  return body?.error?.code === 'busy';
+}
+
+/**
+ * A fetch that sends a request again after a 503 busy, up to BUSY_RETRIES times, each after the
+ * answer's Retry-After in seconds (1 when it has none, at most BUSY_MAX_WAIT_SECONDS). Any other
+ * answer, and the last busy, comes back as it is.
+ */
+export function busyRetryingFetch(base: typeof fetch): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    for (let retry = 0; ; retry++) {
+      const response = await base(request.clone());
+      if (retry >= BUSY_RETRIES || !(await isBusy(response))) return response;
+      await response.body?.cancel();
+      const seconds = Number(response.headers.get('retry-after') ?? Number.NaN);
+      const wait = Number.isFinite(seconds) && seconds >= 0 ? seconds : 1;
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(wait, BUSY_MAX_WAIT_SECONDS) * 1000),
+      );
+    }
+  }) as typeof fetch;
+}
+
+/**
+ * A fetch that follows no redirect: an answer that sends the request elsewhere fails it. A 307 or a
+ * 308 sends the same body on, a prompt or a memory, to whatever address the answer names, and to the
+ * same host the key with it. Every request to the API goes through one (connect, lookUp).
+ */
+export function straight(base: typeof fetch): typeof fetch {
+  return ((input: string | URL | Request, init?: RequestInit) =>
+    base(input, { ...init, redirect: 'error' })) as typeof fetch;
+}
+
+/**
+ * createOneBrainClient plus the X-OneBrain-Via: cli header the API records on every write. A 503
+ * busy is sent again (busyRetryingFetch) unless retryBusy is false. No request follows a redirect
+ * (straight).
+ */
+export function connect(
+  url: string,
+  token: string,
+  fetchFn?: typeof fetch,
+  { retryBusy = true }: { retryBusy?: boolean } = {},
+): OneBrainClient {
+  const sender = straight(fetchFn ?? fetch);
+  const api = createOneBrainClient({
+    baseUrl: url,
+    token,
+    fetch: retryBusy ? busyRetryingFetch(sender) : sender,
+  });
   api.use({
     onRequest: ({ request }) => {
       request.headers.set('X-OneBrain-Via', 'cli');
@@ -78,11 +215,6 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
     typeof message === 'string' ? message : result.response.statusText,
     extra,
   );
-}
-
-export function apiUrl(env: Record<string, string | undefined>, home: string): string {
-  const url = env.ONEBRAIN_URL || readConfig(home).url || 'http://localhost:8787';
-  return url.replace(/\/+$/, '');
 }
 
 /** refreshShared, with its failures as the CLI says them. Nobody signed in is "expired". */
@@ -105,7 +237,7 @@ async function renewLogin(
     }
     throw error;
   }
-  if (!next) throw new CliError('Your sign-in expired. Run onebrain login.');
+  if (!next) throw new SignedOut('Your sign-in expired. Run onebrain login.');
   return next;
 }
 
@@ -113,7 +245,7 @@ async function renewLogin(
  * A fetch that, on a 401, refreshes the stored login once and repeats the request with the new
  * token. Requests running at the same time share one refresh. If the new token is refused too,
  * nothing is refreshed again: every later 401 comes back as it is. The refresh runs under the
- * lock shared with the Mac app, and takes a newer stored login instead of refreshing when another
+ * lock shared with the desktop app, and takes a newer stored login instead of refreshing when another
  * process already did.
  */
 export function refreshingFetch(
@@ -160,9 +292,10 @@ export function refreshingFetch(
 export async function storedLogin(
   store: CredentialStore,
   url: string,
+  signal?: AbortSignal,
 ): Promise<StoredLogin | null> {
   try {
-    return await store.load(url);
+    return await store.load(url, signal);
   } catch (error) {
     throw error instanceof KeychainRefused ? new CliError(error.message) : error;
   }
@@ -176,53 +309,163 @@ export type GetClientOptions = {
   env?: Record<string, string | undefined>;
   home?: string;
   fetch?: typeof fetch;
+  /**
+   * Stops a keychain read that has not answered: a fail-open command's deadline (D32). Also the
+   * renewal of a login about to expire, until the issuer is asked for the token (refreshLogin).
+   */
+  signal?: AbortSignal;
+  /**
+   * Default true. False never takes the refresh lock nor calls the issuer, which can take 15 s
+   * and more: a stored login that needs a refresh, or a 401, throws RenewalNeeded instead.
+   */
+  renew?: boolean;
+  /** Default true: a 503 busy is sent again up to 3 times (busyRetryingFetch). */
+  retryBusy?: boolean;
+  /**
+   * Default true: getClient's own GET /v1/me, which finds the workspace for an agent key or a
+   * person with none chosen, sends a 503 busy again up to 3 times, whatever retryBusy says. A
+   * command that leaves a busy upload to its own retries still sends nothing without its workspace
+   * (DEV-17725). False sends it once: a fail-open hook has no time to wait.
+   */
+  retryLookup?: boolean;
 };
 
-export async function getClient(options: GetClientOptions = {}): Promise<CliClient> {
+/** GET /v1/me through `sender`, sent again after a 503 busy (busyRetryingFetch) when `retry` is. */
+async function lookUp(api: OneBrainClient, sender: typeof fetch, retry: boolean) {
+  const direct = straight(sender);
+  return unwrap(await api.GET('/v1/me', { fetch: retry ? busyRetryingFetch(direct) : direct }));
+}
+
+/** Which workspace the server takes for a person who chose none. */
+export const workspaceIn = ({
+  currentWorkspace,
+  workspaces,
+}: Awaited<ReturnType<typeof lookUp>>): string | undefined =>
+  currentWorkspace?.slug ?? (workspaces.length === 1 ? workspaces[0]?.slug : undefined);
+
+/** getClient for ONEBRAIN_API_KEY. A 401 or 403 forgets the workspace: the next command asks again. */
+async function agentKeyClient(
+  url: string,
+  key: string,
+  home: string,
+  options: GetClientOptions,
+): Promise<CliClient> {
+  const id = keyId(key, url);
+  const base = options.fetch ?? fetch;
+  const sender = (async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await base(input, init);
+    if (response.status === 401 || response.status === 403) rememberKeyWorkspace(home, id, null);
+    return response;
+  }) as typeof fetch;
+  const api = connect(url, key, sender, { retryBusy: options.retryBusy ?? true });
+  if (!(options.needWorkspace ?? true)) return { api, workspace: '' };
+
+  const known = keyWorkspaces(home)[id];
+  // Another --workspace is refused on the server's word, not on a remembered one.
+  if (typeof known === 'string' && known && (!options.workspace || options.workspace === known)) {
+    return { api, workspace: known };
+  }
+  const me = await lookUp(api, sender, options.retryLookup ?? true);
+  const slug = me.currentWorkspace?.slug;
+  if (!slug) throw new CliError('This agent key has no workspace.');
+  rememberKeyWorkspace(home, id, slug);
+  if (options.workspace && options.workspace !== slug) {
+    throw new CliError(`This agent key belongs to workspace ${slug}.`, 2);
+  }
+  return { api, workspace: slug };
+}
+
+/** `refused` is an access token the server answered 401: a saved login still holding it is renewed. */
+type BearerOptions = GetClientOptions & { refused?: string | undefined };
+
+type SignIn = {
+  url: string;
+  bearer: string;
+  /** Whether the bearer is ONEBRAIN_API_KEY. */
+  agent: boolean;
+  /** Whose key the bearer is, on a connected machine. */
+  device: Device | null;
+  /** The fetch that keeps a saved login fresh; the caller's own for any other bearer. */
+  send: typeof fetch | undefined;
+};
+
+/** This machine's own key when it is what requests to the server in use go out with, else null. */
+export function deviceInUse({ env, home }: Pick<Io, 'env' | 'home'>): Device | null {
+  return chosenSignIn({ env, home }).device ? readDevice(home) : null;
+}
+
+/**
+ * What every request goes out with, by the first of: ONEBRAIN_API_KEY, ONEBRAIN_TOKEN, the key of
+ * this machine when it was connected to the URL in use (device.ts), the login onebrain login saved,
+ * renewed when it expires within a minute.
+ */
+async function signIn(options: BearerOptions): Promise<SignIn> {
   const env = options.env ?? process.env;
-  const home = options.home ?? env.HOME ?? homedir();
+  const home = options.home ?? homeOf(env);
   const fetchFn = options.fetch ?? fetch;
-  const needWorkspace = options.needWorkspace ?? true;
-  const url = apiUrl(env, home);
+  const renew = options.renew ?? true;
+  const { url, bearer, agent, device } = givenSignIn(env, home);
+  if (bearer !== null) return { url, bearer, agent, device, send: options.fetch };
 
-  const agentKey = env.ONEBRAIN_API_KEY;
-  if (agentKey) {
-    const api = connect(url, agentKey, options.fetch);
-    if (!needWorkspace) return { api, workspace: '' };
-    const me = unwrap(await api.GET('/v1/me'));
-    const slug = me.currentWorkspace?.slug;
-    if (!slug) throw new CliError('This agent key has no workspace.');
-    if (options.workspace && options.workspace !== slug) {
-      throw new CliError(`This agent key belongs to workspace ${slug}.`, 2);
-    }
-    return { api, workspace: slug };
+  const store = createCredentialStore({ home, env });
+  let login = await storedLogin(store, url, options.signal);
+  if (
+    login &&
+    (login.accessToken === options.refused ||
+      new Date(login.expiresAt).getTime() - Date.now() < 60_000)
+  ) {
+    if (!renew) throw new RenewalNeeded();
+    const lock = { home, signal: options.signal };
+    login = await renewLogin(store, url, login.accessToken, fetchFn, lock);
   }
-
-  let token = env.ONEBRAIN_TOKEN;
-  let sendWith = options.fetch;
-  if (!token) {
-    const store = createCredentialStore({ home, env });
-    let login = await storedLogin(store, url);
-    if (login && new Date(login.expiresAt).getTime() - Date.now() < 60_000) {
-      login = await renewLogin(store, url, login.accessToken, fetchFn, { home });
-    }
-    token = login?.accessToken;
-    if (login) sendWith = refreshingFetch(fetchFn, store, login, { home });
-  }
-  if (!token) {
-    throw new CliError(
-      'Not signed in. Run onebrain login, or set ONEBRAIN_API_KEY or ONEBRAIN_TOKEN.',
+  if (!login) {
+    throw new SignedOut(
+      `This machine is not connected to ${url}. Ask your admin for a connect link and run onebrain connect <link>, or set ONEBRAIN_API_KEY or ONEBRAIN_TOKEN.`,
     );
   }
+  const token = sendable(login.accessToken, 'The saved sign-in', 'run onebrain login again');
+  const send = renew
+    ? refreshingFetch(fetchFn, store, login, { home })
+    : renewalNeededOn401(fetchFn);
+  return { url, bearer: token, agent: false, device: null, send };
+}
 
-  const api = connect(url, token, sendWith);
+/**
+ * The server's address and a bearer to send now, by the same rules as getClient. The same bearer
+ * as `refused` means there is nothing to renew: it is a key or a token, not a saved login.
+ */
+export async function getBearer(
+  options: BearerOptions = {},
+): Promise<{ url: string; bearer: string }> {
+  const { url, bearer } = await signIn(options);
+  return { url, bearer };
+}
+
+/** A client for the API, signed in as signIn says. */
+export async function getClient(options: GetClientOptions = {}): Promise<CliClient> {
+  const env = options.env ?? process.env;
+  const home = options.home ?? homeOf(env);
+  const needWorkspace = options.needWorkspace ?? true;
+  const retryBusy = options.retryBusy ?? true;
+  const retryLookup = options.retryLookup ?? true;
+  const { url, bearer, agent, device, send } = await signIn(options);
+  if (agent) return agentKeyClient(url, bearer, home, options);
+
+  const api = connect(url, bearer, send, { retryBusy });
+  if (device) {
+    if (!needWorkspace) return { api, workspace: '' };
+    if (options.workspace && options.workspace !== device.workspace) {
+      throw new CliError(`This machine is connected to workspace ${device.workspace}.`, 2);
+    }
+    return { api, workspace: device.workspace };
+  }
+
   const chosen = options.workspace || env.ONEBRAIN_WORKSPACE || readConfig(home).workspace;
   if (chosen) return { api, workspace: chosen };
   if (!needWorkspace) return { api, workspace: '' };
 
-  const me = unwrap(await api.GET('/v1/me'));
-  const slug =
-    me.currentWorkspace?.slug ?? (me.workspaces.length === 1 ? me.workspaces[0]?.slug : undefined);
+  const me = await lookUp(api, send ?? fetch, retryLookup);
+  const slug = workspaceIn(me);
   if (slug) return { api, workspace: slug };
   const names = me.workspaces.map((w) => w.slug).join(', ');
   throw new CliError(

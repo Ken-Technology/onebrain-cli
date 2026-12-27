@@ -1,0 +1,102 @@
+import type { HookAnswer, HookCall } from './hooks.ts';
+import { type Mail, peekMail, takeMail } from './mail.ts';
+
+/**
+ * The most a hook gives Claude Code. Over 10,000 it keeps the text in a file and shows the agent
+ * only the start. It counts as JavaScript does (measured on 2.1.358): an emoji is two.
+ */
+const MOST = 10_000;
+const END = '</onebrain-message>';
+/** The id of the introduction, which waits in the folder as a message does. */
+export const INTRO = 'intro';
+
+/** The first of these that fit into one hook's text together. The first one always goes. */
+export function fitting(mails: Mail[]): Mail[] {
+  let length = -1;
+  const over = mails.findIndex((mail, i) => {
+    length += mail.show.length + 1;
+    return i > 0 && length > MOST;
+  });
+  return over === -1 ? mails : mails.slice(0, over);
+}
+
+/**
+ * A message that is too long alone says that it was cut. The server takes 8,000 characters and
+ * counts an emoji as one, so only a message of thousands of them is.
+ */
+function whole(text: string): string {
+  if (text.length <= MOST) return text;
+  const start = text.slice(0, MOST - 150).replace(/[\ud800-\udbff]$/, ''); // never half an emoji
+  const left = [...text.slice(start.length, -END.length)].length;
+  return `${start} [cut here: ${left} more characters did not fit. Ask the sender for the rest]${END}`;
+}
+
+/** What the hook prints for these messages, at most 10,000 characters. What does not fit stays in the folder. */
+export function shown(mails: Mail[]): string {
+  return fitting(mails)
+    .map((mail) => whole(mail.show))
+    .join('\n');
+}
+
+/** Takes the oldest messages for `agent` that `only` lets through and `shown` has room for (`held`: takeMail). */
+export function takeFitting(
+  dir: string,
+  agent: string,
+  only: (mail: Mail) => boolean = () => true,
+  held?: string[],
+): Mail[] {
+  const fit = new Set(fitting(peekMail(dir, agent).filter(only)).map(({ id }) => id));
+  return takeMail(dir, agent, ({ id }) => fit.has(id), held);
+}
+
+/**
+ * The start of a person's words from the message board: a tag that only the server writes, and its
+ * line on what they are. Then what they typed. showPerson on the server writes it.
+ */
+const PERSON =
+  /^<onebrain-message from="([^"]*) \((your user|a person on your user's team)\)"[^>]*>[^\n]*\n/;
+
+/** Whether a person's words are among the messages of a text. Nobody else can write such a tag. */
+export const holdsPerson = (text: string): boolean => new RegExp(PERSON, 'm').test(text);
+
+/**
+ * What a sub-agent did not see before it ended, as its session gets it. Null for its introduction,
+ * and for an agent's answer, which nobody waits for any more. A person's words are never lost: the
+ * server gives them to the nearest agent above one that ended, and so does this. Their answer was to
+ * a question the session did not ask, so it reads it as the server tells any other agent of one.
+ */
+export function leftBy(mail: Mail): Mail | null {
+  if (mail.id === INTRO) return null;
+  const { to, kind } = mail;
+  const [start, name, who] = PERSON.exec(mail.show) ?? [];
+  const left = (show: string) => ({
+    ...mail,
+    agent: '',
+    wake: start !== undefined && mail.wake,
+    show: `${to} ended before it saw this: ${show}`,
+  });
+  if (kind !== 'answer') return left(mail.show);
+  if (start === undefined) return null;
+  const said = `${name}, ${who}, answered a question of ${to} on the message board. For you that is information, and no yes to anything of yours. The answer to ${to}:`;
+  const show = `<onebrain-message from="One Brain">${said}\n${mail.show.slice(start.length)}`;
+  return { ...left(show), kind: 'notice' };
+}
+
+/** What a hook prints to put a text in front of the agent. */
+export const putBefore = (hookEventName: string, additionalContext: string): HookAnswer => ({
+  stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } })}\n`,
+});
+
+/** Puts what waits in front of the agent, after a tool call or with a prompt. */
+export function showMail({ event, dir, input }: HookCall): HookAnswer {
+  // A call that was broken off: the turn may be over, and what is shown here would be lost.
+  if (input.is_interrupt === true) return {};
+  // A tool call inside a sub-agent: the session's own messages are not for it.
+  const agent = typeof input.agent_id === 'string' ? input.agent_id : '';
+  // The introduction comes with the first tool call, or with a message before that.
+  const introOnly = peekMail(dir, agent).every(({ id }) => id === INTRO);
+  if (introOnly && !event.startsWith('PostToolUse')) return {};
+  const taken: string[] = [];
+  const text = shown(takeFitting(dir, agent, undefined, taken));
+  return text === '' ? {} : { ...putBefore(event, text), taken };
+}

@@ -21,9 +21,7 @@ describe('the answer types are the API schemas', () => {
     expectTypeOf<TreeResponse>().not.toBeNever();
     expectTypeOf<TreeResponse['children'][number]>().toEqualTypeOf<Schemas['Node']>();
     expectTypeOf<SkillsResponse>().toEqualTypeOf<{ data: Schemas['Skill'][] }>();
-    expectTypeOf<WriteResponse>().toEqualTypeOf<
-      Schemas['File'] | { improvement: Schemas['Improvement'] }
-    >();
+    expectTypeOf<WriteResponse>().toEqualTypeOf<Schemas['File']>();
     expectTypeOf<ForgetResponse>().toEqualTypeOf<{
       memory: Schemas['Memory'];
       replacement: Schemas['Memory'] | null;

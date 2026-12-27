@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOneBrain, type Message, OneBrainError, toTranscript } from '../src/index.ts';
-import { lineEnds, splitSession } from '../src/upload.ts';
+import {
+  lineEnds,
+  type PostSource,
+  sendAgainWhileBusy,
+  splitSession,
+  uploadSession,
+} from '../src/upload.ts';
 import { type Answer, fakeFetch, type Sent } from './fake-fetch.ts';
 
 const URL_ = 'https://brain.test';
@@ -212,6 +218,197 @@ describe('capture', () => {
       'r#part-2',
       'r#part-3',
     ]);
+  });
+});
+
+describe('capture when the server is busy', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 503 busy, as the server sends it: Retry-After in the header and the body, or neither. */
+  const busy = (seconds?: string): Answer =>
+    seconds === undefined
+      ? { status: 503, body: { error: { code: 'busy', message: 'Busy' } } }
+      : {
+          status: 503,
+          body: { error: { code: 'busy', message: 'Busy', retryAfterSeconds: Number(seconds) } },
+          headers: { 'Retry-After': seconds },
+        };
+  /** Lets the fake fetch and the SDK run until `done` holds: they wait on no timer. */
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 1_000 && !done(); i++)
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(done()).toBe(true);
+  };
+
+  it('sends the whole session again after a 503 busy, up to 3 times, after Retry-After', async () => {
+    let tries = 0;
+    const { brain, posted } = server(10_000, () => (tries++ < 3 ? busy('0') : null));
+    await expect(brain.capture({ messages: conversation(2), ref: 'r' })).resolves.toMatchObject([
+      { id: 's1', duplicate: false },
+    ]);
+    expect(posted.map((one) => one.ref)).toEqual(['r', 'r', 'r', 'r']);
+  });
+
+  it('throws the fourth busy: three retries at most', async () => {
+    const { brain, posted } = server(10_000, () => busy('0'));
+    const error = await brain
+      .capture({ messages: conversation(2), ref: 'r' })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'busy', status: 503, retryAfter: 0 });
+    expect(posted).toHaveLength(4);
+  });
+
+  it('sends a part again after a busy, and the parts after it', async () => {
+    let limited = 0;
+    const { brain, posted } = server(300, (one) =>
+      one.ref === 'r#part-2' && limited++ < 2 ? busy('0') : null,
+    );
+    const sources = await brain.capture({ messages: conversation(12), ref: 'r' });
+    const refs = posted.slice(1).map((part) => part.ref);
+    expect(refs.slice(0, 4)).toEqual(['r#part-1', 'r#part-2', 'r#part-2', 'r#part-2']);
+    expect(sources).toHaveLength(refs.length - 2);
+  });
+
+  it('stops at a part still busy after its retries: the parts after it are not sent (DEV-17725)', async () => {
+    const reply = (status: number, body: object) => ({
+      ...(status < 400 ? { data: body } : { error: body }),
+      response: Response.json(body, { status, headers: { 'Retry-After': '0' } }),
+    });
+    const posts: (number | 'whole')[] = [];
+    const heard: string[] = [];
+    // 5 parts of 2 lines each; the second part is busy every time.
+    const post = (async (_content, part) => {
+      posts.push(part?.n ?? 'whole');
+      if (!part) {
+        const error = { code: 'source_too_large', message: 'Too large', maxBytes: 4 };
+        return reply(413, { error });
+      }
+      if (part.n === 2) return reply(503, { error: { code: 'busy', message: 'Busy' } });
+      return reply(201, { id: `s${part.n}`, duplicate: false });
+    }) as PostSource;
+    const outcome = await uploadSession({
+      bytes: encoder.encode('a\n'.repeat(10)),
+      post,
+      onPart: (one) => heard.push(`${one.part.n}:${Object.keys(one).at(-1)}`),
+    });
+    expect(posts).toEqual(['whole', 1, 2, 2, 2, 2]);
+    expect(heard).toEqual(['1:stored', '2:refused']);
+    expect(outcome).toMatchObject({
+      parts: 5,
+      stored: [{ id: 's1' }],
+      refused: [{ part: { n: 2, of: 5 }, error: { code: 'busy', status: 503 } }],
+      rateLimited: null,
+      notSent: 3,
+    });
+  });
+
+  it('answers a size probe still busy after its retries as the whole, not as payload_too_large', async () => {
+    const reply = (status: number, body: object) => ({
+      error: body,
+      response: Response.json(body, { status, headers: { 'Retry-After': '0' } }),
+    });
+    const posts: string[] = [];
+    // The whole session is over the request body limit; every blank probe is busy.
+    const post = (async (content, part) => {
+      const blank = new TextDecoder().decode(content).trim() === '';
+      posts.push(part ? `part ${part.n}` : blank ? 'probe' : 'whole');
+      if (!blank) return reply(413, { error: { code: 'payload_too_large', message: 'Big' } });
+      return reply(503, { error: { code: 'busy', message: 'Busy' } });
+    }) as PostSource;
+    const outcome = await uploadSession({ bytes: encoder.encode('a\n'.repeat(10)), post });
+    expect(posts).toEqual(['whole', 'probe', 'probe', 'probe', 'probe']);
+    expect('whole' in outcome && outcome.whole.response.status).toBe(503);
+    expect('whole' in outcome && outcome.whole.error).toMatchObject({ error: { code: 'busy' } });
+  });
+
+  it('answers a size probe refused for another reason, a 429 or a 500, as the whole, not as payload_too_large', async () => {
+    for (const [status, code] of [
+      [429, 'too_many_requests'],
+      [500, 'internal'],
+    ] as const) {
+      const posts: string[] = [];
+      // The whole session is over the request body limit; the blank probe is refused.
+      const post = (async (content) => {
+        const blank = new TextDecoder().decode(content).trim() === '';
+        posts.push(blank ? 'probe' : 'whole');
+        const body = blank
+          ? { error: { code, message: 'No' } }
+          : { error: { code: 'payload_too_large', message: 'Big' } };
+        return { error: body, response: Response.json(body, { status: blank ? status : 413 }) };
+      }) as PostSource;
+      const outcome = await uploadSession({ bytes: encoder.encode('a\n'.repeat(10)), post });
+      expect(posts).toEqual(['whole', 'probe']);
+      expect('whole' in outcome && outcome.whole.response.status).toBe(status);
+      expect('whole' in outcome && outcome.whole.error).toMatchObject({ error: { code } });
+    }
+  });
+
+  it('sends nothing when its deadline has already passed: a TimeoutError at once (DEV-17725)', async () => {
+    let sends = 0;
+    const send = async () => {
+      sends += 1;
+      return { data: { ok: true }, response: Response.json({ ok: true }) };
+    };
+    await expect(sendAgainWhileBusy(send, { deadline: Date.now() - 1 })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+    await expect(sendAgainWhileBusy(send, { deadline: Date.now() })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+    expect(sends).toBe(0);
+  });
+
+  it("never answers a size probe that was stored (2xx) as the session's outcome: the whole's reply stands (DEV-17725)", async () => {
+    const posts: string[] = [];
+    const tooLarge = { error: { code: 'payload_too_large', message: 'Big' } };
+    const post = (async (content) => {
+      const blank = new TextDecoder().decode(content).trim() === '';
+      posts.push(blank ? 'probe' : 'whole');
+      if (!blank) return { error: tooLarge, response: Response.json(tooLarge, { status: 413 }) };
+      const stored = { id: 'blank', duplicate: false };
+      return { data: stored, response: Response.json(stored, { status: 201 }) };
+    }) as PostSource;
+    const outcome = await uploadSession({ bytes: encoder.encode('a\n'.repeat(10)), post });
+    expect(posts).toEqual(['whole', 'probe']);
+    expect('whole' in outcome && outcome.whole.response.status).toBe(413);
+    expect('whole' in outcome && outcome.whole.error).toEqual(tooLarge);
+  });
+
+  it('waits Retry-After, at most 10 seconds, and 1 second when the answer has none', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    let tries = 0;
+    const { brain, posted } = server(10_000, () => {
+      tries += 1;
+      if (tries === 1) return busy('30');
+      if (tries === 2) return busy();
+      return null;
+    });
+    const capturing = brain.capture({ messages: conversation(2), ref: 'r' });
+    await until(() => vi.getTimerCount() === 1);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(posted).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => posted.length === 2 && vi.getTimerCount() === 1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(posted).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(capturing).resolves.toHaveLength(1);
+    expect(posted).toHaveLength(3);
+  });
+
+  it('sends no other 503, nor a 500, again', async () => {
+    for (const answer of [
+      { status: 503, body: { error: { code: 'unavailable', message: 'Down' } } },
+      { status: 503 },
+      { status: 500, body: { error: { code: 'internal_error', message: 'Boom' } } },
+    ]) {
+      const { brain, posted } = server(10_000, () => answer);
+      const error = await brain.capture({ messages: conversation(2) }).catch((e: unknown) => e);
+      expect(error).toMatchObject({ status: answer.status });
+      expect(posted).toHaveLength(1);
+    }
   });
 });
 

@@ -1,0 +1,723 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { addAbortSignal } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { showsMessages } from '../agents/folders.ts';
+import type { ClientName } from '../agents/index.ts';
+import { isOwnPath, moveRefusal, refusal, whyPrivate } from '../capture/private.ts';
+import { CliError, type Command, getBearer, SignedOut } from '../client.ts';
+import { configDir, ensureConfigDir } from '../config.ts';
+import type { OtherClient } from '../messages/client-hooks.ts';
+import { forgetMail, mailDir, makeMail } from '../messages/mail.ts';
+import { maskedLine } from '../messages/masked.ts';
+import type { Sender } from '../messages/own-sessions.ts';
+import { withoutSecrets } from '../recall-ask.ts';
+
+/** The longest a request waits for the server, sign-in included, before it gets an error. */
+const LIMIT_MS = 10_000;
+/**
+ * The same for a tool call once it is sent: the server may be at work on it, and lets one statement
+ * run 60 seconds. Just under the 60 seconds an MCP client waits by default, so the agent reads our
+ * sentence and not its client's.
+ */
+const CALL_LIMIT_MS = 55_000;
+/** The same for a request the copy can answer: a harness gives a whole start about 10 seconds. */
+const COPY_LIMIT_MS = 3_000;
+/** How long the answers still under way have once stdin closes. */
+const CLOSE_MS = 5_000;
+/** How long a call of the tool message waits for the session's address, and for a sub-agent's. */
+export const ADDRESS_MS = 2_000;
+const UNREACHABLE = 'One Brain is not reachable';
+const LATE = 'One Brain did not answer in time; the call may still have gone through';
+const DISCONNECTED =
+  'This machine is not connected to One Brain any more. Ask the person to run: onebrain connect';
+
+/** What a message gets where one of several agents sent it and nothing says which: it goes to nobody. */
+const WHICH =
+  'Not sent: several agents are open in this program, and One Brain cannot tell which of them you are. Send it with a command in the terminal, with your own address after --from: onebrain message <to> <text> --from <address>. To answer: onebrain message --reply-to <id> <text> --from <address>. For a question add --needs-reply after <text>.';
+/** What a question gets in a run of `cursor-agent -p`, which ends without asking any hook of ours. */
+const NO_WAIT =
+  'This run of Cursor cannot wait for the answer: it is over when you end your turn. An answer that comes before that is shown after a tool call. If you cannot do without it, run sleep 60 a few times; else go on with your best guess and say so.';
+
+/** What an agent is told once where messages are on, and its program has no hooks to show them. */
+const NO_HOOKS =
+  'One Brain: tell your user that agents on this machine get messages from each other once they run `onebrain connect` here.';
+
+type Json = Record<string, unknown>;
+/** What the last good answers were, for a session that starts offline: mcp-tools.json. */
+type Copy = { initialize?: Json; tools?: unknown[] };
+
+const isJson = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The server answered with a status that is no answer to the message. */
+class Refused extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+}
+
+/** The server's answer ended, or was no JSON, before the request had its own. */
+class BadAnswer extends Error {}
+
+/** A tool call that does not leave this machine. The agent reads the message. */
+class NotSent extends Error {}
+
+/**
+ * Why a request got no answer: the code stderr gets, what the harness is told, and whether One
+ * Brain is down. `called`: it is a tool call the server may have taken.
+ */
+function explain(
+  error: unknown,
+  timedOut: boolean,
+  called: boolean,
+): { code: string; say: string; down: boolean } {
+  if (error instanceof Refused) {
+    const code = `http_${error.status}`;
+    if (error.status === 401 || error.status === 403)
+      return { code, say: DISCONNECTED, down: false };
+    if (error.status >= 500) return { code, say: UNREACHABLE, down: true };
+    return { code, say: `One Brain refused the request (HTTP ${error.status})`, down: false };
+  }
+  if (error instanceof SignedOut) return { code: 'signed_out', say: DISCONNECTED, down: false };
+  const down = { say: UNREACHABLE, down: true };
+  if (timedOut) return { code: 'timeout', say: called ? LATE : UNREACHABLE, down: true };
+  if (error instanceof BadAnswer) return { code: error.message, ...down };
+  // The CLI's own sentence: a locked keychain, a busy refresh lock, a server address that is none.
+  if (error instanceof CliError) return { code: `sign_in: ${error.message}`, ...down };
+  // Never another error's message: it can quote what was sent or received.
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return { code: typeof cause === 'string' ? cause : 'network_error', ...down };
+}
+
+function readCopy(home: string): Copy {
+  try {
+    const copy = JSON.parse(readFileSync(join(configDir(home), 'mcp-tools.json'), 'utf8')) as Json;
+    return {
+      ...(isJson(copy.initialize) ? { initialize: copy.initialize } : {}),
+      ...(Array.isArray(copy.tools) ? { tools: copy.tools } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** Renamed into place, so another session's bridge never reads half a file. */
+function writeCopy(home: string, patch: Copy): void {
+  const before = readCopy(home);
+  const next = { ...before, ...patch };
+  if (JSON.stringify(next) === JSON.stringify(before)) return;
+  const file = join(ensureConfigDir(home), 'mcp-tools.json');
+  const aside = `${file}.${process.pid}`;
+  try {
+    writeFileSync(aside, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+    renameSync(aside, file);
+  } catch (error) {
+    rmSync(aside, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * What initialize or tools/list answers while One Brain is down, and whether a saved copy gave it.
+ * Null for any other method.
+ */
+function fromCopy(message: Json, home: string): { result: Json; saved: boolean } | null {
+  if (message.method === 'tools/list') {
+    const { tools } = readCopy(home);
+    return { result: { tools: tools ?? [] }, saved: tools !== undefined };
+  }
+  if (message.method !== 'initialize') return null;
+  const { initialize } = readCopy(home);
+  const asked = isJson(message.params) ? message.params.protocolVersion : undefined;
+  const result = {
+    protocolVersion: '2025-06-18',
+    capabilities: { tools: {} },
+    serverInfo: { name: 'onebrain', version: '0' },
+    ...initialize,
+    // The copy may come from another harness: each is answered in the version it speaks.
+    ...(typeof asked === 'string' ? { protocolVersion: asked } : {}),
+  };
+  return { result, saved: initialize !== undefined };
+}
+
+/** The lines of a byte stream. Not readline: it also cuts at U+2028, which JSON holds unescaped. */
+export async function* linesOf(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let rest = '';
+  for await (const chunk of chunks) {
+    const [first = '', ...more] = decoder.decode(chunk, { stream: true }).split('\n');
+    rest += first;
+    for (const next of more) {
+      yield rest.replace(/\r$/, '');
+      rest = next;
+    }
+  }
+  rest += decoder.decode();
+  if (rest !== '') yield rest;
+}
+
+/**
+ * What comes in a body, until `signal` aborts. The signal given to fetch does not see to that alone:
+ * Node 22.23 and 22.24 lose it once the answer has begun and memory was cleared up, and a stream that
+ * says nothing would stay open for good.
+ */
+export async function* chunksOf(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader();
+  const cut = () => void reader.cancel().catch(() => {});
+  signal.addEventListener('abort', cut);
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted(); // a cut one says that it is done
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    signal.removeEventListener('abort', cut);
+    cut();
+  }
+}
+
+/** The messages of an answer: the body, or the data of each event of a stream. */
+async function* messagesOf(
+  response: Response,
+  streams: boolean,
+  signal: AbortSignal,
+): AsyncGenerator<string> {
+  if (!response.body) return;
+  const chunks = chunksOf(response.body, signal);
+  if (!streams) {
+    const all: Uint8Array[] = [];
+    for await (const chunk of chunks) all.push(chunk);
+    yield new TextDecoder().decode(Buffer.concat(all));
+    return;
+  }
+  let data: string[] = [];
+  for await (const line of linesOf(chunks)) {
+    if (line.startsWith('data:')) data.push(line.slice(5));
+    else if (line === '') {
+      yield data.join('\n');
+      data = [];
+    }
+  }
+  yield data.join('\n');
+}
+
+/** The tools that change nothing in One Brain. Any other, also one this version does not know, may. */
+const CHANGE_NOTHING: unknown[] = ['search', 'read', 'list', 'folder_map'];
+
+/**
+ * A message as the marks of the folder let it go (onebrain private). In a private folder a memory
+ * is saved as private, without the shared folder it names: the server refuses both together. A
+ * string says why a call may not go.
+ */
+function asMarked(message: Json, cwd: string | null, home: string): Json | string {
+  const { method, params } = message;
+  if (method !== 'tools/call' || !isJson(params) || CHANGE_NOTHING.includes(params.name)) {
+    return message;
+  }
+  const why = whyPrivate(cwd, home);
+  if (why === null) return message;
+  const given = isJson(params.arguments) ? params.arguments : {};
+  if (params.name === 'move_memories') return moveRefusal(why, given.to) ?? message;
+  if (why.mark !== 'private') return refusal(why);
+  if (params.name === 'remember') {
+    const { folder, ...rest } = given;
+    const own = isOwnPath(folder) ? { folder } : {};
+    return { ...message, params: { ...params, arguments: { ...rest, ...own, private: true } } };
+  }
+  const shares =
+    (params.name === 'write' && !isOwnPath(given.path)) ||
+    (params.name === 'forget' && given.correction !== undefined);
+  return shares
+    ? `Nothing was saved: ${why.by} is private, and others may read this place. Use remember: what it saves from here is only this person's.`
+    : message;
+}
+
+/**
+ * A call of the tool search as it leaves this machine: without the secrets in its questions, and with
+ * those in every other string of its arguments and its _meta masked, a name or a value, however deep.
+ * A folder is named by an id as often as not (`notion/<32 hex>`): in `folder` and `scope` only a key
+ * of a known shape is a secret, and the server refuses the path its mask leaves.
+ */
+async function maskedCall(message: Json): Promise<Json> {
+  const { arguments: given, _meta, ...params } = message.params as Json;
+  // A call that holds no name and no string has nothing to mask, and waits for nothing.
+  if (!JSON.stringify([given, _meta]).includes('"')) return message;
+  const { maskSecrets, redact } = await import('@useonebrain/sdk/redaction');
+  const each = (text: (one: string) => string) => {
+    const masked = (one: unknown): unknown => {
+      if (typeof one === 'string') return text(one);
+      if (Array.isArray(one)) return one.map(masked);
+      if (!isJson(one)) return one;
+      return Object.fromEntries(Object.entries(one).map((pair) => pair.map(masked)));
+    };
+    return masked;
+  };
+  const masked = each((one) => maskSecrets(one).text);
+  const paths = each((one) => redact(one, { personal: false }).text);
+  const clean = async (one: unknown) =>
+    typeof one === 'string' ? withoutSecrets(one) : masked(one);
+  const { query, also, folder, scope, ...rest } = isJson(given) ? given : {};
+  const more = Array.isArray(also) ? await Promise.all(also.map(clean)) : await clean(also);
+  const kept = { ...(masked(rest) as Json), ...(paths({ folder, scope }) as Json) };
+  return {
+    ...message,
+    params: {
+      ...params,
+      arguments: { ...kept, query: await clean(query), also: more },
+      _meta: masked(_meta),
+    },
+  };
+}
+
+/** The other clients onebrain connect gives this server to. */
+const OTHERS = ['codex', 'cursor', 'gemini'] satisfies OtherClient[];
+/** Where a newer client says who it is: with every message, and no hello. */
+const CLIENT_INFO = 'io.modelcontextprotocol/clientInfo';
+/**
+ * Which client says who it is in this message, when it is another one than Claude Code. Started by
+ * an agent of Claude Code, Cursor passes on that agent's variables too, and must not take its
+ * messages.
+ */
+function otherClient({ params }: Json): OtherClient | null {
+  if (!isJson(params)) return null;
+  const info = params.clientInfo ?? (isJson(params._meta) ? params._meta[CLIENT_INFO] : null);
+  const said = isJson(info) ? String(info.name).toLowerCase() : '';
+  return OTHERS.find((name) => said.includes(name)) ?? null;
+}
+
+/** Whether messages were on here before, and the hooks of the client are there to show them. */
+const wereOn = (client: ClientName, { env, home }: BridgeOptions): boolean =>
+  existsSync(dirname(mailDir(home, client, 'any') as string)) && showsMessages(client, home, env);
+/** Whether a list of tools has the one for messages. The server lists it only while they are on. */
+const hasMessage = (tools: unknown): boolean =>
+  Array.isArray(tools) && tools.some((tool) => tool?.name === 'message');
+
+/** Whether an address is the one of a sub-agent of `own`: k7f2.1 of k7f2. */
+const isUnder = (own: string, address: unknown): boolean =>
+  typeof address === 'string' &&
+  address.startsWith(`${own}.`) &&
+  /^[1-9][0-9]{0,3}$/.test(address.slice(own.length + 1));
+
+/** The questions a call of the tool message asked, by its answer: the name of each, and whom. */
+function askedIn(result: Json): [ref: string, to: string][] {
+  try {
+    const [first] = result.content as { text: string }[];
+    const { asked, id } = JSON.parse(first?.text ?? '');
+    const all: Json[] = Array.isArray(asked) ? asked : [{ to: asked, id }]; // all sub-agents, or one
+    return all.flatMap((one) =>
+      typeof one.id === 'string' && typeof one.to === 'string' ? [[one.id, one.to]] : [],
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** The answer to a call with more words of ours. */
+function withWords(answer: Json, words: string[]): string | null {
+  const { result } = answer;
+  if (!isJson(result) || !Array.isArray(result.content)) return null;
+  const content = [...result.content, ...words.map((text) => ({ type: 'text', text }))];
+  return JSON.stringify({ ...answer, result: { ...result, content } });
+}
+
+/** The answer of a tool that did not do it, with the reason for the agent. */
+const refusedCall = (text: string): Json => ({ content: [{ type: 'text', text }], isError: true });
+
+/**
+ * What a server says of itself, for Codex: that its list of tools is not to be kept. Codex keeps it
+ * for half an hour, and a chat that finds it there starts no `onebrain mcp` until its agent calls a
+ * tool. All its terminals then have the line of the one that was first, and lose it when that one
+ * closes. A server marked `required` is started too, but where it cannot be, Codex does not start.
+ */
+function forCodex(result: Json): Json {
+  const { capabilities } = result;
+  if (!isJson(capabilities)) return result;
+  const experimental = {
+    ...(isJson(capabilities.experimental) ? capabilities.experimental : {}),
+    'codex/tool-catalog-cache': { cacheable: false },
+  };
+  return { ...result, capabilities: { ...capabilities, experimental } };
+}
+
+export type BridgeOptions = {
+  input: AsyncIterable<Uint8Array>;
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+  env: Record<string, string | undefined>;
+  home: string;
+  /** The folder it was started in: its marks hold for every save. */
+  cwd?: string;
+  fetch?: typeof fetch;
+  /** Aborted when the process is asked to end, which ends what is under way too. */
+  signal?: AbortSignal;
+};
+
+/**
+ * Passes each JSON-RPC message of `input` to the server's /mcp and writes its answers, one a line,
+ * until `input` ends. Every request gets exactly one answer. A failure never ends it: stderr gets
+ * one line with a code, never content. It answers what is under way within 5 seconds of the end of
+ * `input`; only a token call already sent to the issuer keeps the process longer, 20 seconds at
+ * most, since cutting that off could sign the machine out (refreshLogin).
+ */
+export async function bridge(options: BridgeOptions): Promise<void> {
+  const { env, home } = options;
+  const send = options.fetch ?? fetch;
+  // One line, whatever a setting a message quotes holds.
+  const warn = (code: string) => options.stderr(`onebrain mcp: ${code.replace(/\s+/g, ' ')}\n`);
+  /** The Mcp-Session-Id and MCP-Protocol-Version to send once the server gave them. */
+  const kept: Record<string, string> = {};
+  /** A bearer the server refused though it was just renewed: renewing it again changes nothing. */
+  let hopeless = '';
+  const running = new Map<AbortController, Promise<void>>();
+  const over = new AbortController();
+  /**
+   * The lines that messages from other agents come down (messages/line.ts): the one for a tool call
+   * with these params (`several`: own-sessions.ts), and when all are over. And their start.
+   */
+  let mail:
+    | {
+        of: (params: Json) => Sender | 'several' | null;
+        folders: () => string[];
+        done: Promise<void>;
+      }
+    | undefined;
+  let starting: Promise<void> | undefined;
+  /** The client, once it said who it is. Null for one that has no hooks of ours. */
+  let client: ClientName | null = null;
+  /** What the agent is still to be told, with the answer to its next call. Undefined: nobody looked yet. */
+  let missing: string | null | undefined;
+  /** The mail folder of the session of Claude Code we are in. */
+  const folder = mailDir(home, 'claude-code', env.CLAUDE_CODE_SESSION_ID ?? '');
+  const makeFolder = () => {
+    try {
+      if (folder) mkdirSync(folder, { recursive: true, mode: 0o700 });
+    } catch {} // the line makes it
+  };
+  const openLine = async (client: ClientName) => {
+    const cwd = options.cwd ?? home;
+    const common = { env, home, cwd, signal: over.signal, warn, fetch: options.fetch };
+    // With the line, not once it is over: npm may have put another version in our place by then.
+    const { onAgain } = await import('../messages/off.ts');
+    if (client !== 'claude-code') {
+      const { keepSessions } = await import('../messages/own-sessions.ts');
+      mail = keepSessions({ ...common, client });
+    } else {
+      const { keepLine } = await import('../messages/line.ts');
+      const line = keepLine(common);
+      const folders = () => [line.folder()].filter((one) => one !== null);
+      mail = { of: () => ({ line, waits: true }), folders, done: line.done };
+    }
+    /** Messages went off: they are asked for again with the next prompt, and then the line opens anew. */
+    const reopen = async () => {
+      if (over.signal.aborted) return;
+      const folders = mail?.folders() ?? [];
+      if (await onAgain({ ...common, client, folders })) starting = openLine(client);
+    };
+    void mail.done.then(reopen);
+  };
+  /**
+   * Messages are on: the client has the tool in its list, or calls it. The line is opened where hooks
+   * can show what comes down it. Else no message is taken, and the agent hears what is missing.
+   */
+  const isOn = () => {
+    if (client === null || starting || missing !== undefined || over.signal.aborted) return;
+    if (!showsMessages(client, home, env)) {
+      // On Windows only Claude Code can run them.
+      missing = client === 'claude-code' || process.platform !== 'win32' ? NO_HOOKS : null;
+      return;
+    }
+    try {
+      makeMail(home, client);
+    } catch {} // the line makes it
+    // Before it is registered: a first turn that ends at once waits for messages too.
+    if (client === 'claude-code') makeFolder();
+    starting = openLine(client);
+  };
+
+  /** The session a call comes from, whose address is waited for up to 2 seconds. */
+  const senderOf = async (params: Json): Promise<Sender | 'several' | null> => {
+    isOn();
+    await starting;
+    const sender = mail?.of(params);
+    if (!sender || sender === 'several') return sender ?? null;
+    const { line } = sender;
+    let none = false;
+    void line.done.then(() => {
+      none = true; // and there will be none
+    });
+    for (let waited = 0; !line.address() && !none && waited < ADDRESS_MS; waited += 50) {
+      await sleep(50);
+    }
+    return sender;
+  };
+
+  /**
+   * A call of the tool message as it leaves this machine: from the session that sends it, whatever
+   * the model wrote there, and with the secrets in its text masked. All sessions here have one key,
+   * so the server cannot tell that a sender is another one.
+   *
+   * Claude Code gives the id of the call, by which a hook noted a sub-agent that makes it. One that
+   * has no address yet sends without a sender, which the server turns down, so it knows that its
+   * message did not go. Without that id only the address of a sub-agent of the session stays. The
+   * sub-agents of other clients have no address: theirs go out as their session's.
+   *
+   * `masked` says how many secrets there were, and `sender` whose call it is.
+   */
+  const signed = async (message: Json) => {
+    const params = message.params as Json;
+    const toolUse = isJson(params._meta) ? params._meta['claudecode/toolUseId'] : undefined;
+    const { from: given, ...args } = isJson(params.arguments) ? params.arguments : {};
+    let masked = 0;
+    if (typeof args.text === 'string') {
+      // Imported only here: it takes about 90 ms to load, which every start would pay.
+      const { maskSecrets } = await import('@useonebrain/sdk/redaction');
+      ({ text: args.text, masked } = maskSecrets(args.text));
+    }
+    const found = await senderOf(params);
+    const writes = args.to !== undefined || args.reply_to !== undefined; // else it looks agents up
+    if (found === 'several' && writes) throw new NotSent(WHICH);
+    const sender = found === 'several' ? null : found;
+    const address = sender?.line.address();
+    let from = address;
+    if (address && client === 'claude-code') {
+      if (typeof toolUse === 'string') from = await sender?.line.sender(toolUse);
+      else if (isUnder(address, given)) from = given as string;
+    }
+    if (from) args.from = from;
+    const sent = { ...message, params: { ...params, arguments: args } };
+    return { sent, from: from || undefined, masked, sender };
+  };
+
+  const pass = async (message: Json, control: AbortController): Promise<void> => {
+    const { id, method } = message;
+    const asks = typeof method === 'string' && id !== undefined && id !== null;
+    const calls = method === 'tools/call';
+    const tool = calls && isJson(message.params) ? message.params.name : null;
+    const writes = tool === 'message';
+    const { signal } = control;
+    let answered = false;
+    let called = false;
+    /** Signed once, also when it is sent again with a new login: the note of who calls is read once. */
+    let own: Awaited<ReturnType<typeof signed>> | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    const within = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => control.abort(), ms);
+    };
+
+    const sign = (refused?: string) => {
+      called = false;
+      if (calls) within(LIMIT_MS);
+      // Raced too: the token call of a refresh is never stopped. It goes on, and the next request
+      // finds the new token.
+      return Promise.race([
+        getBearer({ env, home, signal, fetch: send, refused }),
+        new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }),
+      ]);
+    };
+    const post = async ({ url, bearer }: { url: string; bearer: string }) => {
+      if (writes) own ??= await signed(message);
+      const sent = tool === 'search' ? await maskedCall(message) : (own?.sent ?? message);
+      called = calls;
+      if (calls) within(CALL_LIMIT_MS);
+      return send(`${url}/mcp`, {
+        method: 'POST',
+        headers: {
+          ...(method === 'initialize' ? {} : kept),
+          authorization: `Bearer ${bearer}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(sent),
+        signal,
+      });
+    };
+
+    const deliver = (text: string) => {
+      if (text.trim() === '') return;
+      let answer: unknown;
+      try {
+        answer = JSON.parse(text);
+      } catch {
+        throw new BadAnswer('bad_answer');
+      }
+      if (!isJson(answer)) return;
+      const isOwn = answer.id === id && answer.method === undefined && isJson(answer.result);
+      const got = isOwn ? (answer.result as Json) : {};
+      // Noted before the agent hears of it: a headless run may end right after.
+      const questions = writes ? askedIn(got) : [];
+      for (const asked of questions) own?.sender?.line.asked(...asked, own.from);
+      const words = [
+        ...(own && own.masked > 0 && got.isError !== true ? [maskedLine(own.masked)] : []),
+        ...(questions.length > 0 && own?.sender?.waits === false ? [NO_WAIT] : []),
+      ];
+      if (calls && missing && Array.isArray(got.content)) {
+        words.push(missing);
+        missing = null;
+      }
+      let said = isOwn && words.length > 0 ? withWords(answer, words) : null;
+      if (isJson(got.capabilities) && client === 'codex' && wereOn(client, options)) {
+        said = JSON.stringify({ ...answer, result: forCodex(got) });
+      }
+      // A line end in JSON is only ever between its values, so this changes no value.
+      options.stdout(`${said ?? text.replace(/[\r\n]+/g, ' ').trim()}\n`);
+      if (!asks || answer.id !== id || answer.method !== undefined) return;
+      answered = true;
+      const { result } = answer;
+      if (!isJson(result)) return;
+      if (method === 'initialize' && typeof result.protocolVersion === 'string')
+        kept['mcp-protocol-version'] = result.protocolVersion;
+      try {
+        if (method === 'initialize') writeCopy(home, { initialize: result });
+        if (method === 'tools/list' && Array.isArray(result.tools)) {
+          if (hasMessage(result.tools)) isOn();
+          else forgetMail(options, client === 'claude-code' ? folder : null);
+          writeCopy(home, { tools: result.tools });
+        }
+      } catch (error) {
+        warn(`copy_not_saved (${(error as { code?: string }).code ?? 'error'})`);
+      }
+    };
+
+    const copy = asks ? fromCopy(message, home) : null;
+    within(copy?.saved ? COPY_LIMIT_MS : LIMIT_MS);
+    try {
+      const first = await sign();
+      let response = await post(first);
+      // The server can refuse a saved login this machine's clock calls valid: renewed once, as
+      // getClient does, before the person is told to connect again.
+      if (response.status === 401 && first.bearer !== hopeless) {
+        await response.body?.cancel();
+        const second = await sign(first.bearer);
+        if (second.bearer !== first.bearer) {
+          response = await post(second);
+          if (response.status === 401) hopeless = second.bearer;
+        }
+      }
+      for (const name of ['mcp-session-id', 'mcp-protocol-version']) {
+        const value = response.headers.get(name);
+        if (value) kept[name] = value;
+      }
+      if (!response.ok || response.status === 202) {
+        await response.body?.cancel();
+        if (!response.ok) throw new Refused(response.status);
+      } else {
+        const streams = /^text\/event-stream\b/i.test(response.headers.get('content-type') ?? '');
+        for await (const text of messagesOf(response, streams, signal)) {
+          if (calls) within(CALL_LIMIT_MS); // a stream may take its time, as long as it says something
+          deliver(text);
+        }
+      }
+      if (asks && !answered) throw new BadAnswer('no_answer');
+    } catch (error) {
+      if (error instanceof NotSent) {
+        const result = refusedCall(error.message);
+        if (asks) options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
+        return;
+      }
+      const { code, say, down } = explain(error, signal.aborted, called);
+      warn(code);
+      if (!asks || answered) return;
+      const codex = client === 'codex' && wereOn(client, options);
+      const saved = copy && (codex ? forCodex(copy.result) : copy.result);
+      const answer = down && saved ? { result: saved } : { error: { code: -32603, message: say } };
+      options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, ...answer })}\n`);
+      if (down && hasMessage(saved?.tools)) isOn();
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const take = (line: string): void => {
+    if (line.trim() === '') return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {}
+    // A batch is sent as its messages, so each request is answered on a line of its own.
+    for (const message of Array.isArray(parsed) ? parsed : [parsed]) {
+      if (!isJson(message)) {
+        warn('parse_error');
+        continue;
+      }
+      // Asked for each call: the folder may be marked while the session runs.
+      const marked = asMarked(message, options.cwd ?? null, home);
+      if (typeof marked === 'string') {
+        const { id } = message;
+        const result = refusedCall(marked);
+        if (id !== undefined && id !== null) {
+          options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
+        }
+        continue;
+      }
+      const control = new AbortController();
+      const done = pass(marked, control).finally(() => running.delete(control));
+      running.set(control, done);
+      if (client) continue;
+      client = otherClient(message);
+      if (client || message.method !== 'initialize' || !env.CLAUDE_CODE_SESSION_ID) continue;
+      client = 'claude-code';
+      // A headless run is given its prompt before the server can say what the session is called, and
+      // the prompt hook notes it there.
+      if (wereOn(client, options)) makeFolder();
+    }
+  };
+
+  try {
+    for await (const line of linesOf(options.input)) take(line);
+  } catch (error) {
+    // As good as closed.
+    if (!options.signal?.aborted) {
+      warn(`stdin_failed (${(error as { code?: string }).code ?? 'error'})`);
+    }
+  }
+  over.abort();
+  const giveUp = () => {
+    for (const control of running.keys()) control.abort();
+  };
+  if (options.signal?.aborted) giveUp();
+  const closing = setTimeout(giveUp, CLOSE_MS);
+  await Promise.all([...running.values(), starting?.then(() => mail?.done)]);
+  clearTimeout(closing);
+}
+
+export default {
+  name: 'mcp',
+  describe: [
+    'Give an AI client the One Brain tools: an MCP server on stdin and stdout',
+    '',
+    'Usage: onebrain mcp',
+    '',
+    "It passes each message to the server's /mcp with this machine's sign-in, so the client needs no",
+    'key and no sign-in of its own. It works in the workspace of the key, or in your current one',
+    '(onebrain workspace use); --workspace does not change it. It ends when stdin closes.',
+  ].join('\n'),
+  run: async (_args, io) => {
+    // Claude Code ends a server with SIGINT, leaves stdin open, and kills it half a second later.
+    const asked = new AbortController();
+    for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+      process.once(name, () => asked.abort());
+    }
+    await bridge({
+      input: addAbortSignal(asked.signal, process.stdin),
+      stdout: io.stdout,
+      stderr: io.stderr,
+      env: io.env,
+      home: io.home,
+      cwd: io.cwd,
+      signal: asked.signal,
+    });
+    return 0;
+  },
+} satisfies Command;

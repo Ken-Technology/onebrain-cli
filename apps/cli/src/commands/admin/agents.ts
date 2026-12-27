@@ -29,7 +29,14 @@ export async function run(args: string[], io: Io): Promise<number> {
     io.stdout(
       values.json
         ? `${JSON.stringify(result, null, 2)}\n`
-        : table(result.data.map((a) => [a.id, a.name, a.ownerKind, a.owner?.email ?? '-'])),
+        : table(
+            result.data.map((a) => [
+              a.id,
+              a.deleted ? `${a.name} (deleted)` : a.name,
+              a.ownerKind,
+              a.owner?.email ?? '-',
+            ]),
+          ),
     );
     return 0;
   }

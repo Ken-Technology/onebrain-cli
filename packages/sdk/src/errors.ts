@@ -12,7 +12,7 @@ export type Reply<T = unknown> = { data?: T; error?: unknown; response: Response
  */
 export class OneBrainError extends Error {
   readonly code: string;
-  /** The HTTP status; 0 when no request was made (no key, no workspace). */
+  /** The HTTP status; 0 when no request was made (no server, no key, no workspace). */
   readonly status: number;
   readonly retryAfter: number | undefined;
   readonly details: Record<string, unknown>;

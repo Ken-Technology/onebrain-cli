@@ -4,6 +4,74 @@
  */
 
 export interface paths {
+    "/v1/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts the web app's session from the issuer's token. Send the header X-OneBrain-Session: 1 from the web app's own page. */
+        post: operations["startSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/session/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What a reload asks instead of signing in again. Send the header X-OneBrain-Session: 1 from the web app's own page. */
+        post: operations["exchangeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/session/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sign-out. Send the header X-OneBrain-Session: 1 from the web app's own page. Never counted per address. */
+        post: operations["revokeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Trades an invite link for a key of this machine, once. 404 invite_not_valid for every link that does not work. Unknown on a server whose people sign in at an issuer. */
+        post: operations["join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/tree": {
         parameters: {
             query?: never;
@@ -243,7 +311,7 @@ export interface paths {
         };
         /** @description The bytes of a file's original, at its current or the asked version: the newest original at or before that version. Always a download, never shown inline. Answers 404 for a file with no original and when this server stores no originals. */
         get: operations["getOriginal"];
-        /** @description A new version of a file from uploaded bytes (a PDF, a Word or Excel file, a board) and the text the client read from them. The type is read from the bytes and must match the extension of the path. People only, never an agent key or an MCP client, and never inside a skill folder. Answers 404 when this server stores no originals. */
+        /** @description A new version of a file from uploaded bytes (a PDF, a Word or Excel file, a board) and the text the client read from them. The type is read from the bytes and must match the extension of the path. People only, never an agent key or an MCP client, and never inside a skill folder. Text with instructions aimed at an AI is refused with 422 unless the upload is made in the web app. Answers 404 when this server stores no originals. */
         put: operations["putOriginal"];
         post?: never;
         delete?: never;
@@ -259,9 +327,61 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description The memories the caller may read, newest first. With source, those whose source has that reference, or has it with only what is written after a session's: /<path> for a subagent, #v<n> and #distilled for a version, #part-<n>, @<offset> and #turn-<n> for a part. Any other # or @ is part of another source's own name, as in page:https://medium.com/@someone, and is not taken. A source the caller may not read answers as one that does not exist: an empty page. */
         get: operations["listMemories"];
         put?: never;
         post: operations["remember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/memories/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How many memories the caller may read, in all and for each folder that holds some, for any mix of folder, status and kind. Exact: the counts are kept as memories change, except while the workspace's first count runs (counting true), when they may read low. */
+        get: operations["countMemories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/memories/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Moves up to 200 memories to a folder, whose readers become theirs. A person, or an agent with the remember scope, with write access where each memory is and where it goes. A move that widens a memory's readers needs manage on the folder it is in; an agent's needs the workspace setting agentsMayWiden. Into the caller's private folder (me/...) goes only a memory nobody else saved or saved into (the caller's are the caller, its person and that person's agents), or one already private to the caller. A memory whose text is already live in the destination merges into that one, which keeps the stronger tier and an acceptance; one whose text was forgotten there is skipped. Skipped as refused: a merge the server never makes, whoever asks. With from, a memory no longer live and directly in that folder is skipped as elsewhere. A deadlock answers 409 conflict with nothing written: send it again. */
+        post: operations["moveMemories"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/memories/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Archives up to 200 live memories: out of search and recall unless asked for, nothing deleted, and POST memories/{id}/restore brings one back. A person, or an agent with the remember scope, with write access on the folder. A memory an applied change cites is skipped as refused, as the dream pass never archives one. With from, a memory no longer live and directly in that folder is skipped as elsewhere. A deadlock answers 409 conflict with nothing written: send it again. */
+        post: operations["archiveMemories"];
         delete?: never;
         options?: never;
         head?: never;
@@ -326,6 +446,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["rejectMemory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/memories/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Brings a retired or archived memory back with the status it had. A person, or an agent with the remember scope. */
+        post: operations["restoreMemory"];
         delete?: never;
         options?: never;
         head?: never;
@@ -535,7 +672,8 @@ export interface paths {
         put?: never;
         /** @description Stores a session transcript or an upload. Content over SOURCE_MAX_BYTES (8,000,000 bytes by default) is refused with 413 source_too_large. */
         post: operations["createSource"];
-        delete?: never;
+        /** @description Deletes the sources one import run saved, named by the batch reference the run gave them, and every memory only they supported. At most 2,000 sources per call, so a call ends in seconds: `remaining` counts the ones left, and calling again deletes the next ones until it is 0. */
+        delete: operations["deleteSourceBatch"];
         options?: never;
         head?: never;
         patch?: never;
@@ -551,7 +689,7 @@ export interface paths {
         get: operations["getSource"];
         put?: never;
         post?: never;
-        /** @description Deletes a session or an upload for good, with every quote taken from it and every memory learned only from it. Needs write access to its folder; a private one only its owner deletes. Each delete by an agent key counts toward the key's pause: the one that would be its third counted event in 10 minutes, or its 30th in 24 hours, pauses the key instead and answers 403 key_paused, and nothing is deleted. */
+        /** @description Deletes a session or an upload for good, with every quote taken from it and every memory learned only from it. Needs write access to its folder; a private one only its owner deletes. Each delete by an agent key counts toward the key's pause: the one that would be its 50th counted event in 10 minutes, or its 1,000th in 24 hours, pauses the key instead and answers 403 key_paused, and nothing is deleted. */
         delete: operations["deleteSource"];
         options?: never;
         head?: never;
@@ -584,6 +722,40 @@ export interface paths {
         get?: never;
         put: operations["setCurrentWorkspace"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDevice"];
+        put?: never;
+        /** @description A key for a machine of the person who asks, in their current workspace. A person's sign-in only, never an agent key. */
+        post: operations["createDevice"];
+        delete: operations["revokeDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/device/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The page where a person decides who may see what One Brain was not sure about (onebrain page). Without an issuer: a link for the person this machine acts for, which works once, for 15 minutes, and opens that page alone; 403 for a team agent, an app or a person without a machine. With an issuer: the address of the page, where people sign in. */
+        post: operations["openDevicePage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -830,6 +1002,280 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/agent-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The agents the caller may message, at most 10: those that fit the words in find best. A private session shows only to its person's own agents: not to a team agent that an admin gave that person, which gets what anybody else's agent gets, and no message goes between the two. 404 while the workspace's agentMessages is off. */
+        get: operations["findAgentSessions"];
+        /** @description Registers a session of an AI client, or a sub-agent inside it, and answers its address. The same session again updates it. 404 while the workspace's agentMessages is off. */
+        put: operations["putAgentSession"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What the workspace's agents said to each other, as far as the caller may read it, newest first. Left out: what a session in a private folder or with a key for one folder sent or got (its own person reads that, and whoever was at the other end of a message keeps it), what an access rule hides from the caller, and what was not let through, or not yet (its sender's person reads that). A key for one folder reads only what its own sessions sent and got. 404 while the workspace's agentMessages is off. */
+        get: operations["listAgentMessages"];
+        put?: never;
+        /** @description Sends a message to an agent, to the orchestrator or to all sub-agents of the sender, or answers a question. One to another person's agent, or to an agent of the workspace, waits for the workspace's access rules first. 404 while the workspace's agentMessages is off. */
+        post: operations["sendAgentMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-messages/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The messages that wait for a session of the caller and its sub-agents, oldest first, at most 100. They wait until POST agent-messages/received names them: the next read then has the ones after them. 404 while the workspace's agentMessages is off. */
+        get: operations["takeAgentMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-messages/received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Marks messages as delivered, so they are not sent again. 404 while the workspace's agentMessages is off. */
+        post: operations["receivedAgentMessages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Says that a session changed a file. When another session changed the same one, both get a notice, once: a second report says that it changed again. Only a keyed hash of the repository and the path is kept, and the branch. 404 while the workspace's agentMessages is off. */
+        post: operations["touchAgentFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-messages/line": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description An open line (server-sent events) for a session of the caller. First the messages that wait for it and its sub-agents, oldest first, then each new one as it comes: `event: message`, `id` and, as `data`, what GET agent-messages/waiting answers for one. A comment every 25 seconds keeps it open. A second line for the session closes the first, and a line ends when its key no longer opens the workspace: open another one. 404 while the workspace's agentMessages is off. */
+        get: operations["openAgentMessageLine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The first lines of every list on the message board: talks that need the reader, that wait for something else, between jobs and inside one job, and the routine notes. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        get: operations["getAgentBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/talks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One list of talks, newest first. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        get: operations["listAgentTalks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/talks/{talk}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A talk with its newest 200 messages, or the 200 before a cursor. One the reader may not read answers 404 as one that is not there. While an access rule is on, the person who wrote an answer among them that not every agent has also gets it in answers, and nobody else does. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        get: operations["getAgentTalk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/talks/{talk}/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets the reader's own marks on a talk: done, starred, read. Nobody else sees them. 403 to an agent's key and to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        put: operations["markAgentTalk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The routine notes, one line for each job, newest first. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        get: operations["listAgentJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/jobs/{job}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A job: how it stands, its summary, its helpers and its talks. One the reader may not read answers 404 as one that is not there. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        get: operations["getAgentJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/jobs/{job}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The routine notes of a job, or of one agent in it, newest first. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        get: operations["listAgentJobNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The paragraph on top: what the agents agreed since the reader last looked. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        get: operations["getAgentBrief"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Finds talks, jobs and routine notes by their words, at most limit of each. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        post: operations["searchAgentMessages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-board/talks/{talk}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends the reader's own words to the agents in a talk, as the answer to the question they had before them. While an access rule is on, words to another person's agent or to a team agent are checked first: the answer says how many wait (checking), and the same request with the same `id` says how many of them were held back (refused), and missing which agents and why. That request is answered by its `id` before anything else is asked of the talk, so it sends nothing again. With `agents` the same words go once more, to those that missed them alone. All three numbers are 0 when no agent is left that may read them, in a talk somebody keeps to their own agents, and the agent that asked said that it ended: then the words settled the reader's own questions and went to nobody, and the same `id` answers so again. 403 to an agent's key and to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        post: operations["answerAgentTalk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/grants": {
         parameters: {
             query?: never;
@@ -911,6 +1357,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/access-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The draft and the active access rules, oldest first. For a workspace admin who is a person: anyone else, and every agent key, gets 403. */
+        get: operations["listAccessRules"];
+        put?: never;
+        /** @description Writes a rule as a draft: it changes nothing until it is switched on. The people and groups are taken from the two lists, never from the sentence. A new wording of an active rule is a new rule that names it in replaces. For a workspace admin who is a person: anyone else, and every agent key, gets 403. So does an admin anywhere but in the browser they are signed in with: a login of the CLI, or the token of an AI client or another app, changes no rule. */
+        post: operations["createAccessRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/access-rules/{id}/audience": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Replaces the people and groups of a rule. On an active rule it holds from the next request on. For a workspace admin who is a person: anyone else, and every agent key, gets 403. So does an admin anywhere but in the browser they are signed in with: a login of the CLI, or the token of an AI client or another app, changes no rule. */
+        put: operations["changeAccessRuleAudience"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/access-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a rule for good: it never comes back. What only an active rule hid opens to whoever reads the folder it is in; ask GET access-rules/{id}/preview first what that would be. For a workspace admin who is a person: anyone else, and every agent key, gets 403. So does an admin anywhere but in the browser they are signed in with: a login of the CLI, or the token of an AI client or another app, changes no rule. */
+        delete: operations["removeAccessRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/access-rules/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What switching a draft on would hide, or what removing a rule would open, and how far the look at old memories is: how much was looked at, how many the rule would hide so far, and whether more may follow. The numbers count memories the admin may not read; the examples are ones they read already. For a workspace admin who is a person: anyone else, and every agent key, gets 403. */
+        get: operations["getAccessRulePreview"];
+        put?: never;
+        /** @description Starts the look at old memories for a draft, the ones nearest to the rule first, for GET access-rules/{id}/preview to answer from. Sent again after it was done, it looks for what came since, and at a new random sample. An active rule needs none. For a workspace admin who is a person: anyone else, and every agent key, gets 403. */
+        post: operations["startAccessRulePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/access-rules/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Switches a draft on, once its preview has shown something (canActivate): the look at old memories need not be done. New memories are checked against it from now on. The old ones it covers show as before until they are hidden: those the preview found mostly within two minutes, and where it still looked, the rest as the look finds them, which may take hours. appliedAt is null until all of it is done. The rule it replaces, if it names one, holds until then and is removed after. 503 (busy) when memories were being saved for ten seconds without a gap: nothing was changed, send it again. For a workspace admin who is a person: anyone else, and every agent key, gets 403. So does an admin anywhere but in the browser they are signed in with: a login of the CLI, or the token of an AI client or another app, changes no rule. */
+        post: operations["activateAccessRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/memories/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Decides which rules cover one memory, instead of the model: none (open: true), or exactly those in ruleIds. For the person the memory came from, or the person an admin has picked for the team agent that saved it, who may choose only rules that let them see it, and for a workspace admin who sees it, who may choose any active rule. Anyone else, every agent, and that person themselves anywhere but in the browser they are signed in with (a login of the CLI, the token of an AI client or another app) gets the 404 of an unknown id. It holds for the rules that are active now: one that is switched on or reworded later is still checked for this memory and can cover it. Moving the memory into me/ and back to a shared folder ends it, and the memory is checked again. */
+        put: operations["overruleMemoryAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/audit": {
         parameters: {
             query?: never;
@@ -985,6 +1535,7 @@ export interface paths {
         get: operations["getWorkspace"];
         put?: never;
         post?: never;
+        /** @description Deletes the workspace and everything in it. A workspace admin who is a person, never an agent. Answers 202 at once: the workspace key is revoked, so its content can no longer be read or written (423 key_revoked), it leaves /v1/me and PUT /v1/me/workspace answers 404 for it, and the server removes it within minutes. Its slug is free from the request on: a new workspace may take it, and the slug then names the new workspace for its members. GET /v1/workspaces/{workspace} answers 404 once it is gone. Asking again before then answers 202 again, and starts a deletion only when none is queued or running. A deletion that fails is started again by the server on its own, 15 minutes after the request and then less and less often. */
         delete: operations["deleteWorkspace"];
         options?: never;
         head?: never;
@@ -1000,6 +1551,54 @@ export interface paths {
         };
         get: operations["getEmbeddingSettings"];
         put: operations["putEmbeddingSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/folder-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFolderMap"];
+        put: operations["putFolderMap"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/folder-map/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refreshFolderMap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/folder-map/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFolderMapStats"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1238,6 +1837,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/analytics/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How good the memory is, measured: hit rate, use after recall, corrections, stale use, reverts and sampled accuracy, with junk by writer and accuracy by folder. */
+        get: operations["getQuality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/capture/config": {
         parameters: {
             query?: never;
@@ -1271,10 +1887,251 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What the caller should know before it starts work: recent decisions, the most used knowledge and the skills of the scope, cut to the token budget. Only what the caller may read. */
+        get: operations["getContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What One Brain applied and dropped by itself in one ISO week, each applied change with what undoes it. Only changes to files the caller may read. */
+        get: operations["getDigest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/experts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The people and agents who wrote, edited or were cited most on a topic, counted over what the caller may read. */
+        get: operations["findExperts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Says whether a memory, file or skill the caller was shown was useful, wrong or not relevant. It moves the confidence of the item; it changes no text. */
+        post: operations["giveFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/erasure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Queues the erasure of a person, named by email or by name, from every memory, source and file version. A workspace admin who is a person, never an agent. */
+        post: operations["requestErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/erasure/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getErasure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Error: {
+            error: {
+                code: string;
+                message: string;
+                /** @description On 409: the version the file is at */
+                currentVersion?: number;
+                /**
+                 * @description On 429 too_many_requests: the limit the key is over
+                 * @enum {string}
+                 */
+                kind?: "write" | "search";
+                /** @description On 429 too_many_requests: calls of that kind allowed a minute. On 413 file_too_large from PUT files/original: the largest size in bytes that reason allows */
+                limit?: number;
+                /** @description On 429 too_many_requests: seconds to wait, as in Retry-After */
+                retryAfterSeconds?: number;
+                /** @description On 413 file_too_large and source_too_large: the size of the body in UTF-8 bytes */
+                sizeBytes?: number;
+                /** @description On 413 file_too_large and source_too_large: the largest body this server stores */
+                maxBytes?: number;
+                /**
+                 * @description On 403 key_paused: why the key is paused (large_deletions). On 403 forbidden from an accept or a dismiss: own_proposal, the caller asked for this review; not_reviewer, the folder has reviewers and the caller is not one. On 409 conflict from a restore: path_taken, a live node holds the path; name_taken, a live skill holds the name. On 409 conflict from PUT reviewers: cannot_write, that reviewer cannot write there. On 409 conflict from GET audit/verify: already_running, another check of the workspace is running. On 400 invalid_request from PUT files/original: unsupported_type, type_mismatch, macro, in_skill; secrets, a board whose text had something redacted that its JSON cannot be masked to hide. On 413 file_too_large from PUT files/original: original, the bytes are over ORIGINAL_MAX_BYTES; quota, the workspace's originals are full; storage_full, the server's disk is near full. On 403 not_invited: email_unverified, the identity provider has not verified the email the caller signed in with, so no membership was claimed. On 400 invalid_request from POST memories: task_state, the text is the state of a task and not knowledge; tentative, the text is a guess. On 409 conflict from POST agent-board/talks/{talk}/answer: answered, somebody else answered since the caller opened the talk; ended, every agent in the talk has ended
+                 * @enum {string}
+                 */
+                reason?: "large_deletions" | "own_proposal" | "not_reviewer" | "path_taken" | "name_taken" | "cannot_write" | "unsupported_type" | "type_mismatch" | "macro" | "in_skill" | "original" | "quota" | "storage_full" | "email_unverified" | "task_state" | "tentative" | "secrets" | "already_running" | "answered" | "ended";
+                /**
+                 * Format: date-time
+                 * @description On 403 key_paused: when the key was paused
+                 */
+                pausedAt?: string;
+                /** @description On 403 and 404: why access was refused, and what would help */
+                access?: {
+                    [key: string]: unknown;
+                };
+                /**
+                 * Format: uuid
+                 * @description On 409 forgotten: the forgotten memory the save matches
+                 */
+                forgottenId?: string;
+                /** @description On 409 already_known: the file that already says it */
+                duplicateOf?: {
+                    /** @enum {string} */
+                    kind: "file";
+                    /** Format: uuid */
+                    id: string;
+                    path: string;
+                };
+                /** @description On 409 large_deletion: the share of the file the write would keep, 0 to 100 */
+                keptPercent?: number;
+                /** @description On 409 large_deletion: the file the write would cut. On 422 untrusted_content: the file the write was refused for */
+                path?: string;
+            };
+        };
+        SessionExchange: {
+            /** @description The bearer for every other route. Kept in the page only, never stored */
+            token: string;
+            /** @description Seconds the bearer is good for */
+            expiresIn: number;
+            me: components["schemas"]["Me"];
+        };
+        Me: {
+            principal: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "user" | "agent";
+                displayName: string;
+                email: string | null;
+                title?: string | null;
+                timezone?: string | null;
+            };
+            actsFor: {
+                /** Format: uuid */
+                id: string;
+                displayName: string;
+                email: string | null;
+            } | null;
+            currentWorkspace: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                name: string;
+            } | null;
+            workspaces: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                name: string;
+                role: string | null;
+                /** Format: uuid */
+                organizationId?: string;
+                /** @enum {string|null} */
+                orgRole?: "owner" | "admin" | "member" | null;
+            }[];
+            /** @description The organizations the principal belongs to */
+            organizations: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                role: "owner" | "admin" | "member";
+            }[];
+        };
+        DeviceKey: {
+            /** @description The server's address */
+            url: string;
+            /** @description The workspace's slug */
+            workspace: string;
+            /** @description The key of this machine. Shown this once */
+            key: string;
+            /** Format: uuid */
+            agentId: string;
+            person: {
+                name: string;
+            };
+        };
+        JoinBody: {
+            /** @description What the connect link has after its # */
+            secret: string;
+            /**
+             * @description The machine's name, such as its host name. The agent is named <person>@<machine>
+             * @example macbook
+             */
+            machine: string;
+        };
         Node: {
             /** Format: uuid */
             id: string;
@@ -1302,6 +2159,8 @@ export interface components {
             /** @description UTF-8 bytes of a file's current version; null for a folder, a skill and a version written before sizes were stored */
             sizeBytes: number | null;
             fileCount?: number | null;
+            /** @description With counts: the live memories (unreviewed and accepted) in this folder and under it, in folders the caller can read; null otherwise */
+            memoryCount?: number | null;
             /** @description The newest original of a file (its uploaded bytes); null when it has none */
             original: components["schemas"]["Original"] | null;
             tags: string[];
@@ -1315,6 +2174,8 @@ export interface components {
              * @description A date, YYYY-MM-DD
              */
             reviewBy: string | null;
+            confidence?: number;
+            overdue?: boolean;
         };
         Ref: {
             /** Format: uuid */
@@ -1326,41 +2187,6 @@ export interface components {
             version: number;
             mediaType: string;
             sizeBytes: number;
-        };
-        Error: {
-            error: {
-                code: string;
-                message: string;
-                /** @description On 409: the version the file is at */
-                currentVersion?: number;
-                /**
-                 * @description On 429 too_many_requests: the limit the key is over
-                 * @enum {string}
-                 */
-                kind?: "write" | "search";
-                /** @description On 429 too_many_requests: calls of that kind allowed a minute. On 413 file_too_large from PUT files/original: the largest size in bytes that reason allows */
-                limit?: number;
-                /** @description On 429 too_many_requests: seconds to wait, as in Retry-After */
-                retryAfterSeconds?: number;
-                /** @description On 413 file_too_large and source_too_large: the size of the body in UTF-8 bytes */
-                sizeBytes?: number;
-                /** @description On 413 file_too_large and source_too_large: the largest body this server stores */
-                maxBytes?: number;
-                /**
-                 * @description On 403 key_paused: why the key is paused (large_deletions). On 403 forbidden from an accept or a dismiss: own_proposal, the caller asked for this review; not_reviewer, the folder has reviewers and the caller is not one. On 409 conflict from a restore: path_taken, a live node holds the path; name_taken, a live skill holds the name. On 409 conflict from PUT reviewers: cannot_write, that reviewer cannot write there. On 400 invalid_request from PUT files/original: unsupported_type, type_mismatch, macro, in_skill. On 413 file_too_large from PUT files/original: original, the bytes are over ORIGINAL_MAX_BYTES; quota, the workspace's originals are full; storage_full, the server's disk is near full. On 403 not_invited: email_unverified, the identity provider has not verified the email the caller signed in with, so no membership was claimed
-                 * @enum {string}
-                 */
-                reason?: "large_deletions" | "own_proposal" | "not_reviewer" | "path_taken" | "name_taken" | "cannot_write" | "unsupported_type" | "type_mismatch" | "macro" | "in_skill" | "original" | "quota" | "storage_full" | "email_unverified";
-                /**
-                 * Format: date-time
-                 * @description On 403 key_paused: when the key was paused
-                 */
-                pausedAt?: string;
-                /** @description On 403 and 404: why access was refused, and what would help */
-                access?: {
-                    [key: string]: unknown;
-                };
-            };
         };
         CreateFolderBody: {
             path: string;
@@ -1491,7 +2317,7 @@ export interface components {
             /** @enum {string} */
             visibility: "workspace" | "private";
             /** @enum {string} */
-            status: "unreviewed" | "accepted" | "rejected" | "retired";
+            status: "unreviewed" | "accepted" | "rejected" | "retired" | "archived";
             /** Format: date-time */
             validFrom: string;
             /** Format: date-time */
@@ -1499,7 +2325,7 @@ export interface components {
             /** Format: uuid */
             supersedesId: string | null;
             /** @enum {string|null} */
-            kind: "fact" | "decision" | "preference" | "procedure" | "correction" | null;
+            kind: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion" | null;
             source: components["schemas"]["SourceRef"] | null;
             author: components["schemas"]["Ref"];
             onBehalfOf: components["schemas"]["Ref"] | null;
@@ -1509,10 +2335,42 @@ export interface components {
             decidedBy?: components["schemas"]["Ref"] | null;
             /** Format: date-time */
             decidedAt?: string | null;
+            /** @description How close the source is to a person's own word: 1 a person or an upload, 2 tool output, 3 a conversation, 4 an agent's save, 5 an import, 6 untrusted */
+            sourceTier?: number;
+            confidence?: number;
+            untrusted?: boolean;
+            /** @enum {string|null} */
+            verification?: "waiting" | "capped" | "supported" | "unsupported" | "no_evidence" | null;
+            /** Format: date-time */
+            archivedAt?: string | null;
+            /** @description On POST memories: this save was added to the memory as evidence */
+            merged?: boolean;
+            /** @description Memories in other folders that say the same */
+            linkedTo?: string[];
+            /**
+             * @description On POST memories: the workspace's folder map placed this save in `folder`: by similarity to the folder's memories, or in the landing folder, where the daily sweep files it
+             * @enum {string}
+             */
+            routed?: "repo" | "similarity" | "landing";
+            why?: components["schemas"]["Why"];
+            /** @description Which access rules cover it. On GET memories/{id}, and only for who may change it with PUT memories/{id}/access; left out for everyone else */
+            access?: {
+                /**
+                 * @description open: no rule covers it. pending: only the person it came from sees it, or the person an admin picked for the team agent that saved it, until it is checked or that person decides. ruled: the rules in ruleIds cover it. overruled: a person decided, and ruleIds are the rules that cover it since
+                 * @enum {string}
+                 */
+                state: "open" | "pending" | "ruled" | "overruled";
+                ruleIds: string[];
+            };
         };
         SourceRef: {
             kind: string;
             ref: string | null;
+            /**
+             * Format: uuid
+             * @description The import run this source came from: one uuid per run, the same on every source it saves. DELETE sources?batch= removes them together
+             */
+            batch?: string;
         };
         Evidence: {
             /** Format: uuid */
@@ -1521,6 +2379,39 @@ export interface components {
             quote: string;
             /** Format: date-time */
             at: string;
+        };
+        Why: {
+            tier: number;
+            corroboration: number;
+            confidence: number;
+            /** @description What each part adds: tier, verification, corroboration, use, reach, outcomes, overdue */
+            parts: {
+                [key: string]: number;
+            };
+            sources: {
+                /** Format: uuid */
+                sourceId: string;
+                kind: string;
+                /** Format: date-time */
+                at: string;
+                quote: string | null;
+            }[];
+            use: {
+                /** @description How often a search, a recall or a brief showed it, counted once a day (UTC) for each person or agent */
+                shown: number;
+                reads: number;
+                cited: number;
+                reach: number;
+                /** Format: date-time */
+                lastUsedAt: string | null;
+            };
+            links: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                type: "duplicate" | "contradicts" | "supersedes" | "superseded_by" | "cited_by";
+                path?: string;
+            }[];
         };
         File: {
             /** Format: uuid */
@@ -1539,40 +2430,16 @@ export interface components {
             sizeBytes?: number | null;
             /** @description The original this version reads from: the newest one at or before it; null when there is none */
             original: components["schemas"]["Original"] | null;
-        };
-        Improvement: {
-            /** Format: uuid */
-            id: string;
-            path: string;
-            baseVersion: number;
-            title: string;
-            why: string;
+            why?: components["schemas"]["Why"];
+            confidence?: number;
+            overdue?: boolean;
+            /**
+             * @description On an upload: false when the bytes were not kept, see reason
+             * @enum {boolean}
+             */
+            originalKept?: false;
             /** @enum {string} */
-            status: "pending" | "accepted" | "dismissed" | "superseded";
-            citations: components["schemas"]["Citation"][];
-            proposedBy: components["schemas"]["Ref"];
-            decidedBy: (components["schemas"]["Ref"] & {
-                email: string | null;
-            }) | null;
-            /** Format: date-time */
-            decidedAt: string | null;
-            /** Format: date-time */
-            createdAt: string;
-            /** @enum {string} */
-            proposedByKind?: "user" | "agent" | "loop";
-            /** @description The person who asked for this review (putFile with propose, publishSkill with mode ask); null for every other proposal */
-            askedBy?: components["schemas"]["Ref"] | null;
-            /** @description The people who may accept it, with a workspace admin: the reviewers of the folder reviewersFrom names, a group as its members. Empty: see reviewersFrom */
-            reviewers: components["schemas"]["Ref"][];
-            /** @description The folder whose reviewers apply: the nearest at or above the file that has any. Null: none, so any writer may accept. Set with reviewers empty (a group nobody is in): only a workspace admin may */
-            reviewersFrom: string | null;
-            /** @description Still private to its owner, the caller: only they see it, and they may always accept it (which shares it) or dismiss it, whoever the reviewers are and whether or not they may write the file */
-            private?: boolean;
-        };
-        Citation: {
-            /** @enum {string} */
-            kind: "memory" | "source" | "file";
-            ref: string;
+            reason?: "secrets";
         };
         PutFileBody: {
             path: string;
@@ -1586,11 +2453,21 @@ export interface components {
              * @enum {string}
              */
             changeKind?: "import";
+            /** @description true, with changeKind import: the import may remove most of the file, which is refused with 409 large_deletion otherwise. Any other write ignores it */
+            allowLargeDeletion?: boolean;
             title?: string;
             why?: string;
             citations?: components["schemas"]["Citation"][];
-            /** @description true: the write waits as a pending improvement, as an agent write in a review folder does */
+            /**
+             * @deprecated
+             * @description true is refused with 403: no write waits for review any more
+             */
             propose?: boolean;
+        };
+        Citation: {
+            /** @enum {string} */
+            kind: "memory" | "source" | "file";
+            ref: string;
         };
         FileVersion: {
             version: number;
@@ -1629,6 +2506,59 @@ export interface components {
             source?: components["schemas"]["SourceRef"];
             /** Format: date-time */
             validFrom?: string;
+            /** @enum {string} */
+            kind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
+        };
+        MemoryCounts: {
+            /** @description Every memory counted in places */
+            total: number;
+            /** @description Each folder that itself holds some, by path */
+            places: {
+                /** @description A folder path; null is the caller's own memories that have no folder */
+                folder: string | null;
+                count: number;
+            }[];
+            /** @description True while the workspace's first count of the memories it held before counts existed is running: every number may read low, even 0, until it is done */
+            counting: boolean;
+        };
+        MoveMemoriesResult: {
+            /** @description Memories now in the destination */
+            moved: number;
+            /** @description Memories retired into one that already said the same in the destination */
+            merged: number;
+            skipped: {
+                id: string;
+                /**
+                 * @description not_found: no memory the caller reads has the id, or it is retired or rejected. forbidden: a permission refusal: no write where it is, a move that adds readers without manage there (an agent: without the workspace's agentsMayWiden), a memory moving into the caller's private folder that someone else saved or saved into, or a merge that would copy a quote from a source the caller cannot read. forgotten: its text was forgotten in the destination. same_folder: it is already there. refused: it repeats a memory already there and cannot merge into it (untrusted text and trusted, or a memory an applied change cites); nobody can make that merge, and sending it again changes nothing. elsewhere: the call named from and the memory is not live and directly there; it was left as it is
+                 * @enum {string}
+                 */
+                reason: "not_found" | "forbidden" | "forgotten" | "same_folder" | "refused" | "elsewhere";
+            }[];
+        };
+        MoveMemoriesBody: {
+            /** @description 1 to 200 memory ids */
+            ids: string[];
+            /** @description The folder path they move to */
+            to: string;
+            /** @description A folder path. When given, a memory that is not live (unreviewed or accepted) and directly in this folder is skipped as elsewhere and left as it is, checked under its row lock: one moved or archived since the call was planned. A folder that does not exist or that the caller cannot read holds none */
+            from?: string;
+        };
+        ArchiveMemoriesResult: {
+            archived: number;
+            skipped: {
+                id: string;
+                /**
+                 * @description not_found: no memory the caller reads has the id. forbidden: the caller may not write where it is. not_live: already archived, retired or rejected. refused: an applied change cites it, so archiving it would rework that file; sending it again changes nothing. elsewhere: the call named from and the memory is not live and directly there (with from, an archived one answers elsewhere, not not_live); it was left as it is
+                 * @enum {string}
+                 */
+                reason: "not_found" | "forbidden" | "not_live" | "refused" | "elsewhere";
+            }[];
+        };
+        ArchiveMemoriesBody: {
+            /** @description 1 to 200 memory ids */
+            ids: string[];
+            /** @description A folder path. When given, a memory that is not live (unreviewed or accepted) and directly in this folder is skipped as elsewhere and left as it is, checked under its row lock: one moved or archived since the call was planned. A folder that does not exist or that the caller cannot read holds none */
+            from?: string;
         };
         ForgetBody: {
             reason: string;
@@ -1641,11 +2571,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "file" | "skill" | "memory";
+            kind: "file" | "skill" | "memory" | "person";
             path: string | null;
             snippet: string;
             /** @enum {string} */
-            status: "accepted" | "unreviewed";
+            status: "accepted" | "unreviewed" | "archived";
             source: components["schemas"]["SourceRef"] | null;
             score: number;
             /** @enum {string} */
@@ -1653,6 +2583,18 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
             title?: string | null;
+            confidence?: number;
+            /** @description How close the source is to a person's own word: 1 a person or an upload, 2 tool output, 3 a conversation, 4 an agent's save, 5 an import, 6 untrusted */
+            sourceTier?: number;
+            untrusted?: boolean;
+            overdue?: boolean;
+            /** @description Worth checking against its source before relying on it */
+            verify?: boolean;
+            archived?: boolean;
+            /** @enum {string} */
+            memoryKind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
+            /** @description Mode recall: a new or imported memory, confidence under 0.6, not confirmed yet */
+            tentative?: boolean;
         };
         SearchBody: {
             query: string;
@@ -1660,9 +2602,52 @@ export interface components {
             folder?: string;
             limit?: number;
             /** @enum {string} */
-            mode?: "hybrid" | "words";
+            mode?: "hybrid" | "words" | "recall";
             tags?: string[];
             sensitivity?: ("public" | "internal" | "confidential")[];
+            minConfidence?: number;
+            scope?: string[];
+            includeArchived?: boolean;
+        };
+        Improvement: {
+            /** Format: uuid */
+            id: string;
+            path: string;
+            baseVersion: number;
+            title: string;
+            why: string;
+            /** @enum {string} */
+            status: "pending" | "accepted" | "dismissed" | "superseded" | "deferred" | "dropped";
+            citations: components["schemas"]["Citation"][];
+            proposedBy: components["schemas"]["Ref"];
+            decidedBy: (components["schemas"]["Ref"] & {
+                email: string | null;
+            }) | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            proposedByKind?: "user" | "agent" | "loop";
+            /** @description The person who asked for this review (putFile with propose, publishSkill with mode ask); null for every other proposal */
+            askedBy?: components["schemas"]["Ref"] | null;
+            /** @description The people who may accept it, with a workspace admin: the reviewers of the folder reviewersFrom names, a group as its members. Empty: see reviewersFrom */
+            reviewers: components["schemas"]["Ref"][];
+            /** @description The folder whose reviewers apply: the nearest at or above the file that has any. Null: none, so any writer may accept. Set with reviewers empty (a group nobody is in): only a workspace admin may */
+            reviewersFrom: string | null;
+            /** @description Still private to its owner, the caller: only they see it, and they may always accept it (which shares it) or dismiss it, whoever the reviewers are and whether or not they may write the file */
+            private?: boolean;
+            /** @enum {string|null} */
+            origin?: "draft" | "new_file" | "new_skill" | "fix" | "reverify" | "revert" | null;
+            /** @enum {string|null} */
+            dropReason?: "unsupported" | "low_confidence" | "verifier_error" | "writers" | "link" | "large_deletion" | "evidence" | "moved" | "quarantine" | "script" | "skill_check" | null;
+            /** @enum {string|null} */
+            deferredReason?: "gate" | "uncalibrated" | "cap" | "endpoint" | "skill" | null;
+            appliedVersion?: number | null;
+            /** Format: date-time */
+            revertedAt?: string | null;
+            /** @enum {string|null} */
+            revertReason?: "feedback" | "outcome" | "superseded" | null;
         };
         ImprovementDetail: components["schemas"]["Improvement"] & {
             newBody: string;
@@ -1736,7 +2721,10 @@ export interface components {
                 baseVersion: number;
             }[];
             deleted?: string[];
-            /** @enum {string} */
+            /**
+             * @description publish. ask is refused with 403: no change waits for review any more
+             * @enum {string}
+             */
             mode: "publish" | "ask";
             why?: string;
         };
@@ -1782,62 +2770,48 @@ export interface components {
             externalRef?: string;
             /** Format: date-time */
             occurredAt?: string;
+            /** @description The repository the session was worked in: its name (ken-backend) or its git remote's URL. Stored as the lowercase name; the folder map files the source's memories by it. One that is not a repository name is not stored, and never refuses the capture */
+            repo?: string;
             /**
              * Format: binary
              * @description The text, at most SOURCE_MAX_BYTES bytes as UTF-8 (8,000,000 by default; 413 source_too_large over it)
              */
             content: string;
         };
+        SourceListItem: components["schemas"]["Source"] & {
+            /** @description The session's summary: a title, what happened, and the files and issues it named */
+            summary: components["schemas"]["SourceSummary"] | null;
+            /**
+             * Format: date-time
+             * @description When the keep time removed the transcript; its summary and memories stay
+             */
+            contentRemovedAt: string | null;
+        };
+        SourceSummary: {
+            title: string;
+            text: string;
+            refs: string[];
+        };
         SourceDetail: components["schemas"]["Source"] & {
             externalRef: string | null;
             /** Format: date-time */
             occurredAt: string | null;
-            /** @description The first 2,000 characters, as stored */
-            excerpt: string;
+            /** @description The first 2,000 characters, as stored; null once the transcript was removed */
+            excerpt: string | null;
             truncated: boolean;
+            /** @description The session's summary: a title, what happened, and the files and issues it named */
+            summary: components["schemas"]["SourceSummary"] | null;
+            /**
+             * Format: date-time
+             * @description When the keep time removed the transcript; its summary and memories stay
+             */
+            contentRemovedAt: string | null;
         };
-        Me: {
-            principal: {
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                kind: "user" | "agent";
-                displayName: string;
-                email: string | null;
-                title?: string | null;
-                timezone?: string | null;
-            };
-            actsFor: {
-                /** Format: uuid */
-                id: string;
-                displayName: string;
-                email: string | null;
-            } | null;
-            currentWorkspace: {
-                /** Format: uuid */
-                id: string;
-                slug: string;
-                name: string;
-            } | null;
-            workspaces: {
-                /** Format: uuid */
-                id: string;
-                slug: string;
-                name: string;
-                role: string | null;
-                /** Format: uuid */
-                organizationId?: string;
-                /** @enum {string|null} */
-                orgRole?: "owner" | "admin" | "member" | null;
-            }[];
-            /** @description The organizations the principal belongs to */
-            organizations: {
-                /** Format: uuid */
-                id: string;
-                name: string;
-                /** @enum {string} */
-                role: "owner" | "admin" | "member";
-            }[];
+        DeletedSources: {
+            sources: number;
+            memories: number;
+            /** @description The sources of the batch this call left: one call deletes 2,000 at most. Call again until it is 0 */
+            remaining: number;
         };
         SetCurrentWorkspaceBody: {
             workspace: string;
@@ -1848,6 +2822,37 @@ export interface components {
             title?: string | null;
             /** @description An IANA zone name; null clears it */
             timezone?: string | null;
+        };
+        Device: {
+            /** @description The workspace's slug */
+            workspace: string;
+            agent: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** @description null for an agent the workspace owns */
+            person: {
+                name: string;
+            } | null;
+            /** @description The version of the onebrain command this server was built with */
+            cliVersion: string;
+        };
+        CreateDeviceBody: {
+            /**
+             * @description The machine's name, such as its host name. The agent is named <person>@<machine>
+             * @example macbook
+             */
+            machine: string;
+        };
+        DevicePage: {
+            /** @description What to open in a browser. With an expiresAt it signs in whoever opens it, once: show it to its person alone */
+            url: string;
+            /**
+             * Format: date-time
+             * @description When the link ends. null where people sign in at an issuer: the address is then no link
+             */
+            expiresAt: string | null;
         };
         Organization: {
             /** Format: uuid */
@@ -1866,6 +2871,19 @@ export interface components {
             name: string;
             slug: string;
             captureFolder: string | null;
+            /** @description The folders every scoped search and brief also reads; to admins only */
+            globalPaths?: string[];
+            /** @description Whether an agent key may move a memory to a folder with more readers than it had. Off until an admin turns it on */
+            agentsMayWiden?: boolean;
+            /** @description Whether the workspace's agents may message each other. Off until an admin turns it on */
+            agentMessages?: boolean;
+            /**
+             * @description Which agent sessions the machines of the team send: person - only those a person drove; all - automated runs too
+             * @enum {string}
+             */
+            captureSessions?: "person" | "all";
+            /** @description How many minutes a session rests before a machine sends a part of it; null: 30 seconds */
+            captureQuietMinutes?: number | null;
         };
         CreateWorkspaceBody: {
             name: string;
@@ -1929,6 +2947,19 @@ export interface components {
                 email: string;
             } | null;
             description?: string | null;
+            /** @description Of a workspace agent only: the person who answers for it. While an access rule is active they see what came from it and waits for its check or is unsure, and they decide about its memories with PUT memories/{id}/access. Its keys do not act as them */
+            person?: {
+                /** Format: uuid */
+                id: string;
+                email: string;
+            } | null;
+            /** @description To admins, of a workspace agent without a person: how many memories that came from it wait for their check or are unsure, so no person sees them or decides about them. Exact below 1,000, an estimate from there on */
+            stuck?: number;
+            /**
+             * @description Only of a deleted workspace agent. Admins get one while it has a person, or while memories that came from it are stuck
+             * @enum {boolean}
+             */
+            deleted?: true;
         };
         CreateAgentBody: {
             name: string;
@@ -1974,6 +3005,547 @@ export interface components {
         };
         WorkspaceKey: components["schemas"]["AgentKey"] & {
             agent: components["schemas"]["Ref"];
+        };
+        AgentSessionCard: {
+            address: string;
+            /** @description The address of the session that started this one */
+            orchestrator: string | null;
+            /** @description What to tell the agent once, at its start. Every answer has it */
+            intro: string;
+        };
+        PutAgentSessionBody: {
+            /** @enum {string} */
+            harness: "claude-code" | "codex" | "cursor" | "gemini" | "other";
+            /** @description The AI client's own id of the session */
+            session: string;
+            /** @description The AI client's id of a sub-agent inside the session */
+            agent?: string;
+            /** @description The address of the session that started this one. A private session, or one of a key for one folder, takes it among its person's own agents only */
+            parent?: string;
+            repo?: string;
+            branch?: string;
+            /** @description One line on what it does */
+            task?: string;
+            /** @description Its folder is marked private: only its person's own agents find it */
+            private?: boolean;
+            /** @enum {string} */
+            state: "working" | "idle" | "ended";
+        };
+        AgentLine: {
+            address: string;
+            /**
+             * @description Who it is to the agent that asks. yours: another agent of the same person. teammate: an agent of someone else
+             * @enum {string}
+             */
+            relation: "self" | "orchestrator" | "sub_agent" | "sibling" | "yours" | "teammate";
+            /** @description The name of its person; null for the caller's own person */
+            who: string | null;
+            /** @enum {string} */
+            harness: "claude-code" | "codex" | "cursor" | "gemini" | "other";
+            repo: string | null;
+            branch: string | null;
+            /** @description One line on what it does */
+            task: string | null;
+            /** @enum {string} */
+            state: "working" | "idle" | "ended";
+            orchestrator: string | null;
+            /** Format: date-time */
+            seenAt: string;
+        };
+        SentAgentMessage: {
+            /** Format: uuid */
+            id: string;
+            to: string;
+            /**
+             * @description checking: to another person's agent or to an agent of the workspace, and not there until the workspace's access rules were asked
+             * @enum {string}
+             */
+            state: "sent" | "checking";
+            /** @description A question's short name, which its answer gives in replyTo */
+            ref: string | null;
+        };
+        SendAgentMessageBody: {
+            /** @description The sender's own address */
+            from: string;
+            text: string;
+            /** @description The command that sends it runs in a folder marked private: it goes out only as a session of that folder, which only its person's own agents read */
+            private?: boolean;
+            to: string | ("orchestrator" | "sub-agents");
+            /** @description Makes it a question */
+            needsReply?: boolean;
+        } | {
+            /** @description The sender's own address */
+            from: string;
+            text: string;
+            /** @description The command that sends it runs in a folder marked private: it goes out only as a session of that folder, which only its person's own agents read */
+            private?: boolean;
+            /** @description The ref of the question it answers, such as 4hzk */
+            replyTo: string;
+            /** @description Who asked, if it is named: anybody else is refused */
+            to?: string | ("orchestrator" | "sub-agents");
+        };
+        LoggedAgentMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "note" | "question" | "answer" | "notice";
+            /** @description null for a notice from One Brain itself, for a person's own words, and for a session that turned private since: whoever was given its message keeps it, without its address */
+            from: string | null;
+            fromWho: string | null;
+            /** @description null for a session that turned private since: whoever sent it the message keeps it, without its address */
+            to: string | null;
+            toWho: string;
+            /** @description null once the text was deleted */
+            text: string | null;
+            /** @enum {string} */
+            state: "checking" | "ready" | "delivered" | "refused";
+            replyTo: string | null;
+            /** Format: date-time */
+            sentAt: string;
+        };
+        IncomingAgentMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @description The address it is for */
+            to: string;
+            /** @description The AI client's id of the sub-agent it is for; empty for the session itself */
+            agent: string;
+            /** @enum {string} */
+            kind: "note" | "question" | "answer" | "notice";
+            /** @description Whether it starts an agent that is idle */
+            wake: boolean;
+            /** @description The words to put in front of the agent, complete */
+            show: string;
+            /** Format: date-time */
+            sentAt: string;
+        };
+        ReceivedAgentMessagesBody: {
+            session: string;
+            ids: string[];
+        };
+        TouchAgentFileBody: {
+            session: string;
+            /** @description The name of the repository */
+            repo: string;
+            /** @description Whose repository it is, as its remote says: two of one name with different owners are two */
+            owner?: string;
+            /** @description The path of the file in there */
+            path: string;
+            /** @description The other files that the same command changed. Each counts as if it came alone, and all make one notice for each agent */
+            also?: string[];
+            /** @description The branch of the folder the file is in, for the note to the others */
+            branch?: string;
+        };
+        /** @description The first screen of the message board. people also names everyone who has a job on the board, so the page can offer them as a filter */
+        AgentBoard: components["schemas"]["AgentBoardNames"] & {
+            /**
+             * Format: date-time
+             * @description The time the paragraph on top starts at: when the reader last looked, or a day ago when `looked` is false
+             */
+            since: string;
+            /** @description Whether the reader looked at the board before this visit. When false, nothing on the page may say that they did */
+            looked: boolean;
+            /** @description One sentence, in English, while messages from before an access rule are still looked at: until then those between other people are missing here. null when none is, and always for an agent. The same for every person */
+            olderMessages: string | null;
+            needs: components["schemas"]["AgentBoardTalkList"];
+            waiting: components["schemas"]["AgentBoardTalkList"];
+            between: components["schemas"]["AgentBoardTalkList"];
+            inside: components["schemas"]["AgentBoardTalkList"];
+            notes: components["schemas"]["AgentBoardNotesList"];
+            starred: {
+                /** @description How many the reader may read, counted up to 99 */
+                count: number;
+                /** @description There are more than count says ("99+") */
+                more: boolean;
+            };
+        };
+        AgentBoardPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Whether it is the reader */
+            me: boolean;
+        };
+        /** @description A job: an AI session somebody started, with every session and sub-agent below it */
+        AgentBoardJob: {
+            /** Format: uuid */
+            id: string;
+            /** @description Its short name on a line, one to three words. Never empty: without a summary the first words of its task, else its address. Somebody else's while an access rule is on: "A job of <person>" */
+            label: string;
+            /** @description What it works on, one line. null when its task may not be shown and nothing was written yet */
+            title: string | null;
+            /**
+             * Format: uuid
+             * @description Whose job it is
+             */
+            person: string;
+            /** @enum {string} */
+            state: "running" | "done";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            endedAt: string | null;
+            /** Format: date-time */
+            lastAt: string;
+            /** @description How it stands, a few words. null before its first summary */
+            now: string | null;
+            helpers: number;
+            /**
+             * Format: uuid
+             * @description The newest talk of this job that needs the reader
+             */
+            needs: string | null;
+        };
+        /** @description One page of a list of talks, newest first */
+        AgentBoardTalkList: {
+            data: components["schemas"]["AgentBoardTalk"][];
+            /** @description How many the reader may read, counted up to 99 */
+            count: number;
+            /** @description There are more than count says ("99+") */
+            more: boolean;
+            /** @description null on the last page */
+            nextCursor: string | null;
+        };
+        /** @description What agents wrote to each other about one thing */
+        AgentBoardTalk: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "open" | "needs" | "waiting" | "settled";
+            /**
+             * Format: date-time
+             * @description Since when it is in that state
+             */
+            stateAt: string;
+            /** @description The outcome in one sentence. Without one the reader may see, the first line of its first message. null when that was deleted */
+            title: string | null;
+            /** @description One or two sentences more */
+            detail: string | null;
+            /** @description The jobs in it, the one that started it first */
+            jobs: string[];
+            messages: number;
+            /** Format: date-time */
+            firstAt: string;
+            /** Format: date-time */
+            lastAt: string;
+            /** @description Only while state is needs */
+            ask: components["schemas"]["AgentBoardAsk"] | null;
+            starred: boolean;
+            /** @description Something in it is newer than what the reader opened */
+            unread: boolean;
+            /** @description The reader took it off the list. A newer message brings it back */
+            done: boolean;
+        };
+        /** @description What a talk needs a person for */
+        AgentBoardAsk: {
+            /**
+             * Format: uuid
+             * @description The person it needs. Not always the reader
+             */
+            person: string;
+            /** @enum {string} */
+            why: "unanswered" | "disagreement" | "approval";
+            question: string | null;
+            /** @description Two or three answers to pick from, or none */
+            options: string[];
+        };
+        /** @description One page of the jobs with routine notes, newest first */
+        AgentBoardNotesList: {
+            data: components["schemas"]["AgentBoardNotesLine"][];
+            /** @description How many the reader may read, counted up to 99 */
+            count: number;
+            /** @description There are more than count says ("99+") */
+            more: boolean;
+            /** @description null on the last page */
+            nextCursor: string | null;
+        };
+        /** @description The routine notes of one job, as one line */
+        AgentBoardNotesLine: {
+            /** Format: uuid */
+            job: string;
+            notes: number;
+            /** Format: date-time */
+            lastAt: string;
+            /** @description The job's summary as plain text, null before its first */
+            text: string | null;
+        };
+        /** @description Who and what an answer names. Every id in an answer that is a person's or a job's is in here once: somebody who left as "Someone who left", and a job the reader may not read, but whose agent is in a talk they may, by its person alone */
+        AgentBoardNames: {
+            people: components["schemas"]["AgentBoardPerson"][];
+            jobs: components["schemas"]["AgentBoardJob"][];
+        };
+        /** @description A talk opened */
+        AgentBoardTalkPage: components["schemas"]["AgentBoardNames"] & {
+            talk: components["schemas"]["AgentBoardTalk"];
+            /** @description The newest 200, oldest first */
+            messages: components["schemas"]["AgentBoardMessage"][];
+            /** @description Give it as cursor for the 200 before */
+            olderCursor: string | null;
+            agents: components["schemas"]["AgentBoardAgent"][];
+            /** @description Only for the person who wrote them, and only while an access rule is on: their answers among these messages that not every agent has, oldest first. Left out when there are none */
+            answers?: components["schemas"]["AgentBoardAnswer"][];
+        };
+        AgentBoardMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "note" | "question" | "answer" | "notice";
+            /**
+             * Format: uuid
+             * @description The agent that wrote it. null for a notice from One Brain and for a person's own words
+             */
+            from: string | null;
+            /**
+             * Format: uuid
+             * @description The person who wrote it on the board
+             */
+            person: string | null;
+            /** @description The agents it went to: more than one when the same words went to several */
+            to: string[];
+            /**
+             * Format: date-time
+             * @description Of the same words to several agents, when the last of them went out
+             */
+            at: string;
+            /** @description null once the text was deleted */
+            text: string | null;
+        };
+        /** @description An agent named on the page. A lead is the top session of its job, any other is a helper */
+        AgentBoardAgent: {
+            /** Format: uuid */
+            id: string;
+            address: string;
+            name: string;
+            lead: boolean;
+            /** Format: uuid */
+            job: string;
+            /**
+             * @description It has ended: nothing gets to it any more. Left out while it runs
+             * @enum {boolean}
+             */
+            ended?: true;
+        };
+        /** @description One of the reader's own answers in a talk that not every agent has */
+        AgentBoardAnswer: {
+            /**
+             * Format: uuid
+             * @description The answer's own id: the same request with it says what became of the words, from any browser, and sends nothing. null for one from before the ids were kept
+             */
+            id: string | null;
+            /**
+             * Format: uuid
+             * @description The message in messages that holds the words for the agents that have them. null when none has them yet, or that message is on another page
+             */
+            message: string | null;
+            /** @description The words, only while no agent has them (sent is 0): no message holds them then. null once they were deleted */
+            text?: string | null;
+            /**
+             * Format: date-time
+             * @description When the person sent them
+             */
+            at: string;
+            /** @description How many agents it went to */
+            sent: number;
+            /** @description How many agents get it only once it was checked against the access rules, which takes a few seconds. Send the same request again to hear how it came out. 0 while no rule is on */
+            checking: number;
+            /** @description How many agents did not get it: missing says which and why. They are told nothing */
+            refused: number;
+            /** @description Each agent of checking and refused, oldest first */
+            missing: components["schemas"]["AgentBoardAnswerMissing"][];
+        };
+        /** @description An agent that does not have a person's words */
+        AgentBoardAnswerMissing: components["schemas"]["AgentBoardMissing"] & {
+            /**
+             * @description The same words went to it once more since: a later answer or message says what became of them. Left out when they did not
+             * @enum {boolean}
+             */
+            again?: true;
+        };
+        /** @description An agent that does not have a person's words */
+        AgentBoardMissing: {
+            /**
+             * Format: uuid
+             * @description In agents, unless the reader may not see it any more
+             */
+            agent: string;
+            /**
+             * @description checking: it gets the words within seconds or not at all. kept: an access rule keeps them from it. unchecked: the access rules could not be checked, so they were not sent. ended: the agent has ended, or cannot be reached any more. Which rule it was is never told
+             * @enum {string}
+             */
+            state: "checking" | "kept" | "unchecked" | "ended";
+        };
+        /** @description The reader's own marks on a talk */
+        AgentTalkMarks: {
+            /** @description The reader took it off the list. A newer message brings it back */
+            done: boolean;
+            starred: boolean;
+            /** @description Something in it is newer than what the reader opened */
+            unread: boolean;
+        };
+        MarkAgentTalkBody: {
+            done?: boolean;
+            starred?: boolean;
+            read?: boolean;
+            /**
+             * Format: date-time
+             * @description The newest time the page showed, exactly as this API gave it: `at` of a message or `lastAt` of the talk. Done and read go up to it and no further, so a message that came in since stays unread and brings the talk back. Left out, they cover the whole talk
+             */
+            seen?: string;
+        };
+        /** @description A job opened */
+        AgentBoardJobPage: components["schemas"]["AgentBoardNames"] & {
+            job: components["schemas"]["AgentBoardJob"];
+            /** @description The talk job.needs names, whole */
+            needs: components["schemas"]["AgentBoardTalk"] | null;
+            summary: components["schemas"]["AgentBoardPart"][];
+            /** @description How many messages the summary rests on. null without one, and for an agent of the workspace unless the summary is for everybody */
+            summaryMessages: number | null;
+            messages: number;
+            notes: number;
+            /** Format: date-time */
+            lastNoteAt: string | null;
+            /** @description How to open the session. Only for the reader's own job */
+            open: {
+                /** @enum {string} */
+                harness: "claude-code" | "codex" | "cursor" | "gemini" | "other";
+                session: string;
+            } | null;
+            helpers: components["schemas"]["AgentBoardHelper"][];
+            talks: components["schemas"]["AgentBoardTalkList"];
+            agents: components["schemas"]["AgentBoardAgent"][];
+        };
+        /** @description Text with links in it comes as one part after the other. A part links to a talk, to a job, or to nothing */
+        AgentBoardPart: {
+            text: string;
+            /** Format: uuid */
+            talk?: string;
+            /** Format: uuid */
+            job?: string;
+        };
+        AgentBoardHelper: {
+            /** Format: uuid */
+            agent: string;
+            /** @enum {string} */
+            state: "running" | "done";
+            /** @description The last thing it wrote that the reader may read */
+            last: {
+                text: string | null;
+                /** Format: date-time */
+                at: string;
+            } | null;
+        };
+        /** @description One page of the routine notes of a job. count and more are of the notes this request asks for: one helper's when agent is given */
+        AgentBoardNotesPage: components["schemas"]["AgentBoardNames"] & {
+            /** @description Newest first */
+            data: components["schemas"]["AgentBoardMessage"][];
+            /** @description How many the reader may read, counted up to 99 */
+            count: number;
+            /** @description There are more than count says ("99+") */
+            more: boolean;
+            /** @description null on the last page */
+            nextCursor: string | null;
+            agents: components["schemas"]["AgentBoardAgent"][];
+        };
+        /** @description The paragraph on top */
+        AgentBoardBrief: {
+            /**
+             * @description writing: ask again in 2 seconds. none: nothing to say, or no model to say it
+             * @enum {string}
+             */
+            state: "ready" | "writing" | "none";
+            /** Format: date-time */
+            since: string;
+            text: components["schemas"]["AgentBoardPart"][];
+            /** @description How many messages it rests on */
+            messages: number;
+        };
+        /** @description What a search found, in three groups */
+        AgentBoardSearch: components["schemas"]["AgentBoardNames"] & {
+            found: {
+                talks: {
+                    data: {
+                        talk: components["schemas"]["AgentBoardTalk"];
+                        /**
+                         * Format: date-time
+                         * @description When the message that matched was written. For what a talk or a job is called: its last message then
+                         */
+                        at: string;
+                        piece: components["schemas"]["AgentBoardPiece"];
+                        /**
+                         * @description The piece is from a notice: One Brain's own words, and no agent's
+                         * @enum {boolean}
+                         */
+                        notice?: true;
+                    }[];
+                    more: boolean;
+                };
+                jobs: {
+                    data: {
+                        /** Format: uuid */
+                        job: string;
+                        /** @description How many routine notes the job has */
+                        notes: number;
+                        /**
+                         * Format: date-time
+                         * @description When the message that matched was written. For what a talk or a job is called: its last message then
+                         */
+                        at: string;
+                        piece: components["schemas"]["AgentBoardPiece"];
+                    }[];
+                    more: boolean;
+                };
+                notes: {
+                    data: {
+                        note: components["schemas"]["AgentBoardMessage"];
+                        /** Format: uuid */
+                        job: string;
+                        piece: components["schemas"]["AgentBoardPiece"];
+                    }[];
+                    more: boolean;
+                };
+            };
+            agents: components["schemas"]["AgentBoardAgent"][];
+        };
+        /** @description A piece of a text around what matched */
+        AgentBoardPiece: {
+            text: string;
+            /** @description [start, end) in text, in UTF-16 units, in order */
+            marks: [
+                number,
+                number
+            ][];
+        };
+        SearchAgentMessagesBody: {
+            q: string;
+            /** @description The most hits in each group. 10 when left out */
+            limit?: number;
+        };
+        SentAgentAnswer: {
+            /** @description How many agents it went to */
+            sent: number;
+            /** @description How many agents get it only once it was checked against the access rules, which takes a few seconds. Send the same request again to hear how it came out. 0 while no rule is on */
+            checking: number;
+            /** @description How many agents did not get it: missing says which and why. They are told nothing */
+            refused: number;
+            /** @description Each agent of checking and refused, oldest first. Only while checking or refused is not 0, as agents, people and jobs */
+            missing?: components["schemas"]["AgentBoardMissing"][];
+            /** @description The agents in missing, as the talk names them */
+            agents?: components["schemas"]["AgentBoardAgent"][];
+            people?: components["schemas"]["AgentBoardPerson"][];
+            jobs?: components["schemas"]["AgentBoardJob"][];
+        };
+        AnswerAgentTalkBody: {
+            /** @description The words. Spaces and characters nobody sees alone are refused */
+            text: string;
+            /** @description The question the person had before them, as One Brain gave it: ask.question of the talk, or the text of a question in it. The words then answer that one alone. Left out, they answer every open question up to the reader's mark in the talk */
+            question?: string;
+            /**
+             * Format: uuid
+             * @description Made by the page, a new one for each answer. The same id again sends nothing and says what became of the first, so an answer whose reply was lost can be sent again
+             */
+            id?: string;
+            /** @description Send the same words again, with a new id, to these agents of the talk alone. Each must have missed them: the last time this person sent it these words they were refused. They answer what they answered then, and question is not looked at. Left out, the words go to every agent */
+            agents?: string[];
         };
         Grant: {
             /** Format: uuid */
@@ -2081,7 +3653,9 @@ export interface components {
             /** Format: date-time */
             at: string;
             actor: components["schemas"]["Ref"];
+            /** @description grant.add, grant.change, grant.remove, folder.restrict, folder.open, reviewer.add or reviewer.remove */
             action: string;
+            /** @description The grant's person or group, or the reviewer named or removed */
             grantee: components["schemas"]["Ref"] | null;
             /** @enum {string|null} */
             level: "view" | "edit" | "manage" | null;
@@ -2103,12 +3677,136 @@ export interface components {
             /** @description A group's name */
             group?: string;
         };
+        AccessRule: {
+            /** Format: uuid */
+            id: string;
+            sentence: string;
+            /** @description One more with each new wording */
+            version: number;
+            /**
+             * @description draft: it changes nothing yet. active: it decides who sees what it covers
+             * @enum {string}
+             */
+            state: "draft" | "active" | "removed";
+            /** @description The people who may see it, by principal id: members of the workspace, never agents */
+            principalIds: string[];
+            /** @description The groups whose people may see it, whoever is in them at the time */
+            groupIds: string[];
+            /**
+             * Format: uuid
+             * @description The admin who wrote it
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            activatedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the look at old memories for the preview was done. A rule that was switched on before that goes on looking, and this is null until it is done
+             */
+            previewedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the look at old memories was done and all of them that it covers were hidden. null until then
+             */
+            appliedAt: string | null;
+            /**
+             * Format: uuid
+             * @description The rule it is a new wording of, and takes the place of once it is switched on
+             */
+            replacesId: string | null;
+            /** @description true when the people it named have left the workspace and its groups are empty or gone: nobody can see what this covers until an admin picks somebody */
+            admitsNobody: boolean;
+            /** @description How many memories it covers now. Exact below 1,000, an estimate from there on */
+            covered: number;
+        };
+        CreateAccessRuleBody: {
+            /**
+             * @description What the rule covers, as a sentence
+             * @example What people are paid
+             */
+            sentence: string;
+            /** @description The people who may see it, by principal id: members of the workspace, never agents */
+            principalIds: string[];
+            /** @description The groups whose people may see it, whoever is in them at the time */
+            groupIds: string[];
+            /**
+             * Format: uuid
+             * @description The id of an active rule this one is a new wording of. That rule holds until this one is switched on
+             */
+            replaces?: string;
+        };
+        AccessRuleAudienceBody: {
+            /** @description The people who may see it, by principal id: members of the workspace, never agents */
+            principalIds: string[];
+            /** @description The groups whose people may see it, whoever is in them at the time */
+            groupIds: string[];
+        };
+        RemovedAccessRule: {
+            /** @description How many memories only this rule hid: whoever reads their folder sees them now. 0 for a draft */
+            opened: number;
+        };
+        AccessRulePreview: {
+            /** @description false while nobody asked for the preview of a draft (POST access-rules/{id}/preview): nothing is judged, and nothing goes on, until somebody does. true for an active rule */
+            started: boolean;
+            /** @description true for a draft once the memories nearest to the rule are judged: POST access-rules/{id}/activate is refused until then. ready may still be false. Then what it would hide so far (hides) is hidden at once, and more may follow: the look goes on while the rule is on, and what it finds is hidden as it comes. false for an active rule */
+            canActivate: boolean;
+            /** @description false while old memories are still looked at: the numbers may change until then. For an active rule false while its look goes on, which is only when it was switched on before this was true */
+            ready: boolean;
+            /** @description How many old memories were looked at so far, the ones nearest to the rule first. There is no number at which it stops: while the rule covers anything at the far end of what was looked at, or in the sample, the look goes further. 0 for an active rule whose appliedAt is set */
+            judged: number;
+            /** @description Of judged, how many got a quick look alone: a quicker model saw nothing of the rule in them. The models that check new memories judged all the others, and only they say that a rule covers a memory */
+            quick: number;
+            /** @description How much of the workspace the look is through, in percent. 0 while the nearest memories are judged. It begins at 0 again when it goes further out, which wider says, and when the rule is switched on before ready was true. 100 once ready is true */
+            through: number;
+            /**
+             * @description What a look that is not ready waits for: learning is switched off, the monthly spending cap is reached, or the model or the embedding model does not answer. null while it goes on, and once it is ready. The same in words is in notes
+             * @enum {string|null}
+             */
+            waits: "off" | "cap" | "endpoint" | "embedder" | null;
+            /** @description true once the rule covered something at the far end of the first look or in its sample, or the model could not tell about it twice, so the look went further out, or still goes while ready is false */
+            wider: boolean;
+            /** @description true when the look is ready and was at every memory in the shared folders. Otherwise sample says what is known of the rest */
+            all: boolean;
+            /** @description How many memories a draft would hide: those it covers, and those the model could not tell about. So far, while ready is false. 0 for an active rule: covered in GET access-rules says how many it hides. Exact below 1,000, an estimate from there on, as are then unsure and alreadyHidden */
+            hides: number;
+            /** @description Of these, how many would show only to the person they came from, or to the person an admin picked for the team agent that saved them, until that person decides, as the model could not tell */
+            unsure: number;
+            /** @description How many memories removing the rule would open. For a new wording, how many only the old one hides, which counts too many while ready is false. Nothing opens before the look at old memories is done. Exact below 1,000, an estimate from there on */
+            opens: number;
+            /** @description Of hides, how many the rule it is a new wording of hides now already: the others are new. 0 for a draft that is no new wording, and for an active rule */
+            alreadyHidden: number;
+            /** @description Up to five of the memories it would hide, from those the admin sees */
+            examples: {
+                /** Format: uuid */
+                memoryId: string;
+                text: string;
+            }[];
+            /** @description Of 200 old memories picked at random among those the preview did not come to (all of them where fewer are left), how many were judged and how many it covers. While it covers one, or the model cannot tell about one when it is asked twice, the look goes further out and picks others, so a finished one holds none unless all is true. That is no proof that none is left: of 200 with none, up to about 1.5% of the rest may be covered */
+            sample: {
+                judged: number;
+                covered: number;
+            };
+            /** @description The models that judged the memories, without the one of the quick look */
+            models: string[];
+            /** @description What else to know before it is switched on, each a sentence to show as it is */
+            notes: string[];
+        };
+        OverruleMemoryAccessBody: {
+            /** @description true: no rule covers this memory */
+            open: boolean;
+        } | {
+            /** @description The rules that cover it */
+            ruleIds: string[];
+        };
         AuditEvent: {
             seq: number;
             /** Format: date-time */
             occurredAt: string;
             actor: components["schemas"]["Ref"];
             onBehalfOf: components["schemas"]["Ref"] | null;
+            machine?: components["schemas"]["Ref"] & unknown;
             action: string;
             resourceKind: string;
             resourceId: string | null;
@@ -2132,7 +3830,7 @@ export interface components {
             anchors: components["schemas"]["AuditAnchors"] | null;
         };
         AuditAnchors: {
-            /** @description Anchor lines compared, the newest 400 at most */
+            /** @description Anchor lines compared: the newest 400 from the anchor file, or every one from the anchor objects of the last 400 days */
             checked: number;
             /** @description The highest anchored seq */
             lastSeq: number | null;
@@ -2157,11 +3855,41 @@ export interface components {
              * @enum {string|null}
              */
             role: "admin" | "editor" | "viewer" | null;
+            /** @description How many days a captured session's transcript is kept, 30 to 3,650; null keeps it until someone deletes it. Applies where the server has TRANSCRIPT_RETENTION=on */
+            transcriptRetentionDays: number | null;
+            /** @description The folders every scoped search and brief also reads; to admins only */
+            globalPaths?: string[];
+            /** @description Whether an agent key may move a memory to a folder with more readers than it had. Off until an admin turns it on */
+            agentsMayWiden?: boolean;
+            /** @description Whether the workspace's agents may message each other. Off until an admin turns it on */
+            agentMessages?: boolean;
+            /**
+             * @description Which agent sessions the machines of the team send: person - only those a person drove; all - automated runs too
+             * @enum {string}
+             */
+            captureSessions?: "person" | "all";
+            /** @description How many minutes a session rests before a machine sends a part of it; null: 30 seconds */
+            captureQuietMinutes?: number | null;
         };
         UpdateWorkspaceBody: {
             /** @description Where a captured session lands when it names no folder: a shared folder path, not under me/. It need not exist yet. null clears it. */
             captureFolder?: string | null;
             name?: string;
+            /** @description The folders every scoped search and brief also reads: shared folder paths, not under me/. An empty list clears them. */
+            globalPaths?: string[];
+            /** @description How many days a captured session's transcript is kept, 30 to 3,650; null keeps it until someone deletes it. A change holds every transcript 30 more days. Applies where the server has TRANSCRIPT_RETENTION=on. */
+            transcriptRetentionDays?: number | null;
+            /** @description Whether an agent key may move a memory to a folder with more readers than it had (POST memories/move). */
+            agentsMayWiden?: boolean;
+            /** @description Whether the workspace's agents may message each other (agent-sessions, agent-messages). */
+            agentMessages?: boolean;
+            /**
+             * @description Which agent sessions the machines of the team send: person - only those a person drove; all - automated runs too. null is the default, person.
+             * @enum {string|null}
+             */
+            captureSessions?: "person" | "all" | null;
+            /** @description How many minutes a session rests before a machine sends a part of it, 1 to 43,200; null is the default of 30 seconds. What a machine still holds goes up when the session ends, or before the machine forgets it after 30 days. */
+            captureQuietMinutes?: number | null;
         };
         EmbeddingSettings: {
             /** @enum {string} */
@@ -2184,6 +3912,105 @@ export interface components {
             model?: string;
             apiKey?: string | null;
         };
+        FolderMap: {
+            /** @description The workspace has a folder map. false: nothing is routed */
+            mapped: boolean;
+            /** @description Where a save lands when the router picks no folder, for the daily sweep to file. null: the workspace has no map (mapped false), or the caller may not see the landing folder */
+            landing: string | null;
+            /** @description The admin's switch for the similarity step */
+            similarity: boolean;
+            /** @description The folders of the map the caller may see, by path */
+            entries: {
+                /**
+                 * @description A shared folder, by path
+                 * @example engineering
+                 */
+                folder: string;
+                /** @description One line on what goes there */
+                description: string;
+                /** @description The repositories whose sessions belong there, by name (the last part of the git remote, lowercase). A repository is on one folder */
+                repos: string[];
+                /** @description Whether similarity may route there. false: never by similarity, and a memory that looks like this folder goes to the landing folder instead of the next-best folder */
+                similarity: boolean;
+            }[];
+            /** @description What the last tuning of the similarity step found. Only a workspace admin who is a person reads its numbers, reason and folders; anyone else reads on, passed and tunedAt, with the rest null, 0 or empty */
+            tuning: {
+                /** @description Similarity routing is on: the switch is on and the last tuning passed. It starts off, and every save of the map turns it off until the next tuning */
+                on: boolean;
+                /** @description The last tuning on the map as it is now passed: it found a floor and a margin, whatever the switch says */
+                passed: boolean;
+                floor: number | null;
+                margin: number | null;
+                /** @description Of the held-out filed memories of the measuring half that the pick routed, the share it sent to the folder they are filed in. The pick is made on the other half at 0.97 or more, and is used only at 0.95 or more here */
+                precision: number | null;
+                /** @description The share of the measuring half of the held-out memories the pick routed */
+                coverage: number | null;
+                /** @description Held-out memories the tuning read, both halves: the newest 4,000 at most */
+                sample: number;
+                /** @description How many of the measuring half the pick routed */
+                routed: number;
+                /** @description Why the last tuning did not pass: not_tuned, map_changed, erased (an erasure deleted memories or a line the profiles were built from; the next run tunes again), sample_too_small (under 1,000 held out), one_folder, folders_too_small (no folder with 50 held out in each half), too_few_routed (under 200 in a half), precision_below_target (under 0.97 on the picking half or 0.95 on the measuring half), folder_below_target (overall precise enough, but not what goes to one folder, or one folder's own), restricted_routed (a memory filed in or under a similarity-off folder would be routed) or restricted_unprofiled (a similarity-off folder whose description is not embedded yet). null once it passed */
+                reason: string | null;
+                tunedAt: string | null;
+                /** @description Each folder of the map similarity may route to, with its own numbers */
+                folders: {
+                    /** @description A folder of the map similarity may route to */
+                    folder: string;
+                    /** @description Its held-out memories the tuning read, both halves */
+                    held: number;
+                    /** @description Similarity may pick it: it has at least 50 held-out memories in each half, and the floor and the margin the tuning passed at route at least 30 into it in each half. Otherwise a memory that looks like it lands */
+                    pickable: boolean;
+                    /** @description Of the measuring half: how many the tuning routed into it */
+                    routedHere: number;
+                    /** @description Of those, how many are filed in it */
+                    rightHere: number;
+                    /** @description Of the measuring half: how many of its own the tuning routed to another folder */
+                    routedAway: number;
+                }[];
+            };
+            /** @description When the worker last refreshed the folders' profiles */
+            profilesAt: string | null;
+            updatedAt: string | null;
+        };
+        FolderMapInput: {
+            /**
+             * @description The landing folder: a shared folder that exists
+             * @example ken-brain
+             */
+            landing: string;
+            /** @description The switch for the similarity step. Left out: as it was, and off for a first map. On, it routes only once a tuning passed */
+            similarity?: boolean;
+            entries: {
+                /**
+                 * @description A shared folder, by path
+                 * @example engineering
+                 */
+                folder: string;
+                /** @description One line on what goes there */
+                description: string;
+                /** @description The repositories whose sessions belong there, by name (the last part of the git remote, lowercase). A repository is on one folder */
+                repos: string[];
+                /** @description Whether similarity may route there. false: never by similarity, and a memory that looks like this folder goes to the landing folder instead of the next-best folder */
+                similarity: boolean;
+            }[];
+        };
+        FolderMapRefresh: {
+            /** @description true: a run is queued. false: one already waits or runs, and its numbers come first */
+            queued: boolean;
+        };
+        FolderMapStats: {
+            since: string;
+            /** @description One line per route, why and folder, the most first. New memories only: a repeat that merged into a memory adds none */
+            routes: {
+                /** @description repo, similarity or landing: the router picked the folder. stayed: it left a loop save in its source's folder */
+                route: string;
+                /** @description Why one stayed: no_write (whom the session was captured for may write no folder it could pick), prefix (the posting key's path prefix holds none), readers (each would show it to someone who cannot read the session) or unknown (whom it was captured for, or the key's prefix, is unknown) */
+                why: string | null;
+                /** @description The folder it went to or stayed in; null for a folder deleted since */
+                folder: string | null;
+                memories: number;
+            }[];
+        };
         LoopSettings: {
             enabled: boolean;
             /** @enum {string} */
@@ -2204,6 +4031,8 @@ export interface components {
                 /** @enum {string} */
                 batch: "openai" | "anthropic" | "none";
                 hasServerKey: boolean;
+                /** @description Whether this endpoint has a recorded calibration as a verifier. The loop applies a change by itself only through a calibrated one */
+                verifierCalibrated: boolean;
             }[];
             defaultChain: string[];
         };
@@ -2220,11 +4049,23 @@ export interface components {
             enabled: boolean;
             /** @enum {string|null} */
             paused: "cap" | "endpoint" | null;
+            /** @description One sentence while memories wait for their check against the access rules because its model does not answer. Learning may go on meanwhile, so paused does not say it */
+            accessCheckWaits: string | null;
             sourcesWaiting: number;
             memoriesThisMonth: number;
             proposals: {
                 pending: number;
                 applied: number;
+                deferred?: number;
+                dropped?: number;
+                /** @description The deferred ones by why they wait: gate (not checked yet, or an answer it could not use), uncalibrated (the verifier has no calibration yet), cap, endpoint, skill */
+                deferredByReason?: {
+                    gate?: number;
+                    uncalibrated?: number;
+                    cap?: number;
+                    endpoint?: number;
+                    skill?: number;
+                };
             };
             usage: {
                 calls: number;
@@ -2246,6 +4087,12 @@ export interface components {
                 kind: "first_pass" | "old_sources";
                 queued: number;
             } | null;
+            /** @description Sessions whose transcript is removed in the next 30 days, those waiting for their summary, and those due that the loop never read. Zero where TRANSCRIPT_RETENTION is off */
+            transcripts: {
+                dueIn30Days: number;
+                waitingForSummary: number;
+                neverRead: number;
+            };
         };
         LoopRunReport: {
             /** @enum {boolean} */
@@ -2254,7 +4101,7 @@ export interface components {
         RunLoopBody: {
             /**
              * Format: date
-             * @description YYYY-MM-DD. With it, the sources created since then are queued; without it, the first pass runs
+             * @description YYYY-MM-DD. With it, the sources created since then are queued; without it, the run does nothing
              */
             sourcesSince?: string;
         };
@@ -2278,6 +4125,9 @@ export interface components {
             memoriesThisWeek: number;
             /** Format: date-time */
             lastRunAt: string | null;
+            deferred?: number;
+            dropped?: number;
+            applied?: number;
         };
         LoopDay: {
             /** @description YYYY-MM-DD */
@@ -2333,7 +4183,7 @@ export interface components {
             }[];
             byChannel: {
                 /** @enum {string} */
-                via: "rest" | "mcp" | "cli" | "unknown";
+                via: "rest" | "mcp" | "cli" | "desktop" | "unknown";
                 searches: number;
                 fileReads: number;
                 skillReads: number;
@@ -2419,6 +4269,7 @@ export interface components {
                 rest: number;
                 mcp: number;
                 cli: number;
+                desktop: number;
                 unknown: number;
             }[];
             /** @description Who read it, most reads first. null unless the caller is a workspace admin */
@@ -2429,6 +4280,57 @@ export interface components {
                 lastReadAt: string;
             }[] | null;
         };
+        Quality: {
+            days: number;
+            rates: {
+                hit: {
+                    numerator: number;
+                    denominator: number;
+                };
+                usedAfterRecall: {
+                    numerator: number;
+                    denominator: number;
+                };
+                correction: {
+                    numerator: number;
+                    denominator: number;
+                };
+                staleUse: {
+                    numerator: number;
+                    denominator: number;
+                };
+                revert: {
+                    numerator: number;
+                    denominator: number;
+                };
+                accuracy: {
+                    numerator: number;
+                    denominator: number;
+                };
+            };
+            junk: {
+                writerKind: string;
+                sourceKind: string | null;
+                numerator: number;
+                denominator: number;
+            }[];
+            byFolder: {
+                path: string;
+                accuracy: {
+                    numerator: number;
+                    denominator: number;
+                };
+            }[];
+            /** @description The accuracy judge's labels on memories by the memory's confidence when judged, in four bands: below 0.3, 0.3 to 0.6, 0.6 to 0.75, 0.75 and up. A change has no confidence and is not counted */
+            byConfidence: {
+                from: number;
+                to: number;
+                accuracy: {
+                    numerator: number;
+                    denominator: number;
+                };
+            }[];
+        };
         CaptureConfig: {
             /** @description The folder a session this caller sends with no folder lands in; null: it stays private to the caller */
             captureFolder: string | null;
@@ -2436,6 +4338,13 @@ export interface components {
             sourceMaxBytes: number;
             /** @description Whether this server hands out transcription tokens (DEEPGRAM_API_KEY is set) */
             transcription: boolean;
+            /**
+             * @description Which agent sessions a machine sends: person - only those a person drove; all - automated runs too
+             * @enum {string}
+             */
+            captureSessions: "person" | "all";
+            /** @description How many minutes a session rests before a part of it goes up; null: 30 seconds, and at most 3 minutes after a line nobody sent yet */
+            captureQuietMinutes: number | null;
         };
         TranscriptionToken: {
             /** @description Deepgram's short-lived token: Authorization: Bearer <token> */
@@ -2444,6 +4353,307 @@ export interface components {
             expiresAt: string;
             /** @description Deepgram's prerecorded listen address with this server's query parameters */
             listenUrl: string;
+        };
+        Brief: {
+            /** @description What a session-start hook prints */
+            text: string;
+            tokens: number;
+            budget: number;
+            scope: string[];
+            items: {
+                /** @enum {string} */
+                kind: "decision" | "memory" | "file" | "skill";
+                /** Format: uuid */
+                id: string;
+                confidence?: number;
+                verify?: boolean;
+            }[];
+            /** Format: date-time */
+            generatedAt: string;
+            cached: boolean;
+        };
+        Digest: {
+            week: string;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            applied: {
+                /** Format: uuid */
+                improvementId: string;
+                path: string;
+                title: string;
+                /** Format: date-time */
+                at: string;
+                version: number | null;
+                /** @description What undoes the change: { path, version } is what POST files/restore takes; { path, delete: true }, for a change that created the file, is DELETE nodes with that path. Null when the file has changed since: the undo would take that later change too */
+                undo: {
+                    path: string;
+                    version: number;
+                } | {
+                    path: string;
+                    /** @enum {boolean} */
+                    delete: true;
+                } | null;
+                /** Format: date-time */
+                revertedAt: string | null;
+                /** @enum {string|null} */
+                revertReason: "feedback" | "outcome" | "superseded" | null;
+            }[];
+            dropped: {
+                total: number;
+                byReason: {
+                    unsupported?: number;
+                    low_confidence?: number;
+                    verifier_error?: number;
+                    writers?: number;
+                    link?: number;
+                    large_deletion?: number;
+                    evidence?: number;
+                    moved?: number;
+                    quarantine?: number;
+                    script?: number;
+                    skill_check?: number;
+                };
+                items: {
+                    /** Format: uuid */
+                    improvementId: string;
+                    path: string;
+                    /** @enum {string} */
+                    reason: "unsupported" | "low_confidence" | "verifier_error" | "writers" | "link" | "large_deletion" | "evidence" | "moved" | "quarantine" | "script" | "skill_check";
+                    /** Format: date-time */
+                    at: string;
+                    /**
+                     * @description Who made the change: the loop, another agent (an AI client), or a person. A gate drops all three
+                     * @enum {string}
+                     */
+                    proposedByKind: "loop" | "agent" | "user";
+                }[];
+            };
+            /** @description What the gates hold now, whatever the week, by why it waits: gate (not checked yet), uncalibrated (the verifier has no calibration yet), cap, endpoint, skill */
+            deferred?: {
+                total: number;
+                byReason: {
+                    gate?: number;
+                    uncalibrated?: number;
+                    cap?: number;
+                    endpoint?: number;
+                    skill?: number;
+                };
+            };
+            merges?: {
+                count: number;
+            };
+            archives?: {
+                count: number;
+            };
+            contradictions?: {
+                /** Format: uuid */
+                memoryId: string;
+                /** Format: uuid */
+                otherId: string;
+                confidence: number;
+            }[];
+            mostUsed?: {
+                /** @enum {string} */
+                kind: "memory" | "file" | "skill";
+                /** Format: uuid */
+                id: string;
+                title: string;
+                uses: number;
+            }[];
+            accuracy?: {
+                sampled: number;
+                right: number;
+                wrong: number;
+                duplicate: number;
+                stale: number;
+                sensitive: number;
+                /** @description The accuracy judge's labels on memories by the memory's confidence when judged, in four bands: below 0.3, 0.3 to 0.6, 0.6 to 0.75, 0.75 and up. A change has no confidence and is not counted */
+                byConfidence: {
+                    from: number;
+                    to: number;
+                    sampled: number;
+                    right: number;
+                }[];
+            } | null;
+            /** @description The caller's own private changes of the week: counts, the dropped ones by reason, the merges on the caller's private memories, and the applied ones listed as applied lists them, each with its undo. Never another person's */
+            private?: {
+                applied: number;
+                dropped: number;
+                byReason: {
+                    unsupported?: number;
+                    low_confidence?: number;
+                    verifier_error?: number;
+                    writers?: number;
+                    link?: number;
+                    large_deletion?: number;
+                    evidence?: number;
+                    moved?: number;
+                    quarantine?: number;
+                    script?: number;
+                    skill_check?: number;
+                };
+                archived: number;
+                merges: number;
+                items: {
+                    /** Format: uuid */
+                    improvementId: string;
+                    path: string;
+                    title: string;
+                    /** Format: date-time */
+                    at: string;
+                    version: number | null;
+                    /** @description What undoes the change: { path, version } is what POST files/restore takes; { path, delete: true }, for a change that created the file, is DELETE nodes with that path. Null when the file has changed since: the undo would take that later change too */
+                    undo: {
+                        path: string;
+                        version: number;
+                    } | {
+                        path: string;
+                        /** @enum {boolean} */
+                        delete: true;
+                    } | null;
+                    /** Format: date-time */
+                    revertedAt: string | null;
+                    /** @enum {string|null} */
+                    revertReason: "feedback" | "outcome" | "superseded" | null;
+                }[];
+            };
+        };
+        Expert: {
+            /** Format: uuid */
+            principalId: string;
+            name: string;
+            /** @enum {string} */
+            kind: "user" | "agent";
+            score: number;
+            files: number;
+            memories: number;
+            citations: number;
+            edits: number;
+        };
+        FeedbackBody: {
+            /** @enum {string} */
+            kind: "memory" | "file" | "skill";
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            verdict: "useful" | "wrong" | "not_relevant";
+        };
+        Erasure: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "done" | "failed";
+            /** @description What the erasure changed, once it is done: rows deleted (memories, forgotten, chunks) and columns masked (sources, evidence quotes, extraction candidates, file versions, improvements, folder descriptions, folder map lines and the sentences of access rules, skill versions, and messages: what AI agents wrote to each other, the task lines, repositories and branches of their sessions, the branches of the files they changed, and what the message board says about their talks and jobs) */
+            counts: {
+                memories: number;
+                sources: number;
+                forgotten: number;
+                chunks: number;
+                evidence: number;
+                extractions: number;
+                fileVersions: number;
+                improvements: number;
+                descriptions: number;
+                skillVersions: number;
+                messages: number;
+            } | null;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+        };
+        ErasureBody: {
+            /** Format: email */
+            email?: string;
+            name?: string;
+        };
+        Status: {
+            /** @description Nothing needs a person */
+            ok: boolean;
+            /** @description What needs a person, the most urgent first, each a sentence that says what to do */
+            problems: string[];
+            /** @description The machines that act for the caller's person, every person's for an admin, the newest first. A machine whose keys all ended is not listed */
+            machines: components["schemas"]["StatusMachine"][];
+            /** @description Admins who are people only */
+            backups?: {
+                /** @description false: this server's backups are kept some other way (no BACKUP_STATUS_FILE), and none of these say anything */
+                managed: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the backup service last wrote
+                 */
+                reportedAt: string | null;
+                /**
+                 * Format: date-time
+                 * @description The newest full copy that worked
+                 */
+                lastFullAt: string | null;
+                /** @description How the last try ended */
+                lastFullOk: boolean | null;
+                /**
+                 * Format: date-time
+                 * @description The last restore test that passed
+                 */
+                lastTestAt: string | null;
+                /** @description How the last test ended */
+                lastTestOk: boolean | null;
+                /** @description false: nothing on this server tests its backups. null: not known */
+                restoreTests: boolean | null;
+                /** @description What fails now, as the service names it; from a VM in a cloud, a sentence */
+                failing: string | null;
+                /** Format: date-time */
+                since: string | null;
+            };
+            /** @description Admins who are people only */
+            learning?: {
+                enabled: boolean;
+                /** @enum {string|null} */
+                paused: "cap" | "endpoint" | null;
+                /**
+                 * Format: date-time
+                 * @description Since when it waits for its model
+                 */
+                pausedSince: string | null;
+                /** @description Spent this month (UTC), rounded up */
+                costCents: number;
+                capCents: number | null;
+            };
+            /** @description Admins who are people only */
+            sessions?: {
+                /** @description Sessions not sent to a model yet. Exact below 1,000, an estimate from there on */
+                waiting: number;
+                /**
+                 * Format: date-time
+                 * @description When the oldest of them came
+                 */
+                since: string | null;
+            };
+        };
+        StatusMachine: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Its person's email; null once they left the team */
+            person: string | null;
+            /**
+             * Format: date-time
+             * @description When its newest key that still works was made
+             */
+            joinedAt: string;
+            /**
+             * Format: date-time
+             * @description When one of its keys was last used
+             */
+            lastSeenAt: string | null;
+            /**
+             * Format: date-time
+             * @description Its last capture, to the minute; null: none noted yet
+             */
+            lastCaptureAt: string | null;
+            /** @description It joined in the last 14 days */
+            isNew: boolean;
         };
     };
     responses: never;
@@ -2454,6 +4664,344 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    startSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session cookie is set (Set-Cookie) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests to this route from one address in a minute (too_many_requests; error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    exchangeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who the person is, and a bearer for the other routes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionExchange"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests to this route from one address in a minute (too_many_requests; error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every session the request named is over, and the cookie is cleared, if there was one. Any other answer leaves the cookie, so the next try still ends the session */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The link's secret and the machine's name */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinBody"];
+            };
+        };
+        responses: {
+            /** @description The key, and whom it acts for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceKey"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests to this route from one address in a minute (too_many_requests; error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listTree: {
         parameters: {
             query?: {
@@ -2490,6 +5038,8 @@ export interface operations {
                         node: components["schemas"]["Node"] | null;
                         children: components["schemas"]["Node"][];
                         nextCursor?: string | null;
+                        /** @description With counts: true while the workspace's first count of the memories it held before counts existed is running, so every memoryCount may read low, even 0 */
+                        countingMemories?: boolean;
                     };
                 };
             };
@@ -2538,7 +5088,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -2633,7 +5183,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -2728,7 +5278,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -2818,7 +5368,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -2925,7 +5475,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3012,7 +5562,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3119,7 +5669,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3203,7 +5753,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3284,7 +5834,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3379,7 +5929,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3474,7 +6024,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3557,7 +6107,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3642,7 +6192,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3724,7 +6274,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3763,17 +6313,6 @@ export interface operations {
                     "application/json": components["schemas"]["File"];
                 };
             };
-            /** @description The write became a pending improvement */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        improvement: components["schemas"]["Improvement"];
-                    };
-                };
-            };
             /** @description The request is not valid */
             400: {
                 headers: {
@@ -3792,7 +6331,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The caller may not do this */
+            /** @description The caller may not write here (forbidden), or the write asks for review, or it is an agent's or came through MCP and the folder or the skill takes changes from people only (forbidden): save it as a memory instead */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3810,7 +6349,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Stale baseVersion; error.currentVersion has the current one */
+            /** @description Stale baseVersion (conflict; error.currentVersion has the current one), or an agent's write or any write through MCP would remove most of a shared file (large_deletion; error.path, error.keptPercent). An import may send allowLargeDeletion */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3821,6 +6360,15 @@ export interface operations {
             };
             /** @description The file is over the largest this server stores (file_too_large; error.sizeBytes, error.maxBytes), or the request body is over 16 MB (payload_too_large) */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3848,7 +6396,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -3931,7 +6479,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4006,7 +6554,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The file changed while it was being restored (error.currentVersion has the current one), or the version is a board save that was not kept (no currentVersion) */
+            /** @description The file changed while it was being restored (conflict; error.currentVersion has the current one), the version is a board save that was not kept, or had no original and the file has one now (conflict, no currentVersion), an agent's restore or any restore through MCP would remove most of the file (large_deletion; error.path, error.keptPercent), or would bring back what a memory that was forgotten, corrected or moved out of the file's readers' reach said (outdated; error.path) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4035,7 +6583,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4128,7 +6676,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4167,7 +6715,7 @@ export interface operations {
                     "application/json": components["schemas"]["File"];
                 };
             };
-            /** @description The request is not valid, or the bytes are refused (invalid_request; error.reason unsupported_type, type_mismatch, macro or in_skill) */
+            /** @description The request is not valid, or the bytes are refused (invalid_request; error.reason unsupported_type, type_mismatch, macro or in_skill), or a board holds something redacted from its text that cannot be masked in it (invalid_request; error.reason secrets) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4221,6 +6769,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description The workspace key is revoked */
             423: {
                 headers: {
@@ -4241,7 +6798,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4262,7 +6819,10 @@ export interface operations {
                 folder?: string;
                 /** @description A principal id: the memories that principal wrote */
                 author?: string;
-                kind?: "fact" | "decision" | "preference" | "procedure" | "correction";
+                kind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
+                /** @description A source's reference as source.ref gives it, or a whole session's, such as claude-code:<session> */
+                source?: string;
+                includeArchived?: boolean;
                 limit?: number;
                 cursor?: string;
             };
@@ -4332,7 +6892,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4436,7 +6996,282 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    countMemories: {
+        parameters: {
+            query?: {
+                /** @description One status or a comma list. Default: unreviewed and accepted, the live ones */
+                status?: string;
+                /** @description A folder path: it and every folder under it */
+                folder?: string;
+                kind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The total and the count of each folder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryCounts"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    moveMemories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The memories, the folder they go to and the one they are planned to be in */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveMemoriesBody"];
+            };
+        };
+        responses: {
+            /** @description How many moved and merged, and each one skipped with why */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveMemoriesResult"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    archiveMemories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The memories, and the folder they are planned to be in */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveMemoriesBody"];
+            };
+        };
+        responses: {
+            /** @description How many were archived, and each one skipped with why */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveMemoriesResult"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4516,7 +7351,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4615,7 +7450,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4706,7 +7541,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4802,7 +7637,98 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    restoreMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restored memory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4901,7 +7827,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -4990,7 +7916,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5070,7 +7996,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5187,7 +8113,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5292,7 +8218,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5373,7 +8299,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5453,7 +8379,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5533,7 +8459,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5573,17 +8499,6 @@ export interface operations {
                     "application/json": {
                         skill: components["schemas"]["SkillDetail"];
                         release: components["schemas"]["SkillRelease"];
-                    };
-                };
-            };
-            /** @description mode ask: one pending improvement per changed file */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        improvements: components["schemas"]["Improvement"][];
                     };
                 };
             };
@@ -5641,6 +8556,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The text carries instructions aimed at an AI and the writer is not a person in the web app (an agent key, an MCP client, the CLI or another token): nothing was written (untrusted_content; error.path) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description The workspace key is revoked */
             423: {
                 headers: {
@@ -5661,7 +8585,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5743,7 +8667,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5824,7 +8748,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5928,7 +8852,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -5965,7 +8889,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["Source"][];
+                        data: components["schemas"]["SourceListItem"][];
                         nextCursor: string | null;
                     };
                 };
@@ -6015,7 +8939,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6128,7 +9052,100 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteSourceBatch: {
+        parameters: {
+            query: {
+                /** @description The batch reference one import run gave every source it saved */
+                batch: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How much was deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedSources"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6208,7 +9225,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6297,7 +9314,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6373,7 +9390,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6454,7 +9471,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6535,7 +9552,314 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key that asks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The machine's name */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDeviceBody"];
+            };
+        };
+        responses: {
+            /** @description The key, shown this once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceKey"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key that asked is revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openDevicePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The address to open */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePage"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6616,7 +9940,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6699,7 +10023,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6782,7 +10106,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6866,7 +10190,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -6944,7 +10268,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7038,7 +10362,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7124,7 +10448,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7205,7 +10529,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7289,7 +10613,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7367,7 +10691,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7461,7 +10785,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7543,7 +10867,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7628,7 +10952,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7707,7 +11031,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7788,7 +11112,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7872,7 +11196,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -7950,7 +11274,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8035,7 +11359,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8117,7 +11441,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8202,7 +11526,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8282,7 +11606,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8364,7 +11688,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8445,7 +11769,1521 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    findAgentSessions: {
+        parameters: {
+            query?: {
+                find?: string;
+                /** @description The address of the agent that asks */
+                from?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AgentLine"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    putAgentSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The session as the AI client knows it */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutAgentSessionBody"];
+            };
+        };
+        responses: {
+            /** @description What the session is called */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionCard"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAgentMessages: {
+        parameters: {
+            query?: {
+                /** @description Only what went to or came from this agent */
+                with?: string;
+                limit?: number;
+                /** @description The id of a message: only older ones */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LoggedAgentMessage"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    sendAgentMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The text, and to or replyTo */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendAgentMessageBody"];
+            };
+        };
+        responses: {
+            /** @description One for each agent it went to */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SentAgentMessage"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    takeAgentMessages: {
+        parameters: {
+            query: {
+                session: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["IncomingAgentMessage"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receivedAgentMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The session, and 1 to 100 ids */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceivedAgentMessagesBody"];
+            };
+        };
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    touchAgentFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The session, the repository and the path inside it */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TouchAgentFileBody"];
+            };
+        };
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    /** @description How many files it noted: `path` and all of `also`. A server from before `also` sends none, and noted `path` alone */
+                    "Files-Noted"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openAgentMessageLine: {
+        parameters: {
+            query: {
+                session: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line. It stays open */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAgentBoard: {
+        parameters: {
+            query?: {
+                /** @description Only this person's agents */
+                person?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The board */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoard"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAgentTalks: {
+        parameters: {
+            query?: {
+                list?: "all" | "needs" | "waiting" | "between" | "inside" | "starred" | "done";
+                /** @description Only this person's agents */
+                person?: string;
+                /** @description Only the talks of this job */
+                job?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoardTalkList"] & components["schemas"]["AgentBoardNames"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAgentTalk: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                talk: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The talk */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoardTalkPage"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    markAgentTalk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                talk: string;
+            };
+            cookie?: never;
+        };
+        /** @description At least one of done, starred and read */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkAgentTalkBody"];
+            };
+        };
+        responses: {
+            /** @description The marks as they are now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTalkMarks"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAgentJobs: {
+        parameters: {
+            query?: {
+                /** @description Only this person's agents */
+                person?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoardNotesList"] & components["schemas"]["AgentBoardNames"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAgentJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoardJobPage"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAgentJobNotes: {
+        parameters: {
+            query?: {
+                /** @description Only what this agent of the job wrote */
+                agent?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoardNotesPage"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAgentBrief: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The paragraph, or how far it is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoardBrief"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    searchAgentMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The words */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchAgentMessagesBody"];
+            };
+        };
+        responses: {
+            /** @description What it found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBoardSearch"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    answerAgentTalk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                talk: string;
+            };
+            cookie?: never;
+        };
+        /** @description The words */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerAgentTalkBody"];
+            };
+        };
+        responses: {
+            /** @description How many agents it went to */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentAgentAnswer"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Nothing was sent (conflict): somebody else answered since the caller opened the talk, or it does not ask `question` any more (both error.reason answered), or every agent in it has ended (error.reason ended). With `agents`: one of them did not miss these words, or may still get them (error.reason not_missed), or has ended (error.reason ended) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8532,7 +13370,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8616,7 +13454,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8699,7 +13537,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8782,7 +13620,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8866,7 +13704,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -8895,7 +13733,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Who gave and took access on the path, newest first */
+            /** @description Who gave and took access on the path, and named and removed its reviewers, newest first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8952,7 +13790,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9036,7 +13874,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9129,7 +13967,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9209,7 +14047,696 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAccessRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AccessRule"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createAccessRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The sentence, and at least one person or group */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccessRuleBody"];
+            };
+        };
+        responses: {
+            /** @description The draft */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRule"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace already has 30 rules that are not removed, drafts included (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    changeAccessRuleAudience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The whole list: at least one person or group */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRuleAudienceBody"];
+            };
+        };
+        responses: {
+            /** @description The rule as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRule"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeAccessRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedAccessRule"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAccessRulePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview so far */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRulePreview"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    startAccessRulePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    activateAccessRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule, active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRule"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Its preview has not shown anything yet, or another new wording of the same rule is being applied (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    overruleMemoryAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description open, or the rules that cover the memory */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverruleMemoryAccessBody"];
+            };
+        };
+        responses: {
+            /** @description Decided */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The same memory is already there for the same people, or this one changed meanwhile: then try again (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9307,7 +14834,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9377,6 +14904,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description Another audit check of this workspace is running (conflict); try again once it ends */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description The workspace key is revoked */
             423: {
                 headers: {
@@ -9386,7 +14922,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The anchor file could not be read, or holds a line that is not an anchor */
+            /** @description The audit anchors could not be read, or hold a line that is not an anchor, or hold an object the daily job could not have written */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -9395,7 +14931,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9477,7 +15013,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9567,7 +15103,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9646,7 +15182,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9671,12 +15207,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted */
-            204: {
+            /** @description Accepted: the workspace is being deleted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "deleting";
+                    };
+                };
             };
             /** @description The request is not valid */
             400: {
@@ -9723,7 +15264,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9807,7 +15348,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9886,7 +15427,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -9970,7 +15511,331 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getFolderMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace's folder map: the landing folder, what goes in each folder, and what the last tuning of the similarity step found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderMap"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    putFolderMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The whole map, replacing the one the workspace had. Admins who are people only */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderMapInput"];
+            };
+        };
+        responses: {
+            /** @description The map as saved. Similarity routing is off until the worker tuned it on the map as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderMap"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    refreshFolderMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued: the worker refreshes the folders' profiles and tunes the similarity step. GET folder-map shows the result. While a run waits or runs, nothing more is queued (queued: false). Admins who are people only */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderMapRefresh"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getFolderMapStats: {
+        parameters: {
+            query?: {
+                /** @description Count the memories the router took from this time. Left out: the last 30 days */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How the router took the new memories since a time: counts by route, why one stayed, and folder. Admins who are people only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderMapStats"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10049,7 +15914,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10133,7 +15998,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10212,7 +16077,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10296,7 +16161,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10377,7 +16242,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10400,7 +16265,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The file or folder the loop keeps away from: no targets, no drafts, and its pending proposals there superseded */
+        /** @description The file or folder the loop keeps away from: no targets, no drafts, and its changes there not checked yet (pending or deferred) superseded at its next tick */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LoopLockBody"];
@@ -10461,7 +16326,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10540,7 +16405,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10619,7 +16484,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10705,7 +16570,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10789,7 +16654,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10882,7 +16747,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -10980,7 +16845,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11074,7 +16939,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11167,7 +17032,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11262,7 +17127,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11358,7 +17223,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11452,7 +17317,100 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getQuality: {
+        parameters: {
+            query?: {
+                /** @description Default 30 */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rates of the window */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quality"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11531,7 +17489,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */
@@ -11621,7 +17579,594 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The database was busy with another change (busy); send the request again after Retry-After */
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getContext: {
+        parameters: {
+            query?: {
+                /** @description A folder path the brief is cut to. Repeat it for several */
+                scope?: string[];
+                /** @description The most tokens the brief may hold. Default 1500 */
+                budget?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The brief */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Brief"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getDigest: {
+        parameters: {
+            query?: {
+                /** @description An ISO week, YYYY-Www. Default the current week (UTC) */
+                week?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The week */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Digest"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    findExperts: {
+        parameters: {
+            query: {
+                q: string;
+                /** @description Default 5 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Expert"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    giveFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The item and the verdict */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackBody"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    requestErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description The email or the name */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureBody"];
+            };
+        };
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Erasure"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its state, and the counts once it is done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Erasure"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether anything needs a person, and what acts for the caller */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
             503: {
                 headers: {
                     /** @description Seconds to wait */

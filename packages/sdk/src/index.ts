@@ -4,10 +4,12 @@ import type { components, paths } from './schema.ts';
 export {
   type CaptureInput,
   createOneBrain,
-  DEFAULT_URL,
+  type FolderMapResponse,
   type ForgetInput,
   type ForgetResponse,
   type ListInput,
+  type MoveMemoriesInput,
+  type MoveMemoriesResponse,
   type OneBrain,
   type OneBrainOptions,
   type ReadInput,
@@ -21,11 +23,14 @@ export {
   type WriteResponse,
 } from './brain.ts';
 export { OneBrainError, type Reply } from './errors.ts';
+export { asTyped, saysYour, withoutTags } from './tags.ts';
 export { type Message, type MessagePart, ONE_BRAIN_NOTICE, toTranscript } from './transcript.ts';
 export {
+  type BusyLimits,
   type Part,
   type PartOutcome,
   type PostSource,
+  partHead,
   type UploadOutcome,
   uploadSession,
 } from './upload.ts';
@@ -34,7 +39,7 @@ export type { components, paths };
 /**
  * A typed client for the One Brain API. Paths, parameters and responses come from the OpenAPI
  * spec, so a route that changes shows up here as a type error. Without a token it sends no
- * Authorization header: the web app sets one per request in its own fetch (apps/web/src/data).
+ * Authorization header: a caller may set one per request in a fetch of its own.
  *
  *   const onebrain = createOneBrainClient({ baseUrl, token });
  *   const { data, error } = await onebrain.GET('/v1/me');

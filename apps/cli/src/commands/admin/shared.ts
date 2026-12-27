@@ -46,7 +46,8 @@ export async function findAgent(api: OneBrainClient, workspace: string, nameOrId
   const { data } = unwrap(
     await api.GET('/v1/workspaces/{workspace}/agents', { params: { path: { workspace } } }),
   );
-  const found = data.find((a) => a.name === nameOrId || a.id === nameOrId);
+  // An admin gets deleted ones too, and nothing here can be done with one.
+  const found = data.find((a) => !a.deleted && (a.name === nameOrId || a.id === nameOrId));
   if (!found) throw new CliError(`No agent named ${nameOrId}.`);
   return found;
 }

@@ -24,7 +24,8 @@ type Json = Record<string, unknown>;
 /**
  * A line that starts a message in the plain transcript the learning loop reads: one that starts
  * with `{` or with a role and a colon. A line inside a message that looks like this would be read
- * as a new message, so it gets one space in front.
+ * as a new message, so it gets one space in front. The learning loop's reader keeps its own copy,
+ * which this package cannot import: the two change together.
  */
 const MESSAGE_START = /^(?:\{|(?:user|assistant|system|tool|human)\s*:)/i;
 /** A tool call part: the AI SDK's `tool-call`, Anthropic's `tool_use`, and the like. */

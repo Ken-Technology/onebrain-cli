@@ -1,0 +1,805 @@
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Io } from '../src/client.ts';
+import server from '../src/commands/server.ts';
+import { main } from '../src/main.ts';
+import { serverDir } from '../src/server/dir.ts';
+import type { Ask } from '../src/server/settings.ts';
+import { type Around, up } from '../src/server/up.ts';
+import { type Answer, CONNECT, cap, FAKE, GB, PAGE, WELL } from './support/fake-docker.ts';
+
+// `onebrain server up` against a `docker` that only writes down how it was called: the order of the
+// steps, what a second run keeps, and what each failure leaves behind.
+
+// One recovery key for them all: a new one takes seconds. server-files.test.ts has them differ.
+vi.mock('node:crypto', async (importOriginal) => {
+  const crypto = await importOriginal<typeof import('node:crypto')>();
+  let made: unknown;
+  const make = crypto.generateKeyPairSync as (...args: unknown[]) => unknown;
+  const generateKeyPairSync = (...args: unknown[]) => {
+    made ??= make(...args);
+    return made;
+  };
+  return { ...crypto, generateKeyPairSync };
+});
+
+const PRIVATE_KEY = /-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----/;
+
+const NOT_FOUND = { status: 404 };
+
+let home: string;
+let bin: string;
+let out: string;
+let err: string;
+let env: Record<string, string | undefined>;
+let stdin: string | null;
+let around: Around;
+/** What went to a bucket. */
+let put: { url: string; body: string }[];
+beforeEach(() => {
+  put = [];
+  home = mkdtempSync(join(tmpdir(), 'onebrain-up-'));
+  bin = join(home, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'docker'), FAKE);
+  chmodSync(join(bin, 'docker'), 0o755);
+  answers();
+  out = '';
+  err = '';
+  stdin = null;
+  env = { PATH: bin, HOME: home };
+  // A clock that runs a hundred times as fast, so that giving up on a service takes a few looks.
+  let now = 0;
+  around = {
+    ask: null,
+    platform: 'linux',
+    freeMemory: () => 5 * GB,
+    freeDisk: () => 50 * GB,
+    answers: async () => true,
+    fetch: (async (url: string, init: RequestInit) => {
+      const last = put.at(-1);
+      if (init.method === 'GET') {
+        return last ? new Response(last.body) : new Response('<Code>NoSuchKey</Code>', NOT_FOUND);
+      }
+      put.push({ url, body: String(init.body) });
+      return new Response('');
+    }) as unknown as typeof fetch,
+    sleep: async (ms) => {
+      now += ms * 100;
+    },
+    now: () => now,
+  };
+});
+
+const answers = (...more: [string, Answer][]) =>
+  writeFileSync(join(bin, 'answers.json'), JSON.stringify([...more, ...WELL]));
+const io = (): Io => ({
+  stdout: (text) => {
+    out += text;
+  },
+  stderr: (text) => {
+    err += text;
+  },
+  readStdin: async () => stdin,
+  env,
+  home,
+  cwd: home,
+  client: () => Promise.reject(new Error('the server command calls no API')),
+});
+/** Runs `server up` as index.ts does, and answers its exit code. */
+const run = (...args: string[]) => {
+  out = '';
+  err = '';
+  const command = { ...server, run: (all: string[], to: Io) => up(all.slice(1), to, around) };
+  return main(['server', 'up', ...args], io(), [command]);
+};
+const other = (...args: string[]) => {
+  out = '';
+  err = '';
+  return main(['server', ...args], io(), [server]);
+};
+const ME = ['--email', 'Boss@acme.test', '--team', 'Acme Inc'];
+const dir = () => join(home, '.onebrain-server');
+const file = (name: string) => readFileSync(join(dir(), name), 'utf8');
+const settings = () => JSON.parse(file('settings.json'));
+const contents = () =>
+  Object.fromEntries(
+    readdirSync(dir())
+      .filter((name) => name !== 'backups')
+      .map((name) => [name, file(name)]),
+  );
+type Call = { args: string[]; env: string[] };
+/** Every call since the last look, without the part that names the server's files. */
+function calls(): string[] {
+  const path = join(bin, 'calls.jsonl');
+  if (!existsSync(path)) return [];
+  const made = readFileSync(path, 'utf8').trim().split('\n');
+  rmSync(path);
+  return made.map((line) => {
+    const { args, env: seen } = JSON.parse(line) as Call;
+    expect(seen).toEqual([]);
+    const text = args.join(' ');
+    if (!text.startsWith('compose --project')) return text;
+    const files = `compose --project-directory ${dir()} --file ${join(dir(), 'compose.yml')} `;
+    expect(text.startsWith(files), text).toBe(true);
+    return text.slice(files.length);
+  });
+}
+const SCRIPT = 'run --rm --no-deps --no-TTY --workdir /app/packages';
+
+// The fake is a script that starts by its first line, and the command itself refuses Windows.
+describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
+  it('makes a server without a terminal: every step in its order, and the links last', async () => {
+    env.ONEBRAIN_KEK = 'another key';
+    env.COMPOSE_PROJECT_NAME = 'another-project';
+    expect(await run(...ME), err).toBe(0);
+    const made = calls();
+    expect(made.map((call) => call.replace(/ -e fetch.*/, ' -e ...'))).toEqual([
+      'compose version --short',
+      'info --format {{.MemTotal}} {{.DockerRootDir}}',
+      'pull --quiet --policy missing',
+      'up --detach --wait postgres',
+      'run --rm --no-deps --no-TTY migrate',
+      `${SCRIPT} migrate node domain/src/bootstrap.ts --org=Acme Inc --owner-email=boss@acme.test --workspace=acme-inc --json`,
+      `${SCRIPT} api node domain/src/loop-setup.ts --workspace=acme-inc --principal=admin-id`,
+      'up --detach --no-deps --remove-orphans --force-recreate api worker',
+      'up --detach --no-deps --remove-orphans backup',
+      'exec --no-TTY api node -e ...',
+      expect.stringMatching(
+        /^exec --no-TTY --user postgres postgres sh -euc [\s\S]*recovery\.json/,
+      ),
+      'exec --no-TTY worker node -e ...',
+      `${SCRIPT} migrate node domain/src/invite-link.ts --workspace=acme-inc --email=boss@acme.test --kind=connect`,
+      `${SCRIPT} migrate node domain/src/invite-link.ts --workspace=acme-inc --email=boss@acme.test --kind=page`,
+    ]);
+    // The defaults: this machine alone, a folder for backups that is there, no model.
+    expect(settings()).toMatchObject({
+      version: JSON.parse(
+        readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
+      ).version,
+      domain: null,
+      backup: { kind: 'folder', path: join(dir(), 'backups') },
+      model: null,
+      ready: true,
+    });
+    expect(statSync(join(dir(), 'backups')).isDirectory()).toBe(true);
+    expect(out).toContain(
+      'Only what agents save themselves is kept. Add a model key to learn from sessions.\n',
+    );
+    expect(out).toContain('At most $5 a month (1 a person, at least 5), once learning is on.');
+    expect(out).toContain('A team needs a domain');
+    const last = out.trimEnd().split('\n').slice(-5);
+    expect(last[1]).toBe(`  npx @useonebrain/cli connect '${CONNECT}'`);
+    expect(last[3]).toBe(`  ${PAGE}`);
+    expect(last[4]).toMatch(/^Invite the others there/);
+  });
+
+  it('shows the recovery key once, before the folder is written, and keeps it nowhere', async () => {
+    const asked: string[] = [];
+    const replies = ['', 'no', 'yes'];
+    around.ask = async (question) => {
+      asked.push(question);
+      if (!/safe place/.test(question)) return '';
+      expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+      return replies.shift() ?? 'yes';
+    };
+    expect(await run(...ME), err).toBe(0);
+    expect(asked.filter((question) => /safe place/.test(question))).toHaveLength(3);
+    const key = PRIVATE_KEY.exec(out)?.[0] as string;
+    expect(out).toMatch(/not stored on this server/);
+    // The key and the backups are enough (server-restore.test.ts): no other file is to be kept.
+    expect(out).toContain('npx @useonebrain/cli server restore builds the server again');
+    expect(out).not.toContain('secrets.json');
+    for (const [name, content] of Object.entries(contents())) {
+      expect(content.includes(key.split('\n')[1] as string), name).toBe(false);
+    }
+    expect(await run()).toBe(0);
+    expect(out).not.toMatch(PRIVATE_KEY);
+  });
+
+  it('writes nothing when the person stops at the recovery key', async () => {
+    around.ask = async (question) => {
+      if (/safe place/.test(question)) throw new Error('stopped');
+      return '';
+    };
+    await expect(run(...ME)).rejects.toThrow('stopped');
+    expect(contents()).toEqual({});
+  });
+
+  it('writes the recovery key to a new file for its owner alone, when told to', async () => {
+    const path = join(home, 'recovery.pem');
+    expect(await run(...ME, '--recovery-key-file', 'recovery.pem'), err).toBe(0);
+    expect(readFileSync(path, 'utf8')).toMatch(PRIVATE_KEY);
+    expect((statSync(path).mode & 0o777).toString(8)).toBe('600');
+    expect(out).not.toMatch(PRIVATE_KEY);
+    // The same command again is no error, and changes no key.
+    const key = readFileSync(path, 'utf8');
+    expect(await run(...ME, '--recovery-key-file', 'recovery.pem'), err).toBe(0);
+    expect(readFileSync(path, 'utf8')).toBe(key);
+    // A first run never writes over a file.
+    rmSync(dir(), { recursive: true });
+    expect(await run(...ME, '--recovery-key-file', 'recovery.pem')).toBe(2);
+    expect(readFileSync(path, 'utf8')).toBe(key);
+    expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+  });
+
+  it('asks a person at a terminal only for what no flag says', async () => {
+    const asked: string[] = [];
+    around.ask = async (question, options) => {
+      asked.push(`${question}${options?.secret ? ' [hidden]' : ''}`);
+      if (/domain/.test(question)) return 'brain.acme.test';
+      if (/A model/.test(question)) return 'anthropic';
+      if (/key for it/.test(question)) return 'sk-typed';
+      return /safe place/.test(question) ? 'yes' : '';
+    };
+    expect(await run(...ME), err).toBe(0);
+    expect(asked.map((question) => question.split(/[ ,:]/).slice(0, 3).join(' '))).toEqual([
+      'The domain that',
+      'Where backups go',
+      'A model to',
+      'The key for',
+      'Do you have',
+    ]);
+    expect(asked[3]).toContain('[hidden]');
+    expect(settings()).toMatchObject({
+      domain: 'brain.acme.test',
+      model: { defaultName: 'anthropic' },
+    });
+    expect(file('model.env')).toBe("ANTHROPIC_API_KEY='sk-typed'\n");
+    // The second run knows it all.
+    asked.length = 0;
+    expect(await run()).toBe(0);
+    expect(asked).toEqual([]);
+  });
+
+  it('needs the email and the team without a terminal, and starts nothing before', async () => {
+    expect(await run('--email', 'boss@acme.test')).toBe(2);
+    expect(err).toContain('Give --team.');
+    expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+    expect(calls().some((call) => /^(up|pull|run)/.test(call))).toBe(false);
+  });
+
+  it('switches learning on with a cap, and no key is on a command line or in the output', async () => {
+    writeFileSync(join(home, 'key.txt'), 'sk-from-a-file\n');
+    const model = ['--model', 'openai', '--model-key', 'key.txt', '--cap', '7.5'];
+    expect(await run(...ME, ...model, '--domain', 'brain.acme.test'), err).toBe(0);
+    const made = calls();
+    expect(made).toContain(
+      `${SCRIPT} api node domain/src/loop-setup.ts --workspace=acme-inc --principal=admin-id --cap-cents=750 --on`,
+    );
+    expect(made).toContain('up --detach --no-deps --remove-orphans backup caddy');
+    expect(file('model.env')).toBe("OPENAI_API_KEY='sk-from-a-file'\n");
+    expect(file('server.env')).toContain("MODEL_ALLOW_OPENAI_ANTHROPIC='true'");
+    const secrets = JSON.parse(file('secrets.json'));
+    const values = [secrets.kek, secrets.postgresPassword, secrets.backupPassphrase];
+    for (const value of [...values, ...Object.values(secrets.rolePasswords), 'sk-from-a-file']) {
+      expect(`${made.join('\n')}${out}${err}${file('settings.json')}`).not.toContain(value);
+    }
+    expect(out).not.toContain('Only what agents save themselves');
+    // Without --cap the server works it out: a dollar a person, at least five.
+    rmSync(dir(), { recursive: true });
+    stdin = 'sk-from-stdin\n';
+    expect(await run(...ME, '--model', 'melious', '--model-key', '-'), err).toBe(0);
+    expect(calls().find((call) => call.includes('loop-setup'))).toMatch(
+      /--principal=admin-id --on$/,
+    );
+    expect(out).toContain('at most $5 a month');
+    expect(file('model.env')).toBe("MELIOUS_API_KEY='sk-from-stdin'\n");
+    // DEV-32620: it checks the access rules with the models measured for that, now and after a run
+    // that names no model.
+    const rules = () => {
+      const env = parseEnv(file('server.env'));
+      const list = JSON.parse(env.MODEL_ENDPOINTS ?? '[]') as {
+        name: string;
+        timeoutMs?: number;
+      }[];
+      const checks = env.MODEL_ACCESS_RULES?.split(',').map((name) =>
+        list.find((entry) => entry.name === name),
+      );
+      return { checks, others: env.MODEL_DEFAULT };
+    };
+    const checks = ['melious-rules', 'melious-rules-2'].map((name) => ({
+      name,
+      timeoutMs: 240_000,
+    }));
+    const measured = { checks, others: 'melious' };
+    expect(rules()).toMatchObject(measured);
+    expect(await run(), err).toBe(0);
+    expect(rules()).toMatchObject(measured);
+    // Of another provider none was measured: the check goes to the model that learns.
+    expect(await run(...model), err).toBe(0);
+    expect(rules()).toEqual({ checks: undefined, others: 'openai' });
+  });
+
+  it('refuses a key typed as a flag, and does not repeat it', async () => {
+    for (const flags of [
+      ['--model', 'openai', '--model-key', 'sk-typed'],
+      ['--backup', 's3://b', '--s3-region', 'x', '--s3-key-id', 'id', '--s3-secret', 'sk-typed'],
+    ]) {
+      expect(await run(...ME, ...flags)).toBe(2);
+      expect(err).toMatch(/can be read by others/);
+      expect(err + out).not.toContain('sk-typed');
+    }
+  });
+
+  it('takes another model by URL only with its price, which the cap counts by', async () => {
+    stdin = 'k';
+    const own = ['--model', 'https://models.acme.test/v1', '--model-name', 'x', '--model-key', '-'];
+    expect(await run(...ME, ...own)).toBe(2);
+    expect(err).toContain('--model-price');
+    expect(await run(...ME, ...own, '--model-price', '0.10/0.40'), err).toBe(0);
+    expect(JSON.parse(settings().model.endpoints)[0].prices).toEqual({
+      input: 0.1,
+      cachedInput: 0.1,
+      output: 0.4,
+    });
+  });
+
+  it('takes the bucket from AWS_* once, and later only from flags', async () => {
+    Object.assign(env, {
+      AWS_ACCESS_KEY_ID: 'AKIAFIRST',
+      AWS_SECRET_ACCESS_KEY: 'first-secret',
+      AWS_REGION: 'eu-central-1',
+    });
+    expect(await run(...ME, '--backup', 's3://acme-backups'), err).toBe(0);
+    expect(settings().backup).toEqual({
+      kind: 's3',
+      endpoint: 's3.eu-central-1.amazonaws.com',
+      bucket: 'acme-backups',
+      region: 'eu-central-1',
+      pathStyle: false,
+    });
+    const first = file('s3.env');
+    expect(first).toContain('first-secret');
+    // The recovery bundle goes there too, sealed.
+    const [bundle] = put;
+    expect(bundle?.url).toBe(
+      'https://acme-backups.s3.eu-central-1.amazonaws.com/onebrain/onebrain-recovery.json',
+    );
+    expect(bundle?.body).not.toMatch(/first-secret|acme/);
+    // This shell now works on something else: the server's backup is not its business.
+    Object.assign(env, { AWS_SECRET_ACCESS_KEY: 'other-secret', AWS_REGION: 'us-east-1' });
+    expect(await run('--cap', '9'), err).toBe(0);
+    expect(file('s3.env')).toBe(first);
+    expect(settings().backup.region).toBe('eu-central-1');
+    writeFileSync(join(home, 'new.txt'), 'new-secret');
+    expect(await run('--s3-secret', 'new.txt'), err).toBe(0);
+    expect(file('s3.env')).toBe(first.replace('first-secret', 'new-secret'));
+    expect(put).toHaveLength(3); // again after every run, as any may change a setting
+    // Keys that end by themselves would end the backups too.
+    env.AWS_SESSION_TOKEN = 'token';
+    expect(await run('--backup', 's3://another')).toBe(2);
+    expect(err).toContain('temporary');
+  });
+
+  it('changes only what a flag says on a second run, and keeps every secret', async () => {
+    stdin = 'sk-one';
+    expect(await run(...ME, '--model', 'openai', '--model-key', '-'), err).toBe(0);
+    const before = contents();
+    calls();
+    expect(await run(), err).toBe(0);
+    expect(contents()).toEqual(before);
+    const again = calls();
+    expect(again).toContain('run --rm --no-deps --no-TTY migrate');
+    expect(again).toContain('up --detach --no-deps --remove-orphans --force-recreate api worker');
+    // The team is made, and an admin may have switched learning off since.
+    expect(again.join('\n')).not.toMatch(/bootstrap|--on\b|invite-link/);
+    expect(out).toContain('npx @useonebrain/cli server link');
+
+    expect(await run('--domain', 'brain.acme.test', '--cap', '20'), err).toBe(0);
+    const { 'compose.yml': _, 'server.env': __, 'settings.json': ___, ...kept } = contents();
+    for (const [name, content] of Object.entries(kept)) {
+      if (name !== 'Caddyfile') expect(content, name).toBe(before[name]);
+    }
+    expect(file('server.env')).toContain("PUBLIC_URL='https://brain.acme.test'");
+    expect(calls().find((call) => call.includes('loop-setup'))).toMatch(/--cap-cents=2000$/);
+    // A new key has a flag that says so.
+    stdin = 'sk-two';
+    expect(await run('--model-key', '-'), err).toBe(0);
+    expect(file('model.env')).toBe("OPENAI_API_KEY='sk-two'\n");
+    // The first admin is who they are.
+    expect(await run('--email', 'other@acme.test')).toBe(2);
+    expect(settings().email).toBe('boss@acme.test');
+  });
+
+  it('puts the old version back when the migration of an update fails', async () => {
+    stdin = 'sk-one';
+    expect(await run(...ME, '--version', '1.0.0', '--model', 'openai', '--model-key', '-')).toBe(0);
+    const before = contents();
+    calls();
+    answers([
+      'migrate$',
+      { code: 1, err: ' Container onebrain-migrate-run-1  Created \nthe migration did not run' },
+    ]);
+    stdin = 'sk-two';
+    expect(await run('--version', '1.1.0', '--model-key', '-')).toBe(1);
+    expect(err).toContain('this step failed: Preparing the database\nthe migration did not run');
+    expect(err).toContain('Version 1.0.0 is back');
+    expect(contents()).toEqual(before);
+    const made = calls();
+    expect(made.at(-1)).toBe('up --detach --no-deps postgres api worker backup');
+    expect(made.join('\n')).not.toContain('--force-recreate');
+    answers();
+    expect(await run('--version', '1.1.0'), err).toBe(0);
+    expect(file('compose.yml')).toContain('onebrain:1.1.0');
+    expect(settings().version).toBe('1.1.0');
+  });
+
+  it('goes back past an update that was cut off, to the version that last ran', async () => {
+    expect(await run(...ME, '--version', '1.0.0'), err).toBe(0);
+    const before = contents();
+    calls();
+    answers(['pull', { hangs: true }]);
+    // As in a terminal: Ctrl-C reaches the command and the docker it waits for.
+    const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+    const cut = spawn(process.execPath, [entry, 'server', 'up', '--version', '1.1.0'], {
+      env,
+      detached: true,
+      stdio: 'ignore',
+    });
+    const ended = new Promise((done) => cut.once('exit', done));
+    await vi.waitFor(
+      () => expect(readFileSync(join(bin, 'calls.jsonl'), 'utf8')).toContain('"pull"'),
+      { timeout: 30_000 },
+    );
+    // While it runs, no other run may take its files for ones that were left behind.
+    expect(await run('--version', '1.2.0')).toBe(1);
+    expect(err).toContain(`Another run is changing this server (process ${cut.pid})`);
+    expect(settings().version).toBe('1.1.0');
+    process.kill(-(cut.pid as number), 'SIGINT');
+    await ended;
+    calls();
+    answers(['migrate$', { code: 1, err: 'the migration did not run' }]);
+    expect(await run()).toBe(1);
+    expect(err).toContain('Version 1.0.0 is back');
+    expect(contents()).toEqual(before);
+    // Once a migration passed, its files are the ones to go back to.
+    answers();
+    expect(await run('--version', '1.1.0'), err).toBe(0);
+    answers(['pull', { code: 1, err: 'no route' }]);
+    expect(await run('--version', '1.2.0')).toBe(1);
+    expect(err).toContain('Version 1.1.0 is back');
+  });
+
+  it("leaves a person's own files in the folder alone when an update fails", async () => {
+    expect(await run(...ME, '--version', '1.0.0'), err).toBe(0);
+    const photo = Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 7) % 256));
+    const own = join(dir(), 'photo.bin');
+    writeFileSync(own, photo);
+    chmodSync(own, 0o640);
+    answers(['migrate$', { code: 1, err: 'the migration did not run' }]);
+    // The update brings a Caddyfile, which the old version has none of.
+    expect(await run('--version', '1.1.0', '--domain', 'brain.acme.test')).toBe(1);
+    expect(err).toContain('Version 1.0.0 is back');
+    expect(readFileSync(own).equals(photo)).toBe(true);
+    expect((statSync(own).mode & 0o777).toString(8)).toBe('640');
+    expect(existsSync(join(dir(), 'Caddyfile'))).toBe(false);
+  });
+
+  it('works the cap out again from the number of people, until a person chooses one', async () => {
+    stdin = 'sk-one';
+    expect(await run(...ME, '--model', 'openai', '--model-key', '-'), err).toBe(0);
+    const setup = () => calls().filter((call) => call.includes('loop-setup'));
+    setup();
+    // Nine people by now. Whether learning is on stays as an admin has it.
+    answers(['loop-setup', cap(true, 900)]);
+    expect(await run(), err).toBe(0);
+    expect(setup()).toEqual([expect.stringMatching(/--principal=admin-id --worked-out=500$/)]);
+    expect(out).toContain('at most $9 a month on the model (1 a person, at least 5)');
+    expect(settings().cap).toEqual({ cents: 900, chosen: false });
+    // An admin set another on their page: the server says so, and no later run asks again.
+    answers(['loop-setup', cap(true, 1200, true)]);
+    expect(await run(), err).toBe(0);
+    expect(setup()).toEqual([expect.stringMatching(/--worked-out=900$/)]);
+    expect(out).toContain('at most $12 a month on the model. --cap changes that.');
+    expect(await run(), err).toBe(0);
+    expect(setup()).toEqual([]);
+    // Switched on with another model, it is still theirs.
+    stdin = 'sk-two';
+    expect(await run('--model', 'melious', '--model-key', '-'), err).toBe(0);
+    expect(setup()).toEqual([expect.stringMatching(/--principal=admin-id --on$/)]);
+  });
+
+  it('gives a team whose name is a word of the server an address it takes', async () => {
+    expect(await run('--email', 'boss@acme.test', '--team', 'Admin'), err).toBe(0);
+    expect(calls().join('\n')).toContain(
+      '--org=Admin --owner-email=boss@acme.test --workspace=admin-team ',
+    );
+  });
+
+  it('says which folder it could not write to, and shows no key before it has one', async () => {
+    writeFileSync(join(home, 'file'), '');
+    for (const [flag, step] of [
+      ['--backup', 'Making the backup folder'],
+      ['--recovery-key-file', 'Writing the recovery key to'],
+    ] as const) {
+      expect(await run(...ME, flag, join(home, 'file', 'x'))).toBe(1);
+      expect(err).toContain(`this step failed: ${step} ${join(home, 'file', 'x')}\nENOTDIR`);
+      expect(err).toContain('run the same command again');
+      expect(out).not.toMatch(PRIVATE_KEY);
+      expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+    }
+  });
+
+  it('runs on 4 GB when a hosted model embeds, with its key in a file for the worker alone', async () => {
+    answers(['^info', { out: `${Math.round(3.8 * GB)} /var/lib/docker\n` }]);
+    around.freeMemory = () => 3 * GB;
+    writeFileSync(join(home, 'key.txt'), 'sk-embeds\n');
+    const hosted = ['--embeddings', 'openai', '--embeddings-key', 'key.txt'];
+    expect(await run(...ME, ...hosted), err).toBe(0);
+    expect(out).toContain('Waiting for the embedding model at https://api.openai.com/v1');
+    expect(file('embeddings.env')).toBe("EMBEDDINGS_REMOTE_KEY='sk-embeds'\n");
+    expect(file('server.env')).toContain("EMBEDDINGS='remote'");
+    expect(`${calls().join('\n')}${out}${err}${file('settings.json')}`).not.toContain('sk-embeds');
+    // It stays so without the flags, and another endpoint never gets this one's key.
+    expect(await run(), err).toBe(0);
+    expect(file('embeddings.env')).toContain('sk-embeds');
+    expect(await run('--embeddings', 'melious')).toBe(2);
+    expect(err).toContain('Give --embeddings-key');
+    const own = ['--embeddings', 'https://models.acme.test/v1', '--embeddings-key', 'key.txt'];
+    expect(await run(...own)).toBe(2);
+    expect(err).toContain('Give --embeddings-model');
+    expect(await run('--embeddings', 'local')).toBe(1);
+    expect(err).toContain('needs a machine with 6 GB of memory, and Docker has 3.8 GB');
+    answers();
+    expect(await run('--embeddings', 'local'), err).toBe(0);
+    expect(file('server.env')).toContain("EMBEDDINGS='local'");
+    expect(await run('--embeddings-key', 'key.txt')).toBe(2);
+  });
+
+  it('says which step failed, shows the log, leaves all as it is, and goes on next time', async () => {
+    const failures: [string, Answer, RegExp, string][] = [
+      ['^compose .* up .*postgres', { code: 1, err: 'unhealthy' }, /Starting Postgres/, 'postgres'],
+      ['up .*api worker', { code: 1, err: 'no start' }, /Starting One Brain/, 'api worker'],
+      ['exec .*api', { code: 1 }, /Waiting for the API/, 'api'],
+      ['exec .*worker', { code: 1 }, /embedding model/, 'worker'],
+    ];
+    let secrets: string | null = null;
+    for (const [pattern, answer, step, service] of failures) {
+      answers([pattern, answer], ['logs', { out: `the log of ${service}\n` }]);
+      expect(await run(...ME)).toBe(1);
+      expect(err).toMatch(step);
+      expect(err).toContain(`the log of ${service}`);
+      expect(err).toContain('run the same command again');
+      const made = calls();
+      expect(made.at(-1)).toMatch(new RegExp(`^logs --no-color --tail 20 .*${service}$`));
+      expect(made.join('\n')).not.toMatch(/\b(down|rm|volume rm|stop)\b(?! --no-deps)/);
+      expect(out).not.toContain(PAGE);
+      secrets ??= file('secrets.json');
+      expect(file('secrets.json')).toBe(secrets);
+    }
+    answers();
+    expect(await run(), err).toBe(0);
+    // The team was made by the second of them, and is not made again. The links were never shown.
+    expect(calls().join('\n')).not.toContain('bootstrap');
+    expect(out).toContain(PAGE);
+  });
+
+  it('gives up early on a service that keeps ending, and says when memory ended it', async () => {
+    answers(
+      ['exec .*worker', { code: 1 }],
+      ['ps --all --quiet worker', { out: 'c0ffee\n' }],
+      ['^inspect', { out: '3 true\n' }],
+    );
+    expect(await run(...ME)).toBe(1);
+    expect(err).toContain('The worker service keeps ending: it needs more memory');
+  });
+
+  it('says how to sign in when the images are refused, and when there is no such version', async () => {
+    answers(['pull', { code: 1, err: 'error from registry: denied' }]);
+    expect(await run(...ME)).toBe(1);
+    expect(err).toContain('docker login ghcr.io --username');
+    expect(err).toContain('read:packages');
+    answers(['pull', { code: 1, err: 'manifest unknown' }]);
+    expect(await run(...ME, '--version', '9.9.9')).toBe(1);
+    expect(err).toContain('no images of version 9.9.9');
+    // Images from another registry are not GitHub's to refuse.
+    answers(['pull', { code: 1, err: 'pull access denied for one/brain' }]);
+    const own = ['--server-image', 'one/brain:1', '--postgres-image', 'one/postgres:1'];
+    expect(await run(...ME, ...own)).toBe(1);
+    expect(err).toContain('pull access denied for one/brain');
+    expect(err).not.toContain('ghcr.io');
+  });
+
+  it('names what is wrong with a domain that does not lead here', async () => {
+    around.answers = async () => false;
+    expect(await run(...ME, '--domain', 'brain.acme.test')).toBe(1);
+    expect(err).toMatch(/DNS record of brain\.acme\.test.*ports 80 and 443/);
+    expect(calls().at(-1)).toBe('logs --no-color --tail 20 caddy');
+  });
+
+  it('checks the machine first: Docker, Compose, memory, disk and a server made before', async () => {
+    const refused = async (says: RegExp) => {
+      expect(await run(...ME)).toBe(1);
+      expect(err).toMatch(says);
+      expect(existsSync(dir())).toBe(false);
+    };
+    // `pull --policy` came with 2.22: an older one would stop after the recovery key was shown.
+    for (const old of ['1.29.2', '2.0.1', '2.21.0', 'v2.21.0-desktop.1']) {
+      answers(['^compose version', { out: `${old}\n` }]);
+      await refused(/needs Docker Compose 2\.22 or newer/);
+      expect(err).toContain(`this machine has ${old}:`);
+      expect(out).not.toMatch(PRIVATE_KEY);
+    }
+    answers(['^compose version', { code: 1, err: 'unknown command' }]);
+    await refused(/2\.22 or newer, and this machine has none/);
+    answers(['^info', { code: 1, err: 'permission denied' }]);
+    await refused(/Docker does not answer[\s\S]*permission denied/);
+    answers(['^info', { out: `${2 * GB} /var/lib/docker` }]);
+    await refused(/needs a machine with 6 GB of memory, and Docker has 2\.0 GB\. Use a larger one/);
+    expect(err).toMatch(
+      /Or have a hosted model do the embedding: --embeddings openai .* 0\.6 GB .* 4 GB is enough/,
+    );
+    answers();
+    const volumes = join(bin, 'volumes');
+    mkdirSync(volumes, { recursive: true });
+    writeFileSync(join(volumes, 'onebrain_pgdata.label'), '\n');
+    await refused(/holds the data of a One Brain server already/);
+    rmSync(volumes, { recursive: true });
+    around.freeMemory = () => GB;
+    await refused(/Only 1\.0 GB of memory is free/);
+    around.freeMemory = () => 5 * GB;
+    around.freeDisk = () => GB;
+    await refused(/Only 1\.0 GB is free on the disk of \/var\/lib\/docker/);
+    env.PATH = join(home, 'nothing');
+    await refused(/Docker is not on this machine/);
+    around.platform = 'win32';
+    await refused(/inside WSL/);
+  });
+
+  it('never writes over the recovery bundle of another server', async () => {
+    const others = join(home, 'others');
+    mkdirSync(others);
+    const bundle = '{ "server": "0123456789abcdef", "data": "sealed" }';
+    writeFileSync(join(others, 'onebrain-recovery.json'), bundle);
+    expect(await run(...ME, '--backup', others)).toBe(1);
+    expect(err).toMatch(/backups of another One Brain server.*server restore/);
+    expect(out).not.toMatch(PRIVATE_KEY);
+    expect(existsSync(dir())).toBe(false);
+    // In a folder this user may not look into, the script that writes finds it.
+    answers(['recovery\\.json', { code: 9 }]);
+    expect(await run(...ME)).toBe(1);
+    expect(err).toContain('backups of another One Brain server');
+    // And in a bucket.
+    answers();
+    put.push({ url: '', body: bundle });
+    const keys = ['--s3-region', 'eu', '--s3-key-id', 'id', '--s3-secret', '-'];
+    stdin = 's3-secret';
+    expect(await run('--backup', 's3://others', ...keys)).toBe(1);
+    expect(err).toContain('backups of another One Brain server in s3://others');
+    expect(put).toHaveLength(1);
+  });
+
+  it('takes Compose 2.22 and later, and does not count the free memory of a Mac', async () => {
+    around.platform = 'darwin';
+    around.freeMemory = () => 0.1 * GB;
+    for (const version of ['v2.22.0', '2.40.3-desktop.1', '5.8.0']) {
+      answers(['^compose version', { out: `${version}\n` }]);
+      expect(await run(...ME), `${version} ${err}`).toBe(0);
+      rmSync(dir(), { recursive: true });
+    }
+  });
+
+  it('never makes a backup folder again whose disk is gone', async () => {
+    const disk = join(home, 'disk');
+    expect(await run(...ME, '--backup', disk), err).toBe(0);
+    rmSync(disk, { recursive: true });
+    expect(await run()).toBe(1);
+    expect(err).toContain('Is its disk mounted?');
+    expect(existsSync(disk)).toBe(false);
+  });
+
+  it('link prints a new page link alone, down keeps the data, and status shows each service', async () => {
+    expect(await other('link')).toBe(1);
+    expect(err).toContain('There is no One Brain server in');
+    await run(...ME);
+    calls();
+    const running = 'ps --quiet --status running postgres';
+    expect(await other('link')).toBe(1);
+    expect(err).toContain('not running. Start it: npx @useonebrain/cli server up');
+    expect(calls()).toEqual([running]);
+    answers([running, { out: 'an-id\n' }]);
+    expect(await other('link', '--email', 'second@acme.test')).toBe(0);
+    expect(out).toBe(`${PAGE}\n`);
+    expect(calls()).toEqual([
+      running,
+      `${SCRIPT} migrate node domain/src/invite-link.ts --workspace=acme-inc --email=second@acme.test --kind=page`,
+    ]);
+    // The people screen gives this command to a shell with any address in it: none is run or cut.
+    for (const email of ['o`id`b@acme.test', 'r&d@acme.test', "o'neil$HOME@acme.test"]) {
+      expect(await other('link', '--email', email), err).toBe(0);
+      expect(calls().at(-1)).toMatch(/ --kind=page$/);
+      expect(calls()).toEqual([]);
+      expect(err).toBe(`It opens the admin page for ${email}, once, within 15 minutes.\n`);
+    }
+    // Without an email the server picks its one admin, or says which there are.
+    expect(await other('link')).toBe(0);
+    expect(calls().at(-1)).toBe(
+      `${SCRIPT} migrate node domain/src/invite-link.ts --workspace=acme-inc --kind=page`,
+    );
+    const several = 'There are several admins. Name one with --email: a@acme.test, b@acme.test';
+    answers([running, { out: 'an-id\n' }], ['--kind=page', { code: 1, err: `${several}\n` }]);
+    expect(await other('link')).toBe(1);
+    expect(err).toContain(several);
+    calls();
+    expect(await other('down')).toBe(0);
+    expect(calls()).toEqual(['down']);
+
+    const service = (name: string, more = {}) => ({
+      Service: name,
+      State: 'running',
+      Status: 'Up 2 hours',
+      ...more,
+    });
+    const all = ['postgres', 'api', 'worker', 'backup'].map((name) => service(name));
+    const status = (text: string, backup: object) =>
+      answers(
+        ['ps --all --format json', { out: text }],
+        ['backup\\.json', { out: JSON.stringify(backup) }],
+      );
+    const lines = all.map((one) => JSON.stringify(one)).join('\n');
+    status(lines, { failing: null, lastFullAt: '2026-12-25T02:00:00Z' });
+    expect(await other('status')).toBe(0);
+    expect(out).toMatch(/postgres {2}Up 2 hours\n {2}api {7}Up 2 hours/);
+    expect(out).toContain('The last full backup: 2026-12-25T02:00:00Z');
+    // A backup that fails, and a list from an older Compose with a service that is not there.
+    status(lines, { failing: 'check_failed', since: '2026-12-25T02:00:00Z' });
+    expect(await other('status')).toBe(1);
+    expect(out).toContain('failing since 2026-12-25T02:00:00Z: check_failed');
+    // The index search walks: a line only while something is missing for it.
+    expect(out).not.toContain('search index');
+    const lacks = 'The search index needs 5.3 GB of free disk for 40,000 vectors.';
+    status(lines, { failing: null, searchIndex: lacks });
+    expect(await other('status')).toBe(1);
+    expect(out).toContain(`${lacks}\n`);
+    status(JSON.stringify(all.slice(1)), { failing: null });
+    expect(await other('status')).toBe(1);
+    expect(out).toContain('postgres  not there');
+  });
+
+  it('starts from the npm command, and says what it can do', () => {
+    const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+    const command = (...args: string[]) =>
+      spawnSync(process.execPath, [entry, 'server', ...args], { encoding: 'utf8', env });
+    const usage = command('--help');
+    expect(usage.status, usage.stderr).toBe(0);
+    for (const word of ['up', 'down', 'status', 'link']) expect(usage.stdout).toContain(word);
+    expect(command('restart').status).toBe(2);
+  });
+});
+
+it('keeps the server in one folder, or the one a flag names', () => {
+  expect(serverDir('/home/ann')).toBe(join('/home/ann', '.onebrain-server'));
+  expect(serverDir('/home/ann', '/srv/brain')).toMatch(/srv.brain$/);
+});
+
+it('names no key in a question that is not hidden', async () => {
+  const asked: [string, boolean][] = [];
+  const ask: Ask = async (question, options) => {
+    asked.push([question, options?.secret ?? false]);
+    return /model/i.test(question) ? 'openai' : /safe place/.test(question) ? 'yes' : 'x';
+  };
+  around.ask = ask;
+  await run(...ME, '--domain', '', '--backup', 's3://acme-backups', '--s3-region', 'eu').catch(
+    () => {},
+  );
+  for (const [question, hidden] of asked) {
+    expect([question, hidden]).toEqual([question, /not shown/.test(question)]);
+  }
+  expect(asked.filter(([, hidden]) => hidden).length).toBeGreaterThan(0);
+});

@@ -99,13 +99,169 @@ describe('admin workspace', () => {
     expect(t.stdout()).toBe('* kenso  Kenso  admin\n  other  Other  viewer\n');
   });
 
+  it('turns agents-may-widen on and off on the workspace it names (from run A2)', async () => {
+    const { api, calls } = fakeApi({
+      'PATCH /v1/workspaces/kenso': (call) => ({
+        body: {
+          id: 'w1',
+          organizationId: ORG,
+          name: 'Kenso',
+          slug: 'kenso',
+          captureFolder: null,
+          agentsMayWiden: (call.body as { agentsMayWiden: boolean }).agentsMayWiden,
+        },
+      }),
+    });
+    const t = testIo({ api });
+    expect(await admin.run(['workspace', 'set', 'kenso', '--agents-may-widen', 'on'], t.io)).toBe(
+      0,
+    );
+    expect(await admin.run(['workspace', 'set', 'kenso', '--agents-may-widen', 'off'], t.io)).toBe(
+      0,
+    );
+    expect(calls.filter((c) => c.method === 'PATCH').map((call) => call.body)).toEqual([
+      { agentsMayWiden: true },
+      { agentsMayWiden: false },
+    ]);
+    expect(t.stdout()).toBe('agents may widen: on\nagents may widen: off\n');
+    expect(
+      await admin.run(
+        ['workspace', 'set', 'kenso', '--agents-may-widen', 'maybe'],
+        testIo({ api }).io,
+      ),
+    ).toBe(2);
+    expect(await admin.run(['workspace', 'set', 'kenso'], testIo({ api }).io)).toBe(2);
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2);
+  });
+
+  it('turns agent-messages on and off, alone in its call (DEV-33599)', async () => {
+    const { api, calls } = fakeApi({
+      'PATCH /v1/workspaces/kenso': (call) => ({
+        body: {
+          id: 'w1',
+          organizationId: ORG,
+          name: 'Kenso',
+          slug: 'kenso',
+          captureFolder: null,
+          agentsMayWiden: true,
+          agentMessages: (call.body as { agentMessages: boolean }).agentMessages,
+        },
+      }),
+    });
+    const t = testIo({ api });
+    const set = (...flags: string[]) => admin.run(['workspace', 'set', 'kenso', ...flags], t.io);
+    expect(await set('--agent-messages', 'on')).toBe(0);
+    expect(await set('--agent-messages', 'off')).toBe(0);
+    expect(calls.map((call) => call.body)).toEqual([
+      { agentMessages: true },
+      { agentMessages: false },
+    ]);
+    expect(t.stdout()).toBe('agent messages: on\nagent messages: off\n');
+    expect(await set('--agent-messages', 'maybe')).toBe(2);
+    expect(await set('--agent-messages', 'on', '--agents-may-widen', 'on')).toBe(2);
+    expect(await set('--agent-messages', 'on', '--transcript-days', '90')).toBe(2);
+    expect(await set('--agent-messages', 'on', '--capture-sessions', 'all')).toBe(2);
+    expect(await admin.run(['workspace', 'set', '--agent-messages', 'on'], t.io)).toBe(2);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('says where a person switches agent-messages, when it is refused on a connected machine', async () => {
+    const refused = (status: number, message: string) => {
+      const error = { status, body: { error: { code: 'forbidden', message } } };
+      const { api } = fakeApi({ 'PATCH /v1/workspaces/kenso': () => error });
+      const t = testIo({ api, env: { ONEBRAIN_URL: 'https://api.onebrain.test/' } });
+      return (flag: string) => admin.run(['workspace', 'set', 'kenso', flag, 'on'], t.io);
+    };
+    const agent = refused(403, 'Only a person can do this, not an agent');
+    await expect(agent('--agent-messages')).rejects.toThrow(
+      /^An admin switches agent messages on or off in the browser, signed in as a person: https:\/\/api\.onebrain\.test\/admin\/settings\?workspace=kenso$/,
+    );
+    await expect(agent('--agents-may-widen')).rejects.toThrow('Only a person can do this');
+    await expect(refused(500, 'Broken')('--agent-messages')).rejects.toThrow('Broken');
+  });
+
+  it('says which sessions machines send and how long one rests, one setting a call', async () => {
+    const { api, calls } = fakeApi({
+      'PATCH /v1/workspaces/kenso': ({ body }) => ({
+        body: {
+          id: 'w1',
+          organizationId: ORG,
+          name: 'Kenso',
+          slug: 'kenso',
+          captureFolder: null,
+          captureSessions: 'person',
+          captureQuietMinutes: null,
+          ...(body as object),
+        },
+      }),
+    });
+    const set = async (...args: string[]) => {
+      const t = testIo({ api });
+      const code = await admin.run(['workspace', 'set', ...args], t.io);
+      return code === 0 ? t.stdout() : code;
+    };
+    const which = '--capture-sessions';
+    const quiet = '--capture-quiet-minutes';
+    expect(await set('kenso', which, 'all')).toBe('sessions sent: all, automated runs too\n');
+    expect(await set(which, 'person')).toBe('sessions sent: only those a person drove\n');
+    expect(await set('kenso', quiet, '10')).toContain('rests 10 minutes before');
+    expect(await set(quiet, 'default')).toContain('rests 30 seconds before');
+    expect(calls.filter((c) => c.method === 'PATCH').map((call) => call.body)).toEqual([
+      { captureSessions: 'all' },
+      { captureSessions: 'person' },
+      { captureQuietMinutes: 10 },
+      { captureQuietMinutes: null },
+    ]);
+    expect(await set(which, 'some')).toBe(2);
+    expect(await set(quiet, '1.5')).toBe(2);
+    expect(await set(which, 'all', quiet, '10')).toBe(2);
+    expect(await set(quiet, '10', '--transcript-days', '30')).toBe(2);
+    expect(await set('kenso', which, 'all', '--agents-may-widen', 'on')).toBe(2);
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(4);
+  });
+
   it('will not delete a workspace without --yes', async () => {
-    const { api, calls } = fakeApi({ 'DELETE /v1/workspaces/other': () => ({ status: 204 }) });
+    const { api, calls } = fakeApi({
+      'DELETE /v1/workspaces/other': () => ({ status: 202, body: { state: 'deleting' } }),
+      'GET /v1/workspaces/other': () => ({
+        status: 404,
+        body: { error: { code: 'not_found', message: 'No such workspace' } },
+      }),
+    });
     const t = testIo({ api });
     expect(await admin.run(['workspace', 'delete', 'other'], t.io)).toBe(2);
     expect(calls).toEqual([]);
     expect(t.stderr()).toContain('Run it again with --yes.');
     expect(await admin.run(['workspace', 'delete', 'other', '--yes'], t.io)).toBe(0);
+    expect(t.stdout()).toBe('deleted\n');
+  });
+
+  it('prints deleted only once the server has removed the workspace (DELETE answers 202)', async () => {
+    let reads = 0;
+    const { api, calls } = fakeApi({
+      'DELETE /v1/workspaces/other': () => ({ status: 202, body: { state: 'deleting' } }),
+      // Still there at the first look; the second meets the job's delete of the workspace row and
+      // fails (500), which is no reason to stop; gone at the third.
+      'GET /v1/workspaces/other': () => {
+        reads += 1;
+        if (reads === 1) return { body: { slug: 'other' } };
+        if (reads === 2) {
+          return { status: 500, body: { error: { code: 'internal', message: 'Internal error' } } };
+        }
+        return {
+          status: 404,
+          body: { error: { code: 'not_found', message: 'No such workspace' } },
+        };
+      },
+    });
+    const t = testIo({ api });
+    expect(await admin.run(['workspace', 'delete', 'other', '--yes'], t.io)).toBe(0);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'DELETE /v1/workspaces/other',
+      'GET /v1/workspaces/other',
+      'GET /v1/workspaces/other',
+      'GET /v1/workspaces/other',
+    ]);
     expect(t.stdout()).toBe('deleted\n');
   });
 
@@ -118,6 +274,51 @@ describe('admin workspace', () => {
     expect(await admin.run(['workspace', 'revoke-key', 'other', '--yes'], t.io)).toBe(0);
     expect(calls).toHaveLength(1);
     expect(t.stdout()).toBe('revoked\n');
+  });
+
+  it('sets how long transcripts are kept, in the current workspace or the one named', async () => {
+    const saved = {
+      id: 'w1',
+      organizationId: ORG,
+      name: 'Kenso',
+      slug: 'kenso',
+      captureFolder: null,
+    };
+    const { api, calls } = fakeApi({
+      [`PATCH ${W}`]: () => ({ body: saved }),
+      'PATCH /v1/workspaces/other': () => ({ body: { ...saved, slug: 'other' } }),
+    });
+    const t = testIo({ api });
+    expect(await admin.run(['workspace', 'set', '--transcript-days', '365'], t.io)).toBe(0);
+    expect(
+      await admin.run(['workspace', 'set', 'other', '--transcript-days', 'forever'], t.io),
+    ).toBe(0);
+    expect(calls.map((call) => [call.method, call.path, call.body])).toEqual([
+      ['PATCH', W, { transcriptRetentionDays: 365 }],
+      ['PATCH', '/v1/workspaces/other', { transcriptRetentionDays: null }],
+    ]);
+    expect(t.stdout()).toBe(
+      'Transcripts in kenso are kept 365 days.\nTranscripts in other are kept until someone deletes them.\n',
+    );
+  });
+
+  it('refuses a --transcript-days that is not a whole number before any call, and passes on the 400', async () => {
+    const message = 'transcriptRetentionDays is a whole number of days from 30 to 3,650, or null';
+    const { api, calls } = fakeApi({
+      [`PATCH ${W}`]: () => ({
+        status: 400,
+        body: { error: { code: 'invalid_request', message } },
+      }),
+    });
+    const t = testIo({ api });
+    for (const days of [[], ['--transcript-days', 'soon'], ['--transcript-days', '6.5']]) {
+      expect(await admin.run(['workspace', 'set', ...days], t.io)).toBe(2);
+    }
+    expect(calls).toEqual([]);
+    expect(t.stderr()).toContain('--transcript-days takes a whole number of days');
+    await expect(
+      admin.run(['workspace', 'set', '--transcript-days', '10'], t.io),
+    ).rejects.toMatchObject({ code: 'invalid_request', status: 400 });
   });
 });
 
@@ -213,7 +414,7 @@ describe('admin members and groups', () => {
     expect(t.stderr()).toContain('Usage');
     expect(await admin.run(['loop', 'nope'], t.io)).toBe(2);
     expect(t.stderr()).toContain(
-      'Areas: workspace, members, groups, agents, keys, folders, grants, access, loop.',
+      'Areas: workspace, members, groups, agents, keys, folders, grants, access, loop, erase, folder-map.',
     );
   });
 });
@@ -269,6 +470,22 @@ describe('admin agents and keys', () => {
     const t = testIo();
     await admin.run(['keys'], t.io);
     expect(t.stderr()).toContain("Only the agent's owner can create its keys.");
+  });
+
+  it('marks a deleted agent in the list, and never takes one for the agent of that name', async () => {
+    // An admin gets those that left something for a person to see.
+    const gone = { ...agent, id: 'ag0', ownerKind: 'workspace', owner: null, deleted: true };
+    const { api, calls } = fakeApi({
+      [`GET ${W}/agents`]: () => ({ body: { data: [gone, agent] } }),
+      [`DELETE ${W}/agents/ag1`]: () => ({ status: 204 }),
+    });
+    const t = testIo({ api });
+    expect(await admin.run(['agents', 'list'], t.io)).toBe(0);
+    const lines = t.stdout().trim().split('\n');
+    expect(lines[0]).toMatch(/^ag0 +a-claude \(deleted\) +workspace +-$/);
+    expect(lines[1]).toMatch(/^ag1 +a-claude +user/);
+    expect(await admin.run(['agents', 'delete', 'a-claude'], t.io)).toBe(0);
+    expect(calls.at(-1)?.path).toBe(`${W}/agents/ag1`);
   });
 
   it('deletes an agent by name', async () => {

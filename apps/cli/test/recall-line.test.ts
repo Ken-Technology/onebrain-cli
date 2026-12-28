@@ -40,6 +40,7 @@ import longRecall from '../src/commands/recall.ts';
 import { configDir } from '../src/config.ts';
 import { saveDevice } from '../src/device.ts';
 import { clock } from '../src/hook.ts';
+import { UNWAITED, unwaited } from '../src/recall-late.ts';
 import { linePath, NOTHING_ASKED, postSearch, recallTo } from '../src/recall-line.ts';
 import { patience, quickRecall } from '../src/recall-quick.ts';
 import { keyId, rememberKeyWorkspace } from '../src/sign-in.ts';
@@ -84,7 +85,7 @@ type Asked = { line: string; body: string; from: number; headers: IncomingMessag
 /** A One Brain server that names itself in what it finds, after `answerMs`; Infinity: never. */
 async function brain(
   name: string,
-  options: { answerMs?: number; tls?: object; silent?: boolean } = {},
+  options: { answerMs?: number; tls?: object; silent?: boolean; keptOnly?: boolean } = {},
 ) {
   const at = { answerMs: options.answerMs ?? 0, url: '', refuses: false };
   const searches: Asked[] = [];
@@ -103,6 +104,8 @@ async function brain(
       return options.silent ? undefined : void res.end('{}');
     }
     searches.push(asked);
+    // It lets nobody new in: only a connection that was open before is answered.
+    if (options.keptOnly && !health.some((one) => one.from === asked.from)) return;
     if (at.refuses) {
       res.statusCode = 401;
       return void res.end('{"error":{"code":"unauthorized","message":"No"}}');
@@ -224,12 +227,19 @@ async function hookPrints(env: Record<string, string>, started = [PATIENT, CLI])
   await once(child, 'close');
   return out;
 }
-/** The same, once it went over the line: on a busy machine a sender may say yes too late for one. */
-async function printsOverLine(server: Brain, env: Record<string, string>) {
+/**
+ * The same, once it went over the line: on a busy machine a sender may say yes too late for one.
+ * And not one that printed nothing while recalls that ran out of time were noted in `home`, before it
+ * or after: after two of those no prompt waits, and the one that finds a server answering again does
+ * so in a process that nobody waits for (recall-late.ts). Then no row is noted, and the next prints.
+ */
+async function printsOverLine(server: Brain, env: Record<string, string>, home: string) {
+  const late = () => readdirSync(configDir(home)).some((name) => name.endsWith('.late.json'));
   let out = '';
   await until(async () => {
+    const noted = late();
     out = await hookPrints(env);
-    return overLine(server).at(-1);
+    return overLine(server).at(-1) && (out !== '' || !(noted || late()));
   }, 30_000);
   return out;
 }
@@ -784,6 +794,36 @@ describe.skipIf(process.platform === 'win32')('recall over the sender’s connec
     await until(() => silent.left() === 1, 1_000);
   });
 
+  it('is asked again over the sender’s connection after two recalls that ran out of time by themselves', async () => {
+    // The server's port lets nobody new in, and the sender's connection, once there is one, still answers.
+    const server = await brain('here', { keptOnly: true });
+    const io = machine(server);
+    const start = vi.spyOn(unwaited, 'start').mockImplementation(() => true);
+    const started = [CLI, 'recall', ...ARGS];
+    const hooked = (as: Io = io) => {
+      clock.startedAt = performance.now();
+      return quickRecall(ARGS, as, started);
+    };
+    const late = () =>
+      readdirSync(configDir(io.home)).filter((name) => name.endsWith('.late.json'));
+    for (let n = 0; n < 2; n++) expect(await hooked()).toBe('');
+    expect(late()).toHaveLength(1);
+    await held(io);
+    // No prompt waits now, and none opens the line: the one that nobody waits for asks over it.
+    expect(await hooked()).toBe('');
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(overLine(server)).toEqual([false, false]);
+    const unwaitedOne = { ...io, env: { ...io.env, [UNWAITED]: '1' } };
+    expect(await hooked(unwaitedOne)).toContain('here, for Bearer ob_device');
+    // No row is noted any more, only what the prompt that got nothing costs.
+    const [note = ''] = late();
+    expect(JSON.parse(readFileSync(join(configDir(io.home), note), 'utf8')).late).toBe(0);
+    // And the next prompt is waited for again, and answered over the line.
+    expect(await hooked()).toContain('here, for Bearer ob_device');
+    expect(overLine(server)).toEqual([false, false, true, true]);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it('has no line where the path is too long for a socket', () => {
     const io = machine({ url: 'http://127.0.0.1:9' });
     const to = recallTo(io);
@@ -952,7 +992,8 @@ describe.skipIf(process.platform === 'win32')('the sender that holds the line', 
     await pause(7_000); // two of its minutes
     expect(sender.exitCode).toBeNull();
     server.answerMs = 0;
-    expect(await printsOverLine(server, env)).toContain('here, for Bearer ob_device');
+    // The first prompt after these prints nothing: it is asked where nobody waits (printsOverLine).
+    expect(await printsOverLine(server, env, io.home)).toContain('here, for Bearer ob_device');
     expect(sender.exitCode).toBeNull();
   }, 90_000);
 
@@ -1093,7 +1134,9 @@ describe.skipIf(process.platform === 'win32')('the sender that holds the line', 
         if (own) await until(() => takes(pathOf(as)));
         else await pause(500);
         if (own) {
-          expect(await printsOverLine(server, env)).toContain('here, for Bearer ob_device');
+          expect(await printsOverLine(server, env, io.home)).toContain(
+            'here, for Bearer ob_device',
+          );
           // A command that does not trust that certificate gets nothing by way of a sender that does.
           server.searches.length = 0;
           expect(await hookInTime({ ...homeVars(io.home), PATH: '' })).toBe('');

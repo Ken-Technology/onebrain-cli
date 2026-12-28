@@ -37,7 +37,10 @@ import {
 } from './copies.ts';
 import { serverDir } from './dir.ts';
 import { composeIn, docker, lastLines, must, type Run } from './docker.ts';
+import { lastLook } from './last-look.ts';
 import { takeLock } from './lock.ts';
+import { NOT_THERE, orchestration } from './orchestration.ts';
+import { program } from './program.ts';
 import { readSecrets } from './secrets.ts';
 import {
   BACK,
@@ -73,7 +76,7 @@ import {
   SETTINGS_FILE,
 } from './settings.ts';
 import { stopper } from './stop.ts';
-import { leaveTailnet } from './tailnet.ts';
+import { HTTPS, leaveTailnet, stillOpen } from './tailnet.ts';
 import {
   type BackupTarget,
   DATA_VOLUME,
@@ -208,7 +211,11 @@ const databaseIn = (control: string) => /^Database system identifier: +(\d+)$/m.
 type Given = ReturnType<typeof read> & { from: string };
 const read = (args: string[]) => parseArgs({ args, options: FLAGS }).values;
 
-export async function restore(args: string[], io: Io, around: Around): Promise<number> {
+/** onebrain server restore, with the last look at the tailnet that every command of the server has. */
+export const restore = (args: string[], io: Io, around: Around): Promise<number> =>
+  lastLook(args, io, around, () => restoreFrom(args, io, around));
+
+async function restoreFrom(args: string[], io: Io, around: Around): Promise<number> {
   const flags = read(args);
   notOnWindows(around);
   if (flags.back) return goBack(flags.dir, io, around);
@@ -292,10 +299,13 @@ async function rebuild(
       const opened = openBundle(await readBundle(place, around), recoveryKey, placeOf(place));
       const { settings, saved, secrets } = opened;
       const here = { ...(images && { images }), data: name };
+      // Not `at`: nothing of the restored server is on the tailnet of this machine yet.
+      const { owner, image } = saved.orchestration ?? {};
+      const part = owner && { orchestration: { owner, ...(image && { image }) } };
       return {
         secrets,
         settings: { ...settings, ...here, backup: place },
-        saved: { ...saved, ...here, backup: openPart(place), ready: true },
+        saved: { ...saved, ...here, ...part, backup: openPart(place), ready: true },
       };
     },
   );
@@ -324,9 +334,28 @@ async function rebuild(
 
   /** The server that is here, and what this run did: a failure has to look at both. */
   const old: Pick<Named, 'former'> = {};
-  const did = { makeVolume: false, mark: false, stop: false, fillDisk: false };
+  const did = {
+    makeVolume: false,
+    mark: false,
+    /** `leavePart`: the part was told to leave the tailnet and to stop. `stopPart`: it is on this machine. */
+    leavePart: false,
+    stopPart: false,
+    stop: false,
+    fillDisk: false,
+  };
   /** The address of the server that is here, once this run took it off its tailnet. */
   let off: string | null = null;
+  // What the tailnet has of the part, the folders of the servers here say, as for each server itself.
+  // The folder of the server that runs comes first, as for the server's own address below: its note
+  // says whose the part's addresses are, and they are off before a folder without one is asked.
+  const part = orchestration(
+    run,
+    io,
+    around,
+    () => [folder, old.former?.files, dir],
+    undefined,
+    (line) => say(`  ${line}`),
+  );
   const free = async () => Number(await inside('df -B1 --output=avail . | tail -n 1'));
   /** The databases that the server which is here, or will be, does not need: what makes room. */
   let used: string[] = [];
@@ -493,10 +522,19 @@ exec pgbackrest "$@" restore`;
         if (here) off = (await leaveTailnet(io.env, here, (line) => say(`  ${line}`))) ?? off;
       }
     };
+    /** The part leaves the tailnet first, as the folders say, and stops: before the server it asks. */
+    const stopPart = async () => {
+      did.leavePart = true;
+      did.stopPart = part.isHere();
+      const { off: its } = await part.stop();
+      if (its.length)
+        say(`  Took ${its.join(' and ')} of the orchestration part off your tailnet.`);
+    };
     if (old.former || folder) {
       // As late as can be: two servers must not write one stream, and what this one saves counts too.
       await step('Stopping the server that is here', [], async () => {
         // First, and not at all when Tailscale refuses: its port may be the next server's API.
+        await stopPart();
         await leaveTailnets(folder, old.former?.files, dir);
         did.stop = true;
         await stopServer(run);
@@ -504,7 +542,8 @@ exec pgbackrest "$@" restore`;
       });
     } else {
       // No server is here. The folder may still hold the files of one whose containers and data were
-      // removed by hand: its address would lead to the server that comes.
+      // removed by hand: its address would lead to the server that comes, and the part asks that one.
+      await stopPart();
       await leaveTailnets(dir);
     }
 
@@ -655,6 +694,19 @@ exec pgbackrest "$@" restore`;
           `https://${off} is off your tailnet. ${commandFor('up', ran, io.home)} puts it back.`,
         );
       }
+      if (did.leavePart) {
+        // The server that was here is back. The part that this run stopped is not, and what of it left
+        // the tailnet stays off: so not everything is as it was, and the lines below say what is not.
+        const up = commandFor('up', former?.files ?? dir, io.home);
+        const stopped = part.stoppedBy(up);
+        const where = await part.where(`. ${up} puts it back.`).catch(() => '');
+        if (stopped || where.includes(NOT_THERE)) {
+          said[2] =
+            'Nothing was restored, and everything but the orchestration part is as it was before.';
+        }
+        if (stopped) said.push(stopped);
+        if (where) said.push(where.trimStart());
+      }
       if (did.mark) {
         const mine = removeLeft(run, image, [{ files, data: name }]);
         await attempt(mine.then((some) => problems.push(...some)));
@@ -716,6 +768,11 @@ exec pgbackrest "$@" restore`;
     say(`https://${off}, where the old server was, is off your tailnet.`);
   const lead = leadsHere(saved.domain, command('up'));
   if (lead) say(lead);
+  if (saved.orchestration) {
+    say(
+      `The orchestration part is not in the backups. This starts it on this machine, with the data it finds here: ${command('up')}`,
+    );
+  } else if (did.stopPart) say(partStays(command('up')));
   say(`If the old server still runs somewhere, stop it: two servers must not write into the same backups.
 Everyone is signed out of the admin page, and unused links have ended. A new link: ${command('link')}`);
   if (former) {
@@ -733,6 +790,10 @@ Remove its data for good, once nobody needs it:
   }
   return 0;
 }
+
+/** For a machine with the orchestration part, whose server is now one that does not have it. */
+const partStays = (again: string) =>
+  `The orchestration part that ran here is stopped, and off your tailnet: this server does not have it. To add it: ${again} --with orchestration`;
 
 /** What makes the server's address lead to this machine, or null for one that never left it. */
 export function leadsHere(domain: string | null, again: string): string | null {
@@ -799,6 +860,8 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
   let moment: number;
   /** The address of the server that is here, once this run took it off its tailnet. */
   let off: string | null = null;
+  // What the tailnet has of the part, the folder of the server that is here says.
+  const part = orchestration(run, io, around, () => [from], undefined, say);
   const goTo = (what: string, folder: string) => commandFor(what, folder, io.home);
   try {
     const { named, image, dir } = await lookHere(run, given, { alone: true });
@@ -837,10 +900,38 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
       await mustNotShare(saved.backup, composeIn(files, run), { newest, own }, io, around);
     });
     // Before it stops, and not at all when Tailscale refuses. The server that runs next is told to
-    // Tailscale by its own `up`, below.
-    off = await leaveTailnet(io.env, from, say).catch((error: Error) => {
+    // Tailscale by its own `up`, below, and so is the orchestration part when that server has it.
+    /** The command that has the part run again beside the server that is here. */
+    const partAgain = `${goTo('up', from)}${left?.orchestration ? '' : ' --with orchestration'}`;
+    /**
+     * How the part stands after a run that ends here, for a person: its units, and each of its
+     * addresses. Empty when this run changed nothing of it, and only then was nothing changed.
+     */
+    const partNow = async (): Promise<string> => {
+      const stopped = part.stoppedBy(partAgain);
+      const where = await part.where(`. ${partAgain} puts it back.`).catch(() => '');
+      return stopped || where.includes(NOT_THERE) ? `${stopped && `\n${stopped}`}${where}` : '';
+    };
+    const { off: its } = await part.stop().catch(async (error: Error) => {
+      // Tailscale or systemd refused on the way: the server that is here was not touched.
+      const where = await part.where(`. ${partAgain} puts it back.`).catch(() => '');
+      const stopped = part.stoppedBy(partAgain);
+      throw new CliError(`${error.message}${stopped && `\n${stopped}`}${where}`);
+    });
+    if (its.length) say(`Took ${its.join(' and ')} of the orchestration part off your tailnet.`);
+    off = await leaveTailnet(io.env, from, say).catch(async (error: Error) => {
       if (!(error instanceof CliError)) throw error;
-      throw new CliError(`${error.message}\n\nNothing was changed.`);
+      const its = await partNow();
+      if (!its) throw new CliError(`${error.message}\n\nNothing was changed.`);
+      // The part went first, and is stopped by now. So not "nothing": what was changed and what
+      // was not, and the command for either way on.
+      const still = await stillOpen(program('tailscale', io.env), from, [HTTPS]).catch(() => []);
+      const leads = still
+        .map((one) => `, and ${one.address} ${one.sure ? 'still leads' : 'may still lead'} to it`)
+        .join('');
+      throw new CliError(
+        `${error.message}\n\nThe server that is here was not changed: it ${runs ? 'runs on' : 'is stopped, as it was'}${leads}.${its}\nOr go back all the same, once Tailscale takes the address off: ${goTo('restore --back', from)}`,
+      );
     });
     try {
       await stepper(say, run, '')('Stopping the server that is here', [], async () => {
@@ -866,7 +957,10 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
               (problem: Error) => problem.message,
             )
           : `The server that is here is stopped, as it was. Start it: ${goTo('up', from)}`;
-        throw new CliError(`${(error as Error).message}\n\nNothing was changed. ${again}`);
+        const its = await partNow();
+        throw new CliError(
+          `${(error as Error).message}\n\nNothing was changed${its && ' but the orchestration part'}. ${again}${its}`,
+        );
       }
     }
   } finally {
@@ -886,5 +980,6 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
   say(`
 This is the server in ${files} again, with everything up to ${inUtc(moment)}, when it stopped.
 What was saved since then is in the other one, in ${from}. Go to that one again: ${goTo('restore --back', files)}`);
+  if (part.isHere() && !settingsIn(files)?.orchestration) say(partStays(goTo('up', files)));
   return 0;
 }

@@ -47,7 +47,7 @@ import { readUpkeep, saveUpkeep } from '../connect/update.ts';
 import { withLockSync } from '../credentials.ts';
 import { clearDevice, type Device, readDevice, saveDevice } from '../device.ts';
 import { forgetMail, makeMail } from '../messages/mail.ts';
-import { hookCommand, PRIVATE, SHARED } from './init.ts';
+import { contextHooks, hookCommand, PRIVATE, SHARED } from './init.ts';
 
 const USAGE =
   'Usage: onebrain connect [<link>] [--share-captures | --no-share-captures] [--no-update]';
@@ -306,10 +306,7 @@ async function setUp(
   const noBash = areOn('claude-code') ? gitBashNote(hooked, io.env, flags.platform) : null;
   each(hooked, 'hooks', (folder) => {
     const { client, env } = folder;
-    const hooks = {
-      start: run(client, `context --hook ${client}`),
-      prompt: run(client, `recall --hook ${client}`),
-    };
+    const hooks = contextHooks(client, flags.platform, node, cli);
     clients[client].installContextHooks?.(home, hooks, env);
     // Those of an earlier connect go where they are for nothing, or cannot run: each would fail after
     // every tool call.

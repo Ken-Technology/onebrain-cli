@@ -20,8 +20,10 @@ import { beginHere } from '../src/capture/connection.ts';
 import { setMark } from '../src/capture/private.ts';
 import { knownSettings } from '../src/capture/settings.ts';
 import { captureStatus, readSessions } from '../src/capture/state.ts';
+import { EACH_LOOK } from '../src/capture/sync.ts';
 import { syncCaptures } from '../src/commands/capture.ts';
 import { handleHook } from '../src/commands/init.ts';
+import privateCommand from '../src/commands/private.ts';
 import { captureLines } from '../src/commands/status.ts';
 import { type FakeReply, fakeApi, testIo } from './helpers.ts';
 
@@ -300,12 +302,14 @@ describe('a day of sessions of every kind', () => {
     expect(m.sources().filter(({ own }) => own)).toEqual([]);
   });
 
-  const killedAnywhere = async (quarter: number) => {
+  const killedAnywhere = async (quarter: number, { signal }: { signal: AbortSignal }) => {
     /**
      * Runs the day, and kills the sender at its nth step: before a write of a state or a request, or
      * with `answered` when the server has the request, and its answer is lost.
      */
     const run = async (nth: number, answered: boolean) => {
+      // Over its limit it ends, before it kills the sender of the next test, which runs by then.
+      signal.throwIfAborted();
       const m = machine();
       planDay(m);
       const requests: number[] = [];
@@ -340,6 +344,7 @@ describe('a day of sessions of every kind', () => {
       try {
         for (let ended = false; !ended; ) {
           await m.sync(() => {
+            signal.throwIfAborted();
             if (dead) throw new Killed();
           });
           ended = !dead && m.left() === 0;
@@ -365,7 +370,7 @@ describe('a day of sessions of every kind', () => {
   };
   // Each kill is a day of its own, 71 in all, so four tests share them. Under one limit of a minute they
   // took 45 seconds on a busy machine, and more than the minute in 14 of CI's 268 jobs (DEV-35565).
-  it.each([1, 2, 3, 4])(
+  it.for([1, 2, 3, 4])(
     'arrives once, wherever the sender is killed (%i of 4)',
     { timeout: 60_000 },
     killedAnywhere,
@@ -566,12 +571,13 @@ describe('how long a session rests', () => {
     // A machine with many sessions: each look at them all costs processor time.
     const run = async (captureQuietMinutes: number | null, minutes: number) => {
       const m = machine({ captureQuietMinutes });
-      const { readdirSync: list } = fs;
+      const { existsSync: isThere } = fs;
       let looks = 0;
-      vi.spyOn(fs, 'readdirSync').mockImplementation(((path: string, options?: never) => {
-        if (String(path).endsWith('sessions')) looks += 1;
-        return list(path, options);
-      }) as never);
+      // Each look asks for this file, and nothing else does.
+      vi.spyOn(fs, 'existsSync').mockImplementation((path) => {
+        if (String(path).endsWith(EACH_LOOK)) looks += 1;
+        return isThere(path);
+      });
       syncBuiltinESMExports();
       try {
         await add(m, 'q1', 'Stop');
@@ -586,6 +592,7 @@ describe('how long a session rests', () => {
       const [[at] = [0]] = times(m);
       expect(at).toBeGreaterThanOrEqual(minutes * 60);
       expect(at).toBeLessThanOrEqual(minutes * 60 + 5);
+      expect(looks).toBeGreaterThan(0);
       return looks;
     };
     const without = await run(null, 0.5);
@@ -1123,5 +1130,112 @@ describe('one session in several files', () => {
     await m.sync();
     expect(m.lines()).toEqual({ x: ['x1', 'x2', 'x3'] });
     expect(existsSync(away)).toBe(false);
+  });
+});
+
+// What decides who a line goes to may be gone within the minute: the mark of a folder, the folder itself, the
+// other file of the session. The sender finds a line within 5 seconds and notes that then, on a machine that
+// knows 30,000 sessions too. With the real hook and the real onebrain private.
+describe('a session at rest that goes on with no hook, while another one keeps the sender at work', () => {
+  const AGAIN = 163;
+  const pathOf = (m: Machine, id: string) => join(m.home, `.claude/projects/-work-app/${id}.jsonl`);
+  /** Where each line of session a went, by its id. */
+  const wentTo = (m: Machine) =>
+    Object.fromEntries(
+      m
+        .sources()
+        .filter(({ ref }) => ref.startsWith('claude-code:a'))
+        .flatMap(({ own, lines }) =>
+          lines.map((one) => [JSON.parse(one).uuid, own ? 'private' : 'team']),
+        ),
+    );
+  /** Session a ended at second 2, and another one has a hook every 10 seconds. */
+  const start = () => {
+    const m = machine();
+    const app = m.folder('work/app');
+    const other = m.folder('work/other');
+    m.at(1, () => m.write(pathOf(m, 'a'), claude('a1', app)));
+    m.at(2, () => m.hook('claude-code', 'a', pathOf(m, 'a'), app, 'SessionEnd'));
+    m.at(3, () => m.write(pathOf(m, 'live'), claude('live1', other)));
+    for (let second = 4; second <= AGAIN + 100; second += 10) {
+      m.at(second, () => m.hook('claude-code', 'live', pathOf(m, 'live'), other));
+    }
+    return { m, app };
+  };
+  const run = async (m: Machine) => {
+    await m.skip();
+    await m.sync();
+    expect(m.left()).toBe(0);
+  };
+
+  it('goes to the team though the worktree it ran in is deleted 20 seconds later', async () => {
+    const { m, app } = start();
+    setMark(m.home, m.folder('work/mine'), 'private'); // then a folder nobody can ask may be that one
+    const tree = join(m.home, 'work/tree');
+    m.at(AGAIN - 1, () => mkdirSync(tree));
+    m.at(AGAIN, () => m.write(pathOf(m, 'a'), claude('a2', app) + claude('a3', tree)));
+    m.at(AGAIN + 20, () => rmSync(tree, { recursive: true }));
+    m.at(AGAIN + 90, () => m.write(pathOf(m, 'a'), claude('a4', app)));
+    await run(m);
+    expect(wentTo(m)).toEqual({ a1: 'team', a2: 'team', a3: 'team', a4: 'team' });
+  });
+
+  it('goes as private though the mark of its folder is taken off 40 seconds later', async () => {
+    const { m, app } = start();
+    const mark = (args: string[]) => privateCommand.run(args, { ...m.io, cwd: app });
+    m.at(AGAIN - 2, () => mark([app]));
+    m.at(AGAIN, () => m.write(pathOf(m, 'a'), claude('a2', app)));
+    m.at(AGAIN + 40, () => mark(['--off', app]));
+    await run(m);
+    expect(wentTo(m)).toEqual({ a1: 'team', a2: 'private' });
+  });
+
+  it('goes to its own team though another sign-in takes the session up 40 seconds later', async () => {
+    const { m, app } = start();
+    const { api } = fakeApi({});
+    const env = { ...m.io.env, ONEBRAIN_API_KEY: ['ob', 'other'].join('_') };
+    const { io: other } = testIo({ api, home: m.home, env });
+    beginHere(other);
+    m.at(AGAIN, () => m.write(pathOf(m, 'a'), claude('a2', app)));
+    m.at(AGAIN + 40, async () => {
+      const input = {
+        hook_event_name: 'SessionStart',
+        session_id: 'a',
+        transcript_path: pathOf(m, 'a'),
+        cwd: app,
+      };
+      const readStdin = async () => JSON.stringify(input);
+      await handleHook(['claude-code', '--shared'], { ...other, readStdin }, () => {});
+    });
+    m.at(AGAIN + 45, () => m.write(pathOf(m, 'a'), claude('a3', app)));
+    await run(m);
+    expect(wentTo(m)).toEqual({ a1: 'team', a2: 'team' }); // what comes after is the other one's
+  });
+
+  it('goes as private though the private copy that another sign-in noted is deleted before that', async () => {
+    const { m, app } = start();
+    const mine = m.folder('work/mine');
+    setMark(m.home, mine, 'private');
+    const copy = join(m.home, '.claude-b/projects/-work-mine/a.jsonl');
+    const env = { ...m.io.env, ONEBRAIN_API_KEY: ['ob', 'other'].join('_') };
+    // It goes on, so its line waits 30 seconds.
+    m.at(AGAIN - 1, () => m.hook('claude-code', 'a', pathOf(m, 'a'), app));
+    m.at(AGAIN, () => m.write(pathOf(m, 'a'), claude('a2', app)));
+    m.at(AGAIN + 4, async () => {
+      mkdirSync(dirname(copy), { recursive: true });
+      copyFileSync(pathOf(m, 'a'), copy);
+      m.write(copy, claude('b1', mine));
+      const input = {
+        hook_event_name: 'Stop',
+        session_id: 'a',
+        transcript_path: copy,
+        cwd: mine,
+      };
+      const readStdin = async () => JSON.stringify(input);
+      await handleHook(['claude-code', '--shared'], { ...m.io, env, readStdin }, () => {});
+    });
+    m.at(AGAIN + 23, () => rmSync(copy));
+    await run(m);
+    expect(wentTo(m)).toEqual({ a1: 'team', a2: 'private' });
   });
 });

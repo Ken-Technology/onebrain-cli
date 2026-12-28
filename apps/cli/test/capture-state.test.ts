@@ -1,25 +1,27 @@
 import { spawnSync } from 'node:child_process';
-import {
+import fs, {
   appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addSession,
   captureStatus,
+  followSessions,
   readSessions,
   registerSession,
-  type SeenFiles,
   type SessionState,
   saveSession,
   saveStopped,
@@ -138,41 +140,331 @@ describe('readSessions', () => {
   });
 });
 
-describe('readSessions with what it saw before', () => {
-  const file = () => join(folder(), readdirSync(folder())[0] as string);
-  /** Writes the state file in place, so that it looks as old as `at` says. */
-  const put = (state: SessionState, at: number) => {
-    writeFileSync(file(), JSON.stringify(state));
-    utimesSync(file(), at / 1000, at / 1000);
+describe('followSessions', () => {
+  let clock = 0;
+  let sessions: ReturnType<typeof followSessions> | undefined;
+  const follow = () => {
+    sessions?.close();
+    sessions = followSessions(home, () => clock);
+    return sessions;
+  };
+  /** What it answers now, as the ids of the sessions with how far each was sent. */
+  const read = async (all?: boolean) =>
+    ((await sessions?.read(all)) ?? [])
+      .map(({ sessionId, offset }) => `${sessionId}${offset}`)
+      .sort();
+  /** Which state files were asked for their size and time by what `run` does. */
+  const asked = async (run: () => Promise<unknown>) => {
+    const stat = vi.spyOn(fs, 'statSync');
+    syncBuiltinESMExports();
+    try {
+      await run();
+      const names = stat.mock.calls.map(([file]) => String(file));
+      return names.filter((file) => file.startsWith(`${folder()}/`)).length;
+    } finally {
+      stat.mockRestore();
+      syncBuiltinESMExports();
+    }
+  };
+  /** The system says of the folder only what the test does. */
+  const watchIs = (watch: (tell: (name: string | null) => void) => unknown) => {
+    vi.spyOn(fs, 'watch').mockImplementation(((
+      _: string,
+      on: (e: string, n: string | null) => void,
+    ) => {
+      watch((name) => on('rename', name));
+      const watcher = { on: () => watcher, close: () => {} };
+      return watcher;
+    }) as never);
+    syncBuiltinESMExports();
+  };
+  const fileOf = (id: string) => {
+    const names = readdirSync(folder()).filter((name) => name.endsWith('.json'));
+    const its = names.find(
+      (name) => JSON.parse(readFileSync(join(folder(), name), 'utf8')).sessionId === id,
+    );
+    return join(folder(), its as string);
   };
 
-  it('reads a file again only when its size or its time changed', () => {
-    const seen: SeenFiles = new Map();
-    const at = Date.now() - 60_000;
-    registerSession(home, session('a'));
-    const state = { ...only(), offset: 1 };
-    const offsets = () => readSessions(home, seen).map((one) => one.offset);
-    put(state, at);
-    expect(offsets()).toEqual([1]);
-    put({ ...state, offset: 2 }, at);
-    expect(offsets()).toEqual([1]); // it was not opened
-    put({ ...state, offset: 3 }, at + 10_000);
-    expect(offsets()).toEqual([3]);
-    put({ ...state, offset: 40 }, at + 10_000);
-    expect(offsets()).toEqual([40]);
-    rmSync(file());
-    expect(offsets()).toEqual([]);
+  /** Writes how far a session was sent into its state file in place, so that it looks as old as `at` says. */
+  const putter = (id: string) => {
+    const file = fileOf(id);
+    return (offset: number, at: number) => {
+      const text = readFileSync(file, 'utf8').replace(/"offset":\d+/, `"offset":${offset}`);
+      writeFileSync(file, text);
+      utimesSync(file, at / 1000, at / 1000);
+    };
+  };
+  const unwatched = () =>
+    watchIs(() => {
+      throw Object.assign(new Error('too many'), { code: 'EMFILE' });
+    });
+
+  beforeEach(() => {
+    clock = Date.now();
+    for (const id of ['a', 'b', 'c']) registerSession(home, session(id));
+  });
+  afterEach(() => {
+    sessions?.close();
+    vi.restoreAllMocks();
+    syncBuiltinESMExports();
   });
 
-  it('reads one written just now again: it may change within the same tick', () => {
-    const seen: SeenFiles = new Map();
+  it.runIf(process.platform === 'linux')('asks only the state files that changed', async () => {
+    const { read: list } = follow();
+    await list();
+    await list(); // those written just now are read twice
+    const before = await list();
+    expect(await asked(list)).toBe(0);
+    expect(await list()).toBe(before); // the same list, as nothing changed
+    updateSession(home, session('b').path, { offset: 7 });
+    expect(await asked(list)).toBeLessThanOrEqual(2);
+    expect(await read()).toEqual(['a0', 'b7', 'c0']);
+    // One that did not change is the same object: the sender knows it again by that.
+    const after = await list();
+    expect(before.filter((state) => after.includes(state))).toHaveLength(2);
+  });
+
+  it('gives them in the order of the folder, also one that came, or came back, since', async () => {
+    const { read: list } = follow();
+    const inOrder = async () => {
+      const ids = (await list()).map(({ sessionId }) => sessionId);
+      expect(ids).toEqual(readSessions(home).map(({ sessionId }) => sessionId));
+      return ids.length;
+    };
+    expect(await inOrder()).toBe(3);
+    for (let n = 0; n < 12; n++) {
+      registerSession(home, session(`new-${n}`));
+      expect(await inOrder()).toBe(4 + n);
+    }
+    // Of two files of one session, the order says which counts first: a file that was broken for a while
+    // stands where it stood.
+    for (const id of ['a', 'new-3', 'new-7']) {
+      const file = fileOf(id);
+      const whole = readFileSync(file);
+      writeFileSync(file, '{');
+      expect(await inOrder()).toBe(14);
+      writeFileSync(file, whole);
+      expect(await inOrder()).toBe(15);
+    }
+  });
+
+  it('finds what any process writes, replaces, writes in place and removes', async () => {
+    follow();
+    expect(await read()).toEqual(['a0', 'b0', 'c0']);
+    addSession(home, { ...(readSessions(home)[0] as SessionState), ...session('d'), offset: 4 });
+    expect(await read()).toEqual(['a0', 'b0', 'c0', 'd4']);
+    updateSession(home, session('a').path, { offset: 1 });
+    rmSync(fileOf('b'));
+    expect(await read()).toEqual(['a1', 'c0', 'd4']);
+    const file = fileOf('c');
+    const whole = readFileSync(file, 'utf8');
+    writeFileSync(file, whole.slice(0, 20)); // half of it, by hand
+    expect(await read()).toEqual(['a1', 'd4']);
+    writeFileSync(file, whole.replace('"offset":0', '"offset":9'));
+    expect(await read()).toEqual(['a1', 'c9', 'd4']);
+  });
+
+  it('finds a second change within the same tick, of the same size', async () => {
+    follow();
+    const put = putter('a');
+    const at = Date.now() - 60_000;
+    put(1, at);
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+    put(2, at);
+    // In place, and with its old time: only the system can tell.
+    expect(await read()).toEqual([process.platform === 'linux' ? 'a2' : 'a1', 'b0', 'c0']);
+  });
+
+  it('asks each file where the folder cannot be watched', async () => {
+    unwatched();
+    follow();
+    await read();
+    updateSession(home, session('a').path, { offset: 1 });
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+  });
+
+  it('reads a file that it asks again only when its size or its time changed', async () => {
+    unwatched();
+    follow();
+    const put = putter('a');
+    const at = Date.now() - 60_000;
+    put(1, at);
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+    put(2, at);
+    expect(await read()).toEqual(['a1', 'b0', 'c0']); // it was not opened
+    put(3, at + 10_000);
+    expect(await read()).toEqual(['a3', 'b0', 'c0']);
+    put(40, at + 10_000);
+    expect(await read()).toEqual(['a40', 'b0', 'c0']);
+    rmSync(fileOf('a'));
+    expect(await read()).toEqual(['b0', 'c0']);
+  });
+
+  it('reads one written just now again: it may change within the same tick', async () => {
+    unwatched();
+    follow();
+    const put = putter('a');
     const at = Date.now();
+    put(1, at);
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+    put(2, at);
+    expect(await read()).toEqual(['a2', 'b0', 'c0']);
+  });
+
+  it('asks each file, and goes on, when the watch ends with an error', async () => {
+    const watched: fs.FSWatcher[] = [];
+    const { watch } = fs;
+    vi.spyOn(fs, 'watch').mockImplementation(((dir: string, on: never) => {
+      const watcher = watch(dir, on);
+      watched.push(watcher);
+      return watcher;
+    }) as never);
+    syncBuiltinESMExports();
+    follow();
+    for (let n = 0; n < 3; n++) await read();
+    updateSession(home, session('a').path, { offset: 1 });
+    // With nobody to hear it this would end the sender. Nothing is told after it.
+    for (const watcher of watched) watcher.emit('error', new Error('the disk is gone'));
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+    updateSession(home, session('a').path, { offset: 2 });
+    expect(await read()).toEqual(['a2', 'b0', 'c0']);
+    // Not where the system is not trusted to tell at once: there it never watched.
+    expect(watched).toHaveLength(process.platform === 'linux' ? 2 : 0);
+  });
+
+  it('asks each file when the folder changed and nothing was said of it', async () => {
+    watchIs(() => {}); // as on a drive of the network: another machine writes
+    follow();
+    await read();
+    updateSession(home, session('a').path, { offset: 1 });
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+  });
+
+  it('asks each file in a folder that other machines write to, whatever it is told of this one', async () => {
+    let say = (_: string | null) => {};
+    watchIs((tell) => {
+      say = tell;
+    });
+    const type = 0x6969; // NFS
+    vi.spyOn(fs, 'statfsSync').mockImplementation((() => ({ type })) as never);
+    syncBuiltinESMExports();
+    follow();
+    await read();
+    await read();
+    // Another machine notes that a session is private, and this one writes something at the same time.
+    updateSession(home, session('a').path, { private: true });
+    say('another.json');
+    const states = (await sessions?.read()) ?? [];
+    expect(states.map((state) => [state.sessionId, state.private]).sort()).toEqual([
+      ['a', true],
+      ['b', false],
+      ['c', false],
+    ]);
+  });
+
+  it('asks each file after more changes than the system keeps', { timeout: 60_000 }, async () => {
+    follow();
+    await read();
+    await read();
+    // Linux keeps 16,384 for who watches, and these are two each.
+    for (let n = 0; n < 9_000; n++) writeFileSync(join(folder(), `.more-${n}`), 'x');
+    updateSession(home, session('a').path, { offset: 1 });
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+  });
+
+  it('asks again for one written just now that could not be read, as the disk or the system failed', async () => {
+    const file = fileOf('a');
+    const readFile = fs.readFileSync;
+    let failing = 1;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((path: string, how: 'utf8') => {
+      if (path === file && failing-- > 0)
+        throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' });
+      return readFile(path, how);
+    }) as never);
+    syncBuiltinESMExports();
+    follow();
+    expect(await read()).toEqual(['b0', 'c0']); // the first time, when it asks each file
+    expect(await read()).toEqual(['a0', 'b0', 'c0']);
+    updateSession(home, session('a').path, { offset: 1 });
+    failing = 1; // and of one that it is told of
+    expect(await read()).toEqual(['b0', 'c0']);
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+  });
+
+  it('asks each file again when the folder could not be listed', async () => {
+    follow();
+    await read();
+    const list = vi.spyOn(fs, 'readdirSync').mockImplementation(() => {
+      throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' });
+    });
+    syncBuiltinESMExports();
+    expect(await read(true)).toEqual([]);
+    list.mockRestore();
+    syncBuiltinESMExports();
+    expect(await read()).toEqual(['a0', 'b0', 'c0']);
+  });
+
+  it('asks each file when it is told that something changed, and not what', async () => {
+    let say = (_: string | null) => {};
+    watchIs((tell) => {
+      say = tell;
+    });
+    follow();
+    await read();
+    await read();
+    updateSession(home, session('a').path, { offset: 1 });
+    say(null);
+    expect(await read()).toEqual(['a1', 'b0', 'c0']);
+    // Of the folder itself: another one is in its place.
+    updateSession(home, session('a').path, { offset: 2 });
+    say('sessions');
+    expect(await read()).toEqual(['a2', 'b0', 'c0']);
+  });
+
+  it.runIf(process.platform === 'linux')(
+    'asks each file once a minute, for what it was not told',
+    async () => {
+      let say = (_: string | null) => {};
+      watchIs((tell) => {
+        say = tell;
+      });
+      follow();
+      await read();
+      await read();
+      updateSession(home, session('a').path, { offset: 1 });
+      say('another.json'); // something is told, and not all: more at once than the system keeps
+      expect(await read()).toEqual(['a0', 'b0', 'c0']);
+      clock += 59_000;
+      expect(await read()).toEqual(['a0', 'b0', 'c0']);
+      clock += 1_000;
+      expect(await read()).toEqual(['a1', 'b0', 'c0']);
+      // A clock that was set back does not make the next minute a long one.
+      updateSession(home, session('a').path, { offset: 2 });
+      say('another.json');
+      clock -= 3_600_000;
+      expect(await read()).toEqual(['a2', 'b0', 'c0']);
+    },
+  );
+
+  it('goes on with the folder that is there once it was made, or made anew', async () => {
+    rmSync(folder(), { recursive: true });
+    follow();
+    expect(await read()).toEqual([]);
     registerSession(home, session('a'));
-    const state = { ...only(), offset: 1 };
-    put(state, at);
-    expect(readSessions(home, seen)).toEqual([state]);
-    put({ ...state, offset: 2 }, at);
-    expect(readSessions(home, seen)).toEqual([{ ...state, offset: 2 }]);
+    expect(await read()).toEqual(['a0']);
+    renameSync(folder(), `${folder()}.old`);
+    registerSession(home, session('b'));
+    expect(await read()).toEqual(['b0']);
+    updateSession(home, session('b').path, { offset: 3 });
+    expect(await read()).toEqual(['b3']);
+  });
+
+  it('asks each file when it is asked for that', async () => {
+    follow();
+    await read();
+    await read();
+    expect(await asked(() => read(true))).toBeGreaterThanOrEqual(3);
   });
 });
 

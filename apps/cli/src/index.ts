@@ -56,6 +56,11 @@ function write(stream: NodeJS.WriteStream, out: string): void {
 if (isEntry(process.argv[1], import.meta.url)) {
   const { args, workspace } = splitGlobalFlags(process.argv.slice(2));
   const isHook = isWaitedFor(args);
+  // The recall that nobody waits for: no client's limit ends it, so it sets its own end first of all,
+  // outside what it does (recall-late.ts). No hook that is waited for reads that file here.
+  if (isHook && args[0] === 'recall' && process.env.ONEBRAIN_RECALL_UNWAITED) {
+    (await import('./recall-late.ts')).unwaited.ends();
+  }
   // Whatever goes wrong in a hook, the prompt goes on: an exit code would be shown, or stop it.
   if (isHook) process.on('uncaughtException', leave);
   let stdin: Promise<string> | undefined;
@@ -105,11 +110,18 @@ if (isEntry(process.argv[1], import.meta.url)) {
     await (await import('./capture/early.ts')).noteEarly(args, input, io, target);
   };
   const noted = isHook ? noteStart().catch(() => {}) : undefined;
+  // What a prompt started to hold a connection for the next ones (KEEP in recall-line.ts).
+  const isKeeper = args[0] === 'recall' && args[1] === '--keep-line';
   const quick =
-    args[0] === 'recall'
-      ? await (await import('./recall-quick.ts')).quickRecall(args.slice(1), io)
+    args[0] === 'recall' && !isKeeper
+      ? await (await import('./recall-quick.ts')).quickRecall(
+          args.slice(1),
+          io,
+          process.argv.slice(1),
+        )
       : null;
-  if (quick !== null) {
+  if (isKeeper) await (await import('./recall-keep.ts')).keepLine(io, args[2] ?? '');
+  else if (quick !== null) {
     if (isRead) await noted; // else nobody closes stdin, and the time is over
     process.stdout.write(quick, leave); // gone once it is written
   } else {

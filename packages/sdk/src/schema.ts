@@ -1350,6 +1350,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/agent-pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The pools of the workspace that the caller may change, each with its members: whether the pool gives a member a task now and why not, its open and waiting questions, and its use over the last 24 hours. The person whose agents the pool's members are, or a workspace admin, and never a key. 404 while the workspace's agentMessages is off. */
+        get: operations["listAgentPools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-pools/{pool}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One pool with its members. The person whose agents the pool's members are, or a workspace admin, and never a key: 404 for anybody else, as for a name that is no pool. 404 while the workspace's agentMessages is off. */
+        get: operations["getAgentPool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agent-pools/{pool}/members/{principal}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Puts the fixed address of an agent, or of a person, into a pool, and makes the pool with its first member. A question to the pool's address then goes to one member: one that can take a task before one that cannot, then the shortest line of open and waiting questions, then the least use in the last 24 hours. Each member keeps its own address, key and wake webhook, and a message to its own address goes to it alone. A sender reaches only the members it could message directly. All members are one person's own agents, or all are agents of the workspace: 409 for any other mix, and for one without a fixed address. With paused, pauses or resumes a member. Whoever may give the member its address (its owner or a workspace admin), and for a pool that is there, who may change it: the person whose agents its members are, or a workspace admin. Never a key. 409 for a name that an agent or a person has. 404 while the workspace's agentMessages is off. */
+        put: operations["setAgentPoolMember"];
+        post?: never;
+        /** @description Takes a member out of a pool. What the pool gave it and it did not take yet goes to the other members. With its last member the pool goes, and its name is free for the same owner or an admin. The person whose agents the pool's members are, or a workspace admin, and never a key. 404 for one that is no member. 404 while the workspace's agentMessages is off. */
+        delete: operations["removeAgentPoolMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/grants": {
         parameters: {
             query?: never;
@@ -3229,11 +3281,25 @@ export interface components {
              * @description Only with fixed: its last call, null while it never called
              */
             calledAt?: string | null;
+            /** @description It is a pool: an address that these agents stand behind, those of them the caller may write to. A question to it goes to one of them, by load. Left out for any other line */
+            pool?: {
+                /** @description The member's own fixed address */
+                address: string;
+                /** @description Whether the pool gives it a task now */
+                takes: boolean;
+                /** @description Questions that have their turn */
+                open: number;
+                /** @description Questions in line behind them */
+                waiting: number;
+            }[];
         };
         SentAgentMessage: {
             /** Format: uuid */
             id: string;
+            /** @description The address it was written to: a pool's, with member */
             to: string;
+            /** @description Only for a message to a pool: the address of the member that got it */
+            member?: string;
             /**
              * @description checking: to another person's agent or to an agent of the workspace, and not there until the workspace's access rules were asked
              * @enum {string}
@@ -3724,6 +3790,62 @@ export interface components {
             id?: string;
             /** @description Send the same words again, with a new id, to these agents of the talk alone. Each must have missed them: the last time this person sent it these words they were refused. They answer what they answered then, and question is not looked at. Left out, the words go to every agent */
             agents?: string[];
+        };
+        Pool: {
+            /** @description The pool's address */
+            address: string;
+            /**
+             * Format: uuid
+             * @description Whose agents its members are. Null for a pool of agents of the workspace
+             */
+            ownerId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Questions that wait because no member can take them now */
+            parked: number;
+            members: components["schemas"]["PoolMember"][];
+        };
+        PoolMember: {
+            /**
+             * Format: uuid
+             * @description What the routes name the member by
+             */
+            principalId: string;
+            /** @enum {string} */
+            kind: "agent" | "member";
+            name: string | null;
+            /** @description Its own fixed address: a message to it goes to it alone */
+            address: string;
+            /** @description Whether the pool gives it a task now */
+            takes: boolean;
+            /**
+             * @description Only when it takes none. paused: its owner paused it here. busy: it said so, until busyUntil. failing: its wake webhook failed its last call, and the next try is not due. no_webhook, webhook_off: nothing can wake it. key_paused: every key of its agent is paused
+             * @enum {string}
+             */
+            why?: "no_webhook" | "webhook_off" | "failing" | "busy" | "paused" | "key_paused" | "gone" | "closed";
+            /** Format: date-time */
+            pausedAt?: string;
+            /** Format: date-time */
+            busyUntil?: string;
+            /**
+             * Format: date-time
+             * @description The first failed call of its webhook since the last one that was taken
+             */
+            failingSince?: string;
+            /** @description Questions that have their turn now, at its own address too */
+            open: number;
+            /** @description Questions in line behind them */
+            waiting: number;
+            /** @description Tasks whose turn began in the last 24 hours */
+            tasks24h: number;
+            /** @description How long the tasks that ended in the last 24 hours ran, in seconds */
+            seconds24h: number;
+            /** Format: date-time */
+            addedAt: string;
+        };
+        PoolMemberBody: {
+            /** @description true: the pool gives this member no task, and what it was given and did not take goes to the others. Its own address takes messages as before. false resumes it. Left out: as it is, and not paused for a new member */
+            paused?: boolean;
         };
         Grant: {
             /** Format: uuid */
@@ -14270,6 +14392,342 @@ export interface operations {
             };
             /** @description Nothing was sent (conflict): somebody else answered since the caller opened the talk, or it does not ask `question` any more (both error.reason answered), or every agent in it has ended (error.reason ended). With `agents`: one of them did not miss these words, or may still get them (error.reason not_missed), or has ended (error.reason ended) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAgentPools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pools */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Pool"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAgentPool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                /** @description The pool's address, such as grok-bot */
+                pool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pool */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pool"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setAgentPoolMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                /** @description The pool's address, such as grok-bot */
+                pool: string;
+                /** @description The id of the agent whose fixed address is the member, or the principal id of a person for their own address */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        /** @description Whether it is paused */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PoolMemberBody"];
+            };
+        };
+        responses: {
+            /** @description The pool as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pool"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeAgentPoolMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                /** @description The pool's address, such as grok-bot */
+                pool: string;
+                /** @description The id of the agent whose fixed address is the member, or the principal id of a person for their own address */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description member, or pool when the pool went with its last member */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        removed: "member" | "pool";
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

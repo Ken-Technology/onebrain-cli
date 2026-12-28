@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { hookInput, hookOutput, oneLine, scopeFlags } from './hook.ts';
+import { hookInput, hookOutput, oneLine, scopeFlags, typedWords } from './hook.ts';
 import { quietPrompt } from './recall-quiet.ts';
 import { type BadScope, isClosed, scopeFor } from './scope.ts';
 
@@ -124,6 +124,16 @@ function startOf(prompt: string): string {
   return start.slice(0, Math.max(0, start.lastIndexOf(' '), start.lastIndexOf('\n')));
 }
 
+/**
+ * A hook's input with only what recallAsk reads of it, and no more of the prompt than startOf keeps: for
+ * a process that asks for the same prompt again (recall-late.ts). Under 64 KB, whatever was pasted.
+ */
+export function hookAgain(raw: string | null): string {
+  const { prompt, cwd } = hookInput(raw);
+  // The typed words before the cut: a long notice in front of them would leave none.
+  return JSON.stringify({ prompt: prompt && typedWords(prompt).slice(0, LOOKED_MAX + 1), cwd });
+}
+
 /** The search, its query as it was typed (startOf), or what to print with no question asked. */
 export type RecallAsk =
   | { body: { query: string; limit: number; scope?: string[] }; print?: undefined }
@@ -139,7 +149,7 @@ export async function recallAsk(
   },
 ): Promise<RecallAsk> {
   const input = values.hook ? hookInput(await io.readStdin()) : { prompt: null, cwd: null };
-  const prompt = words.join(' ') || input.prompt || '';
+  const prompt = typedWords(words.join(' ') || input.prompt || '');
   // No subject of its own: no request at all, so no wait.
   if (quietPrompt(queryOf(prompt))) return { print: '' };
   const cwd = input.cwd ?? io.cwd;

@@ -23,7 +23,7 @@ import { program } from '../src/server/program.ts';
 import type { Ask } from '../src/server/settings.ts';
 import { type Around, up } from '../src/server/up.ts';
 import { type Answer, CONNECT, cap, FAKE, GB, PAGE, WELL } from './support/fake-docker.ts';
-import { BOX, leads, onNet, SERVED, tailscaleCalls } from './support/fake-tailscale.ts';
+import { BOX, leads, NAMED, onNet, SERVED, tailscaleCalls } from './support/fake-tailscale.ts';
 
 // `onebrain server up` against a `docker` that only writes down how it was called: the order of the
 // steps, what a second run keeps, and what each failure leaves behind.
@@ -1019,7 +1019,8 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     cutOff(alone, {});
     tailscaleCalls(bin);
     expect(await run('--domain', ''), err).toBe(0);
-    expect(tailscaleCalls(bin)).toEqual(['serve status --json', OFF]);
+    // Between the two it asks which name this machine has today: the command acts on that one alone.
+    expect(tailscaleCalls(bin)).toEqual(['serve status --json', 'status --json', OFF]);
     expect(leads(bin)).toEqual({});
     expect(settings().domain).toBeNull();
     expect(file('compose.yml')).toContain('"127.0.0.1:8787:8787"');
@@ -1190,15 +1191,18 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     // Tailscale refuses: the server stops all the same, and the person reads what is left.
     onNet(bin, { [OFF]: { code: 1, err: 'serve config denied\n' } }, { keeps: true, among: true });
     calls();
-    expect(await other('down'), err).toBe(0);
+    // And the command does not end well: whoever goes on after it would not know of the address.
+    expect(await other('down')).toBe(1);
     expect(err).toMatch(
       /may still be on your tailnet[\s\S]*serve config denied[\s\S]*This takes it off: tailscale serve --https=443 --set-path=\/ off\n$/,
     );
     expect(err).toContain(
       `Tailscale did not take https://${BOX} off your tailnet, where it leads to http://127.0.0.1:8787:\n`,
     );
+    expect(out).toContain('One Brain is stopped. Its data stays. Start it again');
     expect(out).not.toContain('tailnet');
     expect(calls()).toContain('down');
+    expect(leads(bin)).toEqual(at(8787));
     // Another program's address on that port is not the server's to take.
     onNet(bin, { 'serve status --json': { out: SERVED('http://127.0.0.1:3000') } });
     tailscaleCalls(bin);
@@ -1210,11 +1214,147 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     leads(bin, {});
     expect(await run(), err).toBe(0);
     rmSync(join(bin, 'tailscale'));
-    expect(await other('down'), err).toBe(0);
+    expect(await other('down')).toBe(1);
     expect(err).toMatch(/may still be on your tailnet[\s\S]*Tailscale does not say what it serves/);
     expect(told()).toEqual(note(8787));
     expect(leads(bin)).toEqual(at(8787));
   });
+
+  // The machine has another name on its tailnet than when the address went on. Tailscale's own command
+  // changes what is under today's name alone.
+  const NEW = 'desk.example-net.ts.net';
+  const MOVED = 'text:This address has moved.';
+  const renamed = (answers = {}) =>
+    onNet(bin, { 'status --json': NAMED(NEW), ...answers }, { keeps: true, among: true });
+  const KEPT = `https://${BOX} leads nowhere any more, and Tailscale still has it written down: this machine is ${NEW} on your tailnet now`;
+  const RESET =
+    'This takes off everything that this machine serves on your tailnet, of other programs too: tailscale serve reset';
+
+  it('takes the address off under the name that the machine had when it went on', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    renamed();
+    tailscaleCalls(bin);
+    expect(await other('down'), err).toBe(0);
+    // Nothing is under the new name: a line goes there for a moment, and the port closes with it.
+    expect(changes()).toEqual([`serve --bg --https=443 --set-path=/ ${MOVED}`, OFF]);
+    expect(leads(bin)).toEqual({});
+    expect(out).toContain(` https://${BOX} is off your tailnet until then. Start it again`);
+    // What Tailscale keeps of it is said, with what takes it out, and it stays written down as its own.
+    expect(err).toContain(KEPT);
+    expect(err).toContain(`It leads to http://127.0.0.1:8787 again as soon as`);
+    expect(err).toContain(RESET);
+    expect(err).not.toContain('--set-path=/ off');
+    expect(told()).toEqual(note(8787));
+    // The server cannot have a name that is not this machine's. Under the new one it is published, and
+    // what the old name still has leads on with it: both are its own, and both go when it stops.
+    expect(await run()).toBe(1);
+    expect(err).toContain(`This machine is ${NEW} on its tailnet, and not ${BOX}.`);
+    expect(await run('--domain', NEW), err).toBe(0);
+    const here = { domain: NEW, port: 443, to: 'http://127.0.0.1:8787' };
+    expect(told()).toEqual({ ...here, also: [note(8787)] });
+    expect(leads(bin)).toEqual({ ...at(8787), [`${NEW}:443`]: 'http://127.0.0.1:8787' });
+    tailscaleCalls(bin);
+    expect(await other('down'), err).toBe(0);
+    expect(changes()).toEqual([OFF]);
+    expect(leads(bin)).toEqual({});
+    expect(out).toContain(` https://${NEW} is off your tailnet until then. Start it again`);
+    expect(told()).toEqual(note(8787));
+  });
+
+  it('does not put the server back under a name that the machine has no more', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    const before = contents();
+    // The move to the new name fails at the migration, and the server that ran had the old one.
+    renamed();
+    tailscaleCalls(bin);
+    answers(['migrate$', NO_MIGRATION]);
+    expect(await run('--domain', NEW)).toBe(1);
+    expect(err).toContain('is back, with the settings it had.');
+    // Tailscale would put it under today's name, where the server that is back does not answer.
+    expect(changes()).toEqual([`serve --bg --https=443 --set-path=/ ${MOVED}`, OFF]);
+    expect(leads(bin)).toEqual({});
+    expect(err).not.toContain('leads to it on your tailnet');
+    expect(err).toContain(
+      `\nhttps://${BOX} is off your tailnet. This machine is ${NEW} on its tailnet, and not ${BOX}.`,
+    );
+    expect(but(contents())).toEqual(but(before));
+    expect(told()).toEqual(note(8787));
+    // The same from a move off the tailnet, which never asked which name the machine has.
+    answers(['migrate$', NO_MIGRATION]);
+    tailscaleCalls(bin);
+    expect(await run('--domain', 'brain.acme.test')).toBe(1);
+    expect(changes()).toEqual([]);
+    expect(leads(bin)).toEqual({});
+    expect(err).not.toContain('leads to it on your tailnet');
+    answers();
+    expect(await run('--domain', NEW), err).toBe(0);
+    expect(leads(bin)).toMatchObject({ [`${NEW}:443`]: 'http://127.0.0.1:8787' });
+  });
+
+  it('never takes what another program has under the new name of the machine', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    for (const theirs of ['http://127.0.0.1:3000', 'http://127.0.0.1:8787']) {
+      const there = { ...at(8787), [`${NEW}:443`]: theirs };
+      leads(bin, there);
+      renamed();
+      tailscaleCalls(bin);
+      expect(await other('down')).toBe(1);
+      expect(changes()).toEqual([]);
+      expect(leads(bin)).toEqual(there);
+      // What is left, in full: the command for today's name would take the other program's entry.
+      expect(err).toContain(
+        `https://${BOX} still leads to http://127.0.0.1:8787, and was not taken off your tailnet: this machine is ${NEW} there now`,
+      );
+      expect(err).toContain(RESET);
+      expect(err).not.toContain('--set-path=/ off');
+      expect(out).not.toContain('tailnet');
+      expect(told()).toEqual(note(8787));
+      onNet(bin, {}, { keeps: true, among: true });
+      expect(await run(), err).toBe(0);
+    }
+    // Nor without Tailscale's word on which name the machine has today.
+    leads(bin, at(8787));
+    renamed({ 'status --json': { out: '{}' } });
+    tailscaleCalls(bin);
+    expect(await other('down')).toBe(1);
+    expect(changes()).toEqual([]);
+    expect(err).toContain('Tailscale does not say which name this machine has on your tailnet');
+    expect(leads(bin)).toEqual(at(8787));
+  });
+
+  it('finds again what a take-off under a new name left that was cut off', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    // `down` in a process of its own, killed while Tailscale has the line under the new name.
+    const line = `serve --bg --https=443 --set-path=/ ${MOVED}`;
+    renamed({ [line]: { hangs: true } });
+    calls();
+    const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+    const cut = spawn(process.execPath, [entry, 'server', 'down'], {
+      env,
+      detached: true,
+      stdio: 'ignore',
+    });
+    const ended = new Promise((done) => cut.once('exit', done));
+    await vi.waitFor(() => expect(leads(bin)[`${NEW}:443`]).toBe(MOVED), {
+      timeout: 120_000,
+      interval: 100,
+    });
+    process.kill(-(cut.pid as number), 'SIGKILL');
+    await ended;
+    expect(leads(bin)).toEqual({ ...at(8787), [`${NEW}:443`]: MOVED });
+    expect(told()).toEqual({ ...note(8787), also: [{ domain: NEW, port: 443, to: MOVED }] });
+    renamed();
+    tailscaleCalls(bin);
+    expect(await other('down'), err).toBe(0);
+    expect(changes()).toEqual([OFF]);
+    expect(leads(bin)).toEqual({});
+    expect(err).toContain(KEPT);
+    expect(told()).toEqual(note(8787));
+  }, 300_000);
 
   it('ends a program that gives no answer, and says so in the place of waiting for good', async () => {
     // A busy machine takes its time to start a process: the limit here is far above that.
@@ -1271,7 +1411,7 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     writeFileSync(join(dir(), 'tailnet.json'), before['tailnet.json'] as string);
     onNet(bin, served);
     expect(await run(), err).toBe(0);
-    expect(tailscaleCalls(bin)).toEqual(['serve status --json', off]);
+    expect(tailscaleCalls(bin)).toEqual(['serve status --json', 'status --json', off]);
     expect(await run(), err).toBe(0);
     expect(tailscaleCalls(bin)).toEqual([]);
   });
@@ -1333,6 +1473,371 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
       expect(err).toMatch(/Tailscale answers something that this command cannot read/);
       expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
     }
+  });
+
+  it('takes an answer without a word for one that it cannot read: nothing goes on or off by it', async () => {
+    const silent = { 'serve status --json': { out: '' } };
+    // Nothing is published on it, and nothing is made.
+    onNet(bin, silent);
+    expect(await run(...ME, '--domain', BOX)).toBe(1);
+    expect(err).toMatch(/Tailscale answers something that this command cannot read/);
+    expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    // The server stops. Its address stays written down as its own, for the next command to take off.
+    onNet(bin, silent, { keeps: true, among: true });
+    tailscaleCalls(bin);
+    expect(await other('down')).toBe(1);
+    expect(err).toMatch(
+      /may still be on your tailnet[\s\S]*Tailscale answers something that this command cannot read/,
+    );
+    expect(changes()).toEqual([]);
+    expect(told()).toEqual(note(8787));
+    expect(leads(bin)).toEqual(at(8787));
+    // Nor does the server move to this machine alone, where the API would have the port it leads to.
+    expect(await run('--domain', '')).toBe(1);
+    expect(err).toMatch(/Tailscale answers something that this command cannot read/);
+    expect(changes()).toEqual([]);
+    expect(settings().domain).toBe(BOX);
+    expect(told()).toEqual(note(8787));
+    expect(leads(bin)).toEqual(at(8787));
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await other('down'), err).toBe(0);
+    expect(leads(bin)).toEqual({});
+    expect(told()).toBeNull();
+  });
+
+  it('reads past a session of Tailscale that holds nothing', async () => {
+    const there = SERVED('http://127.0.0.1:3000');
+    // Beside one that has the port, which is refused as ever.
+    onNet(bin, {
+      'serve status --json': { out: `{"Foreground":{"ended":null,"a-session":${there}}}` },
+    });
+    expect(await run(...ME, '--domain', BOX)).toBe(1);
+    expect(err).toMatch(/Port 443 of .* leads to http:\/\/127\.0\.0\.1:3000 already/);
+    // One that is no list of what a session serves is an answer that it cannot read.
+    onNet(bin, { 'serve status --json': { out: '{"Foreground":{"a-session":3}}' } });
+    expect(await run(...ME, '--domain', BOX)).toBe(1);
+    expect(err).toMatch(/Tailscale answers something that this command cannot read/);
+    onNet(bin, { 'serve status --json': { out: '{"Foreground":{"ended":null}}' } });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    expect(tailscaleCalls(bin)).toContain(to(8787));
+    expect(await other('down'), err).toBe(0);
+  });
+
+  /** What a command says last while the address is on the tailnet and Caddy does not have its port. */
+  const ADRIFT = `https://${BOX} is still on your tailnet, and nothing of One Brain answers there now: it leads to port 8787 of this machine, which any program here can take. This takes it off: npx @useonebrain/cli server down (and this brings the server back: npx @useonebrain/cli server up)`;
+  /** Docker stopped the server, and not `down`: Caddy has no port, and the backup's file is not read. */
+  const STOPPED: [string, Answer][] = [
+    ['port caddy 80$', NO_PORT],
+    ['backup\\.json', { code: 1, err: 'service "backup" is not running' }],
+  ];
+
+  const DISK = () => join(home, 'disk');
+  const RUNNING = ['postgres', 'api', 'worker', 'backup', 'caddy']
+    .map((Service) => JSON.stringify({ Service, State: 'running' }))
+    .join('\n');
+  /** Docker says that every service runs, and not that Caddy has its port. */
+  const NO_PORT_ALONE: [string, Answer][] = [
+    ['port caddy 80$', NO_PORT],
+    ['ps --all --format json', { out: RUNNING }],
+    ['backup\\.json', { out: '{}' }],
+    ['ps --quiet --status running postgres', { out: 'an-id\n' }],
+  ];
+  const keeps = (answers = {}) => onNet(bin, answers, { keeps: true, among: true });
+  type End = {
+    /** What is wrong on the machine beside the stopped server. */
+    breaks?: () => void;
+    command: () => Promise<number>;
+    code: number;
+    /** What the command says on stderr before the line. */
+    says: RegExp;
+    line?: string;
+  };
+  it.each<[string, End]>([
+    ['status', { command: () => other('status'), code: 1, says: /^$/ }],
+    [
+      'link',
+      {
+        command: () => other('link'),
+        code: 1,
+        says: /^error: One Brain is not running\. Start it: npx @useonebrain\/cli server up\n$/,
+      },
+    ],
+    [
+      'up, when Docker does not answer',
+      {
+        breaks: () =>
+          answers(...STOPPED, ['^info', { code: 1, err: 'Cannot connect to the Docker daemon' }]),
+        command: () => run(),
+        code: 1,
+        says: /^error: this step failed: Checking Docker, memory and disk\n[\s\S]*run the same command again\.\n$/,
+      },
+    ],
+    [
+      'up, when a value is refused',
+      {
+        command: () => run('--port', 'abc'),
+        code: 1,
+        says: /^error: The port is not valid: a whole number from 1 to 65535\.\n$/,
+      },
+    ],
+    [
+      'up, when Tailscale is refused at the first look',
+      {
+        breaks: () => keeps({ 'status --json': { out: '{"BackendState":"Stopped"}' } }),
+        command: () => run(),
+        code: 1,
+        says: /^error: this step failed: Looking at Tailscale\n[\s\S]*run the same command again\.\n$/,
+      },
+    ],
+    [
+      'up, when its backup folder is gone',
+      {
+        breaks: () => rmSync(DISK(), { recursive: true }),
+        command: () => run(),
+        code: 1,
+        says: /^error: The backup folder .*disk is gone\. Is its disk mounted\?\n$/,
+      },
+    ],
+    [
+      'status, when Docker says that every service runs: it is not well with that',
+      {
+        breaks: () => answers(...NO_PORT_ALONE),
+        command: () => other('status'),
+        code: 1,
+        says: /^$/,
+      },
+    ],
+    [
+      'link, when it makes one',
+      {
+        breaks: () => answers(...NO_PORT_ALONE),
+        command: () => other('link'),
+        code: 0,
+        says: /^It opens the admin page, once, within 15 minutes\.\n$/,
+      },
+    ],
+    [
+      'status, when Tailscale does not say what it serves: it may still be there',
+      {
+        breaks: () => keeps({ 'serve status --json': { code: 1, err: 'failed to connect\n' } }),
+        command: () => other('status'),
+        code: 1,
+        says: /^$/,
+        line: ADRIFT.replace('is still', 'may still be (Tailscale does not say)'),
+      },
+    ],
+    [
+      "status, when Docker's answer about the services is no JSON: one sentence, no crash",
+      {
+        breaks: () =>
+          answers(...STOPPED, ['ps --all --format json', { out: 'WARNING: daemon is busy\n' }]),
+        command: () => other('status'),
+        code: 1,
+        says: /^error: Docker's answer about the services is not one that this command can read:\nWARNING: daemon is busy\n$/,
+      },
+    ],
+    [
+      "status, when the backup's word on how it goes is empty, which is no JSON either",
+      {
+        breaks: () =>
+          answers(
+            ['port caddy 80$', NO_PORT],
+            ['ps --all --format json', { out: RUNNING }],
+            ['backup\\.json', { out: '' }],
+          ),
+        command: () => other('status'),
+        code: 1,
+        says: /^error: The backup's word on how it goes is not one that this command can read: it is empty\.\n$/,
+      },
+    ],
+    [
+      'down, when Tailscale does not take it off',
+      {
+        breaks: () => keeps({ [OFF]: { code: 1, err: 'serve config denied\n' } }),
+        command: () => other('down'),
+        code: 1,
+        says: /^The server's address may still be on your tailnet[\s\S]*serve config denied[\s\S]* off\n$/,
+      },
+    ],
+  ])(
+    'says last that its address is on the tailnet with nothing of One Brain behind it: %s',
+    async (_, { breaks, command, code, says, line = ADRIFT }) => {
+      keeps();
+      expect(await run(...ME, '--domain', BOX, '--backup', DISK()), err).toBe(0);
+      expect(err).toBe('');
+      // Docker stopped the server, and not `down`: the address still leads to the port Caddy had.
+      answers(...STOPPED);
+      breaks?.();
+      tailscaleCalls(bin);
+      expect(await command()).toBe(code);
+      expect(err.endsWith(`${line}\n`), err).toBe(true);
+      expect(err.slice(0, -line.length - 1)).toMatch(says);
+      // One question to Tailscale for it, after all that the command itself asks.
+      expect(tailscaleCalls(bin).at(-1)).toBe('serve status --json');
+      expect(leads(bin)).toEqual(at(8787));
+    },
+  );
+
+  it('waits ten seconds for Tailscale at the last look, and not as long as for a change', async () => {
+    keeps();
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    answers(...STOPPED);
+    // Tailscale gives no answer for a minute: the command is over by then, and has said its line.
+    keeps({ 'serve status --json': { hangs: true } });
+    const began = Date.now();
+    expect(await other('status')).toBe(1);
+    expect(err).toBe(`${ADRIFT.replace('is still', 'may still be (Tailscale does not say)')}\n`);
+    expect(Date.now() - began).toBeLessThan(45_000);
+  }, 120_000);
+
+  it('has nothing more to say of an address once down took it off, and asks nothing', async () => {
+    keeps();
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    answers(...STOPPED);
+    tailscaleCalls(bin);
+    expect(await other('status')).toBe(1);
+    expect(out).toContain('Start it: npx @useonebrain/cli server up\n');
+    expect(err).toBe(`${ADRIFT}\n`);
+    // The one question of the look: status itself asks Tailscale nothing.
+    expect(tailscaleCalls(bin)).toEqual(['serve status --json']);
+    expect(await other('down'), err).toBe(0);
+    expect(err).toBe('');
+    expect(leads(bin)).toEqual({});
+    tailscaleCalls(bin);
+    expect(await other('status')).toBe(1);
+    expect(err).toBe('');
+    expect(tailscaleCalls(bin)).toEqual([]);
+    // Nor of one that leads to a Caddy that has its port.
+    answers();
+    expect(await run(), err).toBe(0);
+    expect(err).toBe('');
+    answers(['backup\\.json', { out: '{}' }], ['ps --all --format json', { out: RUNNING }]);
+    expect(await other('status'), err).toBe(0);
+    expect(err).toBe('');
+  });
+
+  it('asks Tailscale nothing and adds no word when a command was not understood', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    answers(...STOPPED);
+    tailscaleCalls(bin);
+    for (const wrong of [['--backup'], ['--server-image', 'mine/server:1'], ['--no-such-flag']]) {
+      expect(await run(...wrong), wrong.join(' ')).toBe(2);
+      expect(err, wrong.join(' ')).not.toContain('still on your tailnet');
+    }
+    for (const wrong of [['status', '--no-such-flag'], ['restart'], ['restore']]) {
+      expect(await other(...wrong), wrong.join(' ')).toBe(2);
+      expect(err, wrong.join(' ')).not.toContain('still on your tailnet');
+    }
+    expect(tailscaleCalls(bin)).toEqual([]);
+  });
+
+  it.each([
+    ['ports and names that are no lists', '{"TCP":"x","Web":7}'],
+    ['a port that is nothing', '{"TCP":{"443":null}}'],
+    ['a name that is nothing', `{"TCP":{"443":{"HTTPS":true}},"Web":{"${BOX}:443":null}}`],
+    [
+      'a handler that is nothing',
+      `{"TCP":{"443":{"HTTPS":true}},"Web":{"${BOX}:443":{"Handlers":{"/":null}}}}`,
+    ],
+    [
+      'a number where it leads',
+      `{"TCP":{"443":{"HTTPS":true}},"Web":{"${BOX}:443":{"Handlers":{"/":{"Proxy":8787}}}}}`,
+    ],
+    ['a number where a port is handed on', '{"TCP":{"443":{"TCPForward":8787}}}'],
+    ['a port open to the internet that is no yes or no', `{"AllowFunnel":{"${BOX}:443":"yes"}}`],
+  ])(
+    'takes what Tailscale serves for an answer it cannot read when that is built another way: %s',
+    async (_, shape) => {
+      onNet(bin, {}, { keeps: true, among: true });
+      expect(await run(...ME, '--domain', BOX), err).toBe(0);
+      onNet(bin, { 'serve status --json': { out: shape } }, { keeps: true, among: true });
+      tailscaleCalls(bin);
+      // Not "nothing is served": the server stops, its address stays written down as its own, and
+      // the command does not end well.
+      expect(await other('down')).toBe(1);
+      expect(err).toMatch(
+        /may still be on your tailnet[\s\S]*Tailscale answers something that this command cannot read/,
+      );
+      expect(err).not.toContain('TypeError');
+      expect(out).not.toContain('off your tailnet');
+      expect(changes()).toEqual([]);
+      expect(told()).toEqual(note(8787));
+      expect(leads(bin)).toEqual(at(8787));
+      // Nor is anything published by it.
+      expect(await run()).toBe(1);
+      expect(err).toMatch(/Tailscale answers something that this command cannot read/);
+      expect(changes()).toEqual([]);
+    },
+  );
+
+  it('reads no name of this machine from an answer that holds something else in its place', async () => {
+    const says = (Self: unknown, more = {}) => ({
+      out: JSON.stringify({ BackendState: 'Running', Self, CertDomains: [BOX], ...more }),
+    });
+    const odd = [says({ DNSName: 7 }), says(7), says({ DNSName: `${BOX}.` }, { CertDomains: BOX })];
+    for (const answer of odd) {
+      onNet(bin, { 'status --json': answer });
+      expect(await run(...ME, '--domain', BOX), answer.out).toBe(1);
+      expect(err, answer.out).toMatch(/Tailscale answers something that this command cannot read/);
+      expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+    }
+    // The same when it asks for the name to take an address off under it: the address stays its own.
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    const served = { out: SERVED('http://127.0.0.1:8787') };
+    onNet(bin, { 'status --json': says({ DNSName: 7 }), 'serve status --json': served });
+    tailscaleCalls(bin);
+    expect(await other('down')).toBe(1);
+    expect(err).toMatch(
+      /may still be on your tailnet[\s\S]*Tailscale answers something that this command cannot read/,
+    );
+    expect(err).not.toContain('is not a function');
+    expect(changes()).toEqual([]);
+    expect(told()).toEqual(note(8787));
+  });
+
+  it('says both when Caddy loses its port and Tailscale does not take the address off', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    onNet(bin, { [OFF]: { code: 1, err: 'serve config denied\n' } }, { keeps: true, among: true });
+    answers(
+      ['port caddy 80$', { out: '127.0.0.1:8787\n', once: true }],
+      ['port caddy 80$', NO_PORT],
+      [CADDY_STARTS, { code: 1, err: 'port is already allocated' }],
+    );
+    expect(await run()).toBe(1);
+    expect(err).toContain('this step failed: Starting One Brain\n');
+    expect(err).toContain('port is already allocated');
+    // Where that leaves the address, in Tailscale's own words, and what takes it off by hand.
+    expect(err).toContain(
+      `\nhttps://${BOX} may still be on your tailnet, and Caddy is not at the port that it leads to:\nTailscale did not take https://${BOX} off your tailnet, where it leads to http://127.0.0.1:8787:\nserve config denied\n`,
+    );
+    // And last, as at every end with the address there and Caddy not at its port: what takes it off.
+    expect(
+      err.endsWith(
+        `\nThis takes it off: tailscale serve --https=443 --set-path=/ off\n${ADRIFT}\n`,
+      ),
+      err,
+    ).toBe(true);
+    expect(leads(bin)).toEqual(at(8787));
+    // Nor is it lost when Tailscale does not say what it serves at that moment: the third time that
+    // this run asks, after the first look and the one before the migration.
+    onNet(bin, {}, { keeps: true, among: true });
+    answers();
+    expect(await run(), err).toBe(0);
+    const silent = { code: 1, err: 'failed to connect\n', from: 3 };
+    onNet(bin, { 'serve status --json': silent }, { keeps: true, among: true });
+    answers(['--force-recreate', { code: 1, err: 'no space left on device' }]);
+    tailscaleCalls(bin);
+    expect(await run()).toBe(1);
+    expect(err).toContain('this step failed: Starting One Brain\n');
+    expect(err).toContain(
+      `\nTailscale does not say where https://${BOX} leads now:\nTailscale does not say what it serves. Is it running?\nfailed to connect`,
+    );
+    expect(leads(bin)).toEqual(at(8787));
   });
 
   it('says how this user may publish, and leaves a server that the same command finishes', async () => {

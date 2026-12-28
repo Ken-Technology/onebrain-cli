@@ -8,7 +8,9 @@ import { mustBeFree, type Recovery, writeBundle } from './bundle.ts';
 import { mustNotShare } from './copies.ts';
 import { SELF } from './dir.ts';
 import { composeIn, docker, lastLines, must, noAnswer, type Run } from './docker.ts';
+import { type Found, lastLook } from './last-look.ts';
 import { type Lock, mustBeAlone, takeLock } from './lock.ts';
+import { orchestration, orchestrationAddress, orchestrationImage } from './orchestration.ts';
 import { program } from './program.ts';
 import { createSecrets, readSecrets } from './secrets.ts';
 import {
@@ -41,6 +43,8 @@ import {
   leave,
   mayBeOnTailnet,
   mayPublish,
+  notNamed,
+  serverOffByHand,
   takeOff,
 } from './tailnet.ts';
 import { onTailnet, renderServer } from './templates.ts';
@@ -229,14 +233,16 @@ export async function pullImages(compose: Run, saved: Saved): Promise<void> {
   if (code !== 0) throw new CliError(pullProblem(stderr, saved));
 }
 
+/** `images`: they were given by name, so they come from a registry of the person's own. */
+type Pulled = { version: string; images?: unknown };
 /** One image alone, for what has to be done before the files of its server are here. */
-export async function pullImage(run: Run, image: string, saved: Saved): Promise<void> {
+export async function pullImage(run: Run, image: string, saved: Pulled): Promise<void> {
   if ((await run('image', 'inspect', '--format', '{{.Id}}', image)).code === 0) return;
   const { code, stderr } = await run('pull', '--quiet', image);
   if (code !== 0) throw new CliError(pullProblem(stderr, saved));
 }
 
-function pullProblem(stderr: string, { version, images }: Saved): string {
+function pullProblem(stderr: string, { version, images }: Pulled): string {
   if (images) {
     return `${lastLines(stderr, 5)}\nThe images were given by name: check the names, or sign in to their registry with docker login.`;
   }
@@ -353,7 +359,8 @@ export const AGAIN =
 
 /**
  * onebrain server up: makes the server, or brings the one that is there to what the flags say. `looked`:
- * the caller has just looked whether another server writes into its backups.
+ * the caller has just looked whether another server writes into its backups. It is a command itself
+ * (`restore --back`), and has the last look at the tailnet of its own.
  */
 export async function up(
   args: string[],
@@ -361,12 +368,15 @@ export async function up(
   around: Around,
   { looked } = { looked: false },
 ): Promise<number> {
-  const locks: Lock[] = [];
-  try {
-    return await bring(args, io, around, locks, looked);
-  } finally {
-    for (const lock of locks) await lock.release();
-  }
+  const whole = async (found: Found = {}) => {
+    const locks: Lock[] = [];
+    try {
+      return await bring(args, io, around, locks, looked, found);
+    } finally {
+      for (const lock of locks) await lock.release();
+    }
+  };
+  return looked ? whole() : lastLook(args, io, around, whole);
 }
 
 async function bring(
@@ -375,6 +385,7 @@ async function bring(
   around: Around,
   locks: Lock[],
   looked: boolean,
+  forLook: Found,
 ): Promise<number> {
   const flags: Flags = parseArgs({ args, options: FLAGS }).values;
   notOnWindows(around);
@@ -382,13 +393,21 @@ async function bring(
   const run = docker(io.env);
   await mustBeAlone(run);
   const here = await findServer(run, io.home, flags.dir);
+  forLook.dir = here.dir; // the last look goes by the same answer
   const { dir } = here;
   const command = (name: string) => commandFor(name, dir, io.home);
   const compose = composeIn(dir, run);
   const machine = { run, compose, around };
   /** Asked when a step fails, while Tailscale may lead to a port that Caddy does not have. */
   let guard: (() => Promise<string>) | null = null;
-  const step = stepper(say, compose, AGAIN, async () => (await guard?.()) ?? '');
+  /** The same for the orchestration part, from the first change to the end. */
+  let partGuard: (() => Promise<string>) | null = null;
+  const step = stepper(
+    say,
+    compose,
+    AGAIN,
+    async () => ((await guard?.()) ?? '') + ((await partGuard?.()) ?? ''),
+  );
 
   /** Throws when this folder's keys do not open the data that is here. */
   const look = ({ held }: { held: boolean }) => {
@@ -397,6 +416,35 @@ async function bring(
     return found;
   };
   const old = readSettings(dir);
+  /** What may be the server's on the tailnet and stays, as no command can tell: the person reads it. */
+  const heard = new Set<string>();
+  const left = (line: string) => {
+    if (!heard.has(line)) say(`  ${line}`);
+    heard.add(line);
+  };
+  const tailscale = program('tailscale', io.env);
+  // What the tailnet has of the part is written down in this folder too, and judged as the server's.
+  const part = orchestration(run, io, around, () => [dir], old?.orchestration?.at, left);
+  /** A run before this one was killed: Docker may still be at what it asked for. */
+  let cutOff = false;
+  // First of all. The part is never open wider than One Brain itself, and this server answers on this
+  // machine alone: what the tailnet still has of the part (a run of an earlier version left it there,
+  // or a hand in settings.json) goes before this run looks at anything else, or can fail on it.
+  if (old?.domain === null && part.noted()) {
+    const early = await takeLock(run, dir);
+    cutOff = early.cutOff; // letting go takes the marks of that run with it
+    try {
+      const narrow = stepper(say, compose, '', () => part.where('.'));
+      const off = await narrow(
+        'Taking the orchestration part off your tailnet: One Brain answers on this machine alone, and the part is never open wider than that',
+        [],
+        part.leave,
+      );
+      if (off.length) say(`  Took ${off.join(' and ')} off it.`);
+    } finally {
+      await early.release();
+    }
+  }
   let memory = 0;
   const found = await step('Checking Docker, memory and disk', [], async () => {
     const hosted = embedsElsewhere(flags, old);
@@ -417,6 +465,7 @@ async function bring(
   // restore in between would find its server started, or its settings written over.
   const lock = await takeLock(run, dir);
   locks.push(lock);
+  cutOff ||= lock.cutOff;
   const now = await findServer(run, io.home, flags.dir, { alone: true });
   if (now.dir !== dir || !isDeepStrictEqual(look(now), found)) {
     throw new CliError(
@@ -434,9 +483,26 @@ async function bring(
   // update that was cut off, and what an earlier run wrote down when it told Tailscale.
   const checkTailnet = (tailscale: Run, to: Saved, written: Saved | null) =>
     mayPublish(tailscale, to, dir, [written]);
-  const tailscale = program('tailscale', io.env);
   const tailnet = onTailnet(saved.domain);
   if (tailnet) await step('Looking at Tailscale', [], () => checkTailnet(tailscale, saved, old));
+  const drops = flags.without !== undefined;
+  const has = saved.orchestration !== undefined && !drops;
+  // Also when the settings forgot the part and its units or its socket are on this machine.
+  const forgotten = !has && !drops && part.takesPort(saved) && (await part.isAround());
+  if (has || forgotten) part.mustBeApart(saved, forgotten);
+  // Before anything changes: a server that has the part does not go to this machine alone with it.
+  if (saved.domain === null && !drops && (old?.orchestration || part.noted())) {
+    const again = command('up');
+    throw new CliError(
+      old?.domain
+        ? `This server has the orchestration part, which is never open wider than One Brain itself, and without a domain One Brain answers on this machine alone. Nothing was changed. Take the part off in the same run: ${again} --domain '' --without orchestration\nOr keep the domain, ${old.domain}: the part then stays as it is.`
+        : `This server has the orchestration part, which is never open wider than One Brain itself, and without a domain One Brain answers on this machine alone. Give the server a domain: ${again} --domain <this machine's full name on your tailnet, or a public one>\nOr take the part off: ${again} --without orchestration`,
+    );
+  }
+  const checkPart = (by: Step) =>
+    by('Looking at what the orchestration part needs', [], () => part.check(saved));
+  // Only the run that adds it stops here, with nothing made. After that the server starts without it.
+  const adds = has && !old?.orchestration ? await checkPart(step) : null;
   if (plan.newBackup) {
     await step('Looking at the place for the backups', [], () =>
       mustBeFree(plan.settings.backup, all.secrets, around),
@@ -456,6 +522,8 @@ async function bring(
   // A server that runs is at work in its backups already. One that is stopped may have lost them
   // meanwhile to another machine, which was given its backups and its recovery key.
   if (old && now.held && image && !plan.newBackup && !looked && !(await containersHere(run)).runs) {
+    // A run that ends here changes nothing. What its address on the tailnet leads to then, the last
+    // look of the command says (last-look.ts).
     await step('Looking whether another server writes into its backups', [], async () => {
       const own = lineIn(await inVolume(run, image, CONTROL, old.data ?? 'pgdata'));
       if (!own) return; // no data yet, or none that Postgres could start on: it says so itself
@@ -479,24 +547,42 @@ async function bring(
   let off: string | null = null;
   /** These settings, when Caddy does not have their port now: the address must not lead there. */
   const behind = async (one: Saved) => ((await caddyHolds(compose, one.port)) ? null : one);
-  /** What may be the server's on the tailnet and stays, as no command can tell: the person reads it. */
-  const heard = new Set<string>();
-  const left = (line: string) => {
-    if (!heard.has(line)) say(`  ${line}`);
-    heard.add(line);
-  };
   /** Whether Tailscale is asked at all, and whether `leave` has looked at what the server has there. */
   let reads = false;
   let ours = false;
   guard = async () => {
     // Before `leave` has looked, the address still leads to the Caddy that ran before this run.
     if (!ours || !tailnet) return off ? `\nhttps://${off} is off your tailnet.` : '';
-    // The address must not lead to a port that Caddy lost, or never got.
-    if (await behind(saved)) off = (await takeOff(tailscale, dir)) ?? off;
-    return (await leadsToServer(tailscale, dir, saved))
-      ? `\n${addressOf(saved)} leads to the server on your tailnet, as before.`
-      : `\n${addressOf(saved)} is not on your tailnet until then.`;
+    const address = addressOf(saved);
+    try {
+      // The address must not lead to a port that Caddy lost, or never got.
+      if (await behind(saved)) off = (await takeOff(tailscale, dir)) ?? off;
+    } catch (problem) {
+      // Two things failed at once. Tailscale's own words, and what takes the address off by hand.
+      return `\n${address} may still be on your tailnet, and Caddy is not at the port that it leads to:\n${(problem as Error).message}${serverOffByHand(problem as Error)}`;
+    }
+    return leadsToServer(tailscale, dir, saved).then(
+      (leads) =>
+        leads
+          ? `\n${address} leads to the server on your tailnet, as before.`
+          : `\n${address} is not on your tailnet until then.`,
+      (problem: Error) =>
+        `\nTailscale does not say where ${address} leads now:\n${problem.message}`,
+    );
   };
+  const partStands = (off: string) => part.where(off, has ? part.answers : undefined);
+  if (has || drops) partGuard = () => partStands(drops ? '.' : ' until then.');
+  /** Whether --without still has something to take off this machine: also its socket alone. */
+  let leaves = drops && (saved.orchestration !== undefined || (await part.isAround()));
+  const takePartOff = async (by: Step) => {
+    await by('Taking the orchestration part off this machine', [], part.remove);
+    leaves = false;
+    delete saved.orchestration; // only now: a run that was cut off before finds what to take off
+    save();
+    say(`  Its data and settings stay in ${part.folder}.`);
+  };
+  /** Why it is still here though --without was to take it off. Said last, once One Brain runs. */
+  let stays: string | null = null;
   let before: Files | null = null;
   let was = old; // What last ran. After a run that was cut off, `old` is what that one wrote.
   try {
@@ -514,8 +600,15 @@ async function bring(
     reads = tailnet || mayBeOnTailnet(dir, [old, was]);
     const which = saved.images?.server ?? `version ${saved.version}`;
     await step(`Getting the images of ${which}`, [], () => pullImages(compose, saved));
+    // The server is to have the port that the part has, or is to answer on this machine alone, where
+    // the part may not be open wider than it. So the part goes first of all that changes the server:
+    // its addresses are off the tailnet before anything else answers at that port and before the
+    // server's own address leaves the tailnet, also in a run that is killed in between, and while
+    // the server that ran can still come back. When it stays, that one is started again, below.
+    const narrows = saved.domain === null && !!old?.domain;
+    if (leaves && (part.takesPort(saved) || narrows)) await takePartOff(step);
     await step('Starting Postgres', ['prepare', 'postgres'], async () => {
-      if (lock.cutOff) {
+      if (cutOff) {
         // Docker may still be at what that run asked for, such as stopping this very server.
         await stopRestoring(run);
         // Caddy stops with the server, so what the tailnet has of it goes first.
@@ -536,6 +629,12 @@ async function bring(
       if (off)
         say(`  Took https://${off} off it${tailnet ? ', until Caddy answers at its port' : ''}.`);
     }
+    if (partGuard && part.isHere()) {
+      // What is wrong with the part does not stop the server: its own turn comes later, and says it.
+      await step('Looking at what your tailnet has of the orchestration part', [], () =>
+        part.tidy().catch(() => {}),
+      );
+    }
     await step('Preparing the database', [], () =>
       must(compose('run', '--rm', '--no-deps', '--no-TTY', 'migrate')),
     );
@@ -555,10 +654,15 @@ async function bring(
       });
       off = taken ?? off;
     };
+    /** Why the address cannot go back: this machine has another name on its tailnet by now. */
+    let renamed: string | null = null;
     if (onTailnet(good.domain)) {
+      // This run asked Tailscale about the name that the server was to have, and not about this one.
+      if (good.domain !== saved.domain) renamed = await notNamed(tailscale, good.domain as string);
       try {
         // Only to a Caddy that answers at its port again, and another program may have 443 by now.
         if (back.code !== 0) throw new CliError('It does not run.');
+        if (renamed) throw new CliError(renamed);
         await arrive(tailscale, dir, good, () => caddyReady(good, machine));
         off = null;
         led = `\nhttps://${good.domain} leads to it on your tailnet.`;
@@ -571,7 +675,15 @@ async function bring(
     }
     if (off) {
       const again = onTailnet(good.domain) ? ` This puts it back: ${command('up')}` : '';
-      led = `\nhttps://${off} is off your tailnet.${again}`;
+      led = `\nhttps://${off} is off your tailnet.${renamed ? '' : again}`;
+    }
+    if (renamed) led += `${led ? ' ' : '\n'}${renamed}`;
+    if (partGuard) {
+      // The settings that are back name the part: when this run took it off before it failed, they
+      // are not all that was here.
+      const its = part.stoppedBy(command('up'));
+      if (its) led += `\n${its}`;
+      led += await partStands(`. This puts it back: ${command('up')}`).catch(() => '');
     }
     throw new CliError(
       `${error.message.split(AGAIN)[0]}\n\n${
@@ -633,6 +745,21 @@ async function bring(
     say('Only what agents save themselves is kept. Add a model key to learn from sessions.');
   }
 
+  // After the last step that goes back. Its port is not the server's here, so whatever fails while it
+  // is taken off, One Brain starts all the same: the run says it last, and does not end well.
+  if (leaves) {
+    stays = await takePartOff(stepper(say, compose, '')).then(
+      () => null,
+      (error: unknown) => {
+        if (!(error instanceof CliError)) throw error;
+        return error.message;
+      },
+    );
+  }
+  if (drops) {
+    partGuard =
+      stays === null ? null : async () => `\n\nAnd before it, ${stays}${await partStands('.')}`;
+  }
   // Before the wait for the address: a server whose domain does not lead here yet has backups too.
   await startServices(step, saved, machine);
   await step('Putting the recovery bundle beside the backups', [], () =>
@@ -663,6 +790,30 @@ async function bring(
     );
   });
   await waitForModel(step, saved, machine);
+  /** The part, last of all: the server is up and its admin has their links, whatever comes of it. */
+  const bringPart = async () => {
+    if (stays !== null) {
+      throw new CliError(
+        `${stays}\n\nOne Brain itself is up at ${address}. Once that is mended, this takes the orchestration part off this machine: ${command('up')} --without orchestration${await partStands('.').catch(() => '')}`,
+      );
+    }
+    const { orchestration: its } = saved;
+    if (!its || !has) return;
+    const after = `\n\nOne Brain itself is up at ${address}. Once that is mended, this tries the orchestration part again: ${command('up')}`;
+    const own = stepper(say, compose, after, () => partStands(' until then.'));
+    say('');
+    const place = adds ?? (await checkPart(own));
+    const image = orchestrationImage(saved);
+    await own(`Getting ${image}`, [], () =>
+      pullImage(run, image, { version: saved.version, images: its.image }),
+    );
+    await part.start(own, saved, place);
+    its.at = place.at;
+    save();
+    say(
+      `\nThe orchestration part is at ${orchestrationAddress(place.at)}, for ${its.owner} on a phone or computer of their own.`,
+    );
+  };
 
   say(`\nOne Brain ${saved.version} runs at ${address}.`);
   if (saved.domain === null) {
@@ -680,6 +831,7 @@ async function bring(
   }
   if (saved.ready) {
     say(`A new link to the admin page: ${command('link')}`);
+    await bringPart();
     return 0;
   }
   const [connect, page] = await step('Making your links', [], async () => [
@@ -694,5 +846,6 @@ Connect your own machine. Run this on it, once, within 7 days:
 Open the admin page, once, within 15 minutes. ${command('link')} prints a new link:
   ${page}
 Invite the others there, under People and groups: each gets a connect link of their own.`);
+  await bringPart();
   return 0;
 }

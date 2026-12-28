@@ -33,6 +33,11 @@ export type Saved = Omit<ServerSettings, 'backup' | 'model' | 'embeddings'> & {
    * the line that a moment is on: the backups do not say.
    */
   lines?: { line: number; since: number }[];
+  /**
+   * The optional orchestration part. `owner`: the login on the tailnet it acts for. `at`: this
+   * machine's name there, once the part was put on it.
+   */
+  orchestration?: { owner: string; image?: string; at?: string };
   /** A run came to its end: the admin has had their links. */
   ready?: boolean;
 };
@@ -62,6 +67,10 @@ export const FLAGS = {
   version: { type: 'string' },
   'server-image': { type: 'string' },
   'postgres-image': { type: 'string' },
+  with: { type: 'string' },
+  without: { type: 'string' },
+  owner: { type: 'string' },
+  'orchestration-image': { type: 'string' },
 } as const satisfies ParseArgsOptionsConfig;
 export type Flags = { [name in keyof typeof FLAGS]?: string | undefined };
 
@@ -381,6 +390,29 @@ export function openPart(backup: BackupTarget): Saved['backup'] {
   return open;
 }
 
+/** The optional part after a run with these flags. `--without` leaves it in: `up` takes it off first. */
+function readOrchestration(flags: Flags, old: Saved | null, email: string) {
+  const { with: add, without: drop, 'orchestration-image': image } = flags;
+  if ([add, drop].some((name) => name !== undefined && name !== 'orchestration')) {
+    throw usageError('--with and --without take one word: orchestration.');
+  }
+  if (add && drop) throw usageError('Give --with or --without, not both.');
+  const before = old?.orchestration;
+  if (drop || !(add || before)) {
+    if (flags.owner === undefined && image === undefined) return before;
+    throw usageError('--owner and --orchestration-image need --with orchestration.');
+  }
+  // Of the machine's own registry, as the server's images: a new version needs a new name.
+  if (flags.version && before?.image && !image) throw usageError('Give --orchestration-image too.');
+  // An owner that nobody named is the first admin, whose email can change until the team is made.
+  const named = flags.owner ?? (before?.owner === old?.email ? undefined : before?.owner);
+  const owner = (named ?? email).trim().toLowerCase();
+  if (!/^[^\s@,]+@[^\s@,]+$/.test(owner)) {
+    throw usageError('--owner is one login on your tailnet, like you@example.com.');
+  }
+  return { ...before, owner, ...(image ? { image } : {}) };
+}
+
 /**
  * The settings of this run: what the folder `dir` holds, changed only by what a flag says. On the
  * first run a person at a terminal is asked for the rest (`ask`), and without one the defaults
@@ -497,6 +529,7 @@ export async function makePlan(
     port,
   };
   const open = openPart(backup);
+  const orchestration = readOrchestration(flags, old, email);
   return {
     saved: {
       ...shared,
@@ -515,6 +548,7 @@ export async function makePlan(
       ...(old?.admin ? { admin: old.admin } : {}),
       ...(old?.cap ? { cap: old.cap } : {}),
       ...(old?.lines ? { lines: old.lines } : {}),
+      ...(orchestration ? { orchestration } : {}),
       ...(old?.ready ? { ready: true } : {}),
     },
     settings: { ...shared, backup, model, embeddings },

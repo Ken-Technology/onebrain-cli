@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -25,18 +26,28 @@ import { deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keepLine } from '../src/messages/line.ts';
 import { nameOf, readCard, writeCard } from '../src/messages/mail.ts';
+import { ranCommands } from '../src/messages/ran.ts';
 import { homeVars } from './helpers.ts';
 import { hooks, type MessagesServer, messagesHome, messagesServer } from './messages-server.ts';
 
 /** Each folder that was listed, to see how often `onebrain mcp` looks at all sessions of the machine. */
 const listed = vi.hoisted(() => [] as string[]);
+/** Each path that was looked at with no promise, to see how `onebrain mcp` goes through a commit's files. */
+const looked = vi.hoisted(() => [] as string[]);
+/** What a test does the moment such a path is looked at. */
+const atLook = vi.hoisted(() => ({ run: (_path: string) => {} }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   const readdirSync = (...args: Parameters<typeof fs.readdirSync>) => {
     listed.push(String(args[0]));
     return fs.readdirSync(...args);
   };
-  return { ...fs, readdirSync, default: { ...fs, readdirSync } };
+  const lstatSync = (...args: Parameters<typeof fs.lstatSync>) => {
+    looked.push(String(args[0]));
+    atLook.run(String(args[0]));
+    return fs.lstatSync(...args);
+  };
+  return { ...fs, readdirSync, lstatSync, default: { ...fs, readdirSync, lstatSync } };
 });
 
 let server: MessagesServer;
@@ -46,6 +57,8 @@ let root: string;
 /** Where the programs are that a repository names, and what else a test made. */
 let planted: string;
 const made: string[] = [];
+/** What `onebrain mcp` wrote to its log. */
+const warned: string[] = [];
 const open: (() => Promise<void>)[] = [];
 /** Where the commands of a test find their programs, whatever `onebrain mcp` is given. */
 const PATH = process.env.PATH;
@@ -58,6 +71,7 @@ const git = (...args: string[]) =>
 const write = (path: string, text: string) => writeFileSync(join(root, path), text);
 
 beforeEach(async () => {
+  warned.length = 0;
   server = await messagesServer();
   ({ home, dir } = messagesHome());
   root = realpathSync(mkdtempSync(join(tmpdir(), 'onebrain-ran-')));
@@ -94,7 +108,7 @@ async function start() {
     home,
     cwd: root,
     signal: end.signal,
-    warn: () => {},
+    warn: (code) => warned.push(code),
     waits: { first: 30, spread: 0, longest: 120, refused: 60_000, look: 100 },
   });
   open.push(async () => {
@@ -356,6 +370,38 @@ describe.skipIf(process.platform === 'win32')('a file that a command changed', (
     expect(await all()).toEqual([]);
   });
 });
+
+/** Writes an object as git keeps it, whatever it names. */
+const put = (kind: string, body: Buffer) => {
+  const raw = Buffer.concat([Buffer.from(`${kind} ${body.length}\0`), body]);
+  const id = createHash('sha1').update(raw).digest('hex');
+  mkdirSync(join(root, '.git/objects', id.slice(0, 2)), { recursive: true });
+  writeFileSync(join(root, '.git/objects', id.slice(0, 2), id.slice(2)), deflateSync(raw));
+  return id;
+};
+/** One line of a tree. */
+const entry = (mode: string, name: string, id: string) =>
+  Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(id, 'hex')]);
+/** Puts the repository at a commit that has its files and these lines more, before them. */
+function commitWith(more: Buffer[]) {
+  const own = execFileSync('git', ['cat-file', 'tree', 'HEAD^{tree}'], { cwd: root });
+  const top = put('tree', Buffer.concat([...more, own]));
+  const who = 'A <a@acme.test> 1000 +0000';
+  const body = `tree ${top}\nparent ${git('rev-parse', 'HEAD').trim()}\nauthor ${who}\ncommitter ${who}\n\nmore\n`;
+  writeFileSync(join(root, '.git/refs/heads/main'), `${put('commit', Buffer.from(body))}\n`);
+}
+/**
+ * Puts the repository at a commit that has its files and so many more, with names of 250,000 bytes
+ * that no folder holds, that git lists it in about `mb` megabytes.
+ */
+function listOf(mb: number) {
+  const text = put('blob', Buffer.from('export const old = 1;\n'));
+  commitWith(
+    Array.from({ length: mb * 4 }, (_, i) =>
+      entry('100644', `${String(i).padStart(4, '0')}${'n'.repeat(250_000)}`, text),
+    ),
+  );
+}
 
 /** A program that a repository names: it notes that it ran, and a filter hands on what it gets. */
 function plant() {
@@ -695,16 +741,6 @@ describe.skipIf(process.platform === 'win32')('what a command changed is found o
     const there = (...args: string[]) => git('-C', next, ...args);
     there('init', '-q', '-b', 'main');
     there('remote', 'add', 'origin', 'git@github.com:acme/next.git');
-    /** Writes an object as git keeps it, whatever it names. */
-    const put = (kind: string, body: Buffer) => {
-      const raw = Buffer.concat([Buffer.from(`${kind} ${body.length}\0`), body]);
-      const id = createHash('sha1').update(raw).digest('hex');
-      mkdirSync(join(root, '.git/objects', id.slice(0, 2)), { recursive: true });
-      writeFileSync(join(root, '.git/objects', id.slice(0, 2), id.slice(2)), deflateSync(raw));
-      return id;
-    };
-    const entry = (mode: string, name: string, id: string) =>
-      Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(id, 'hex')]);
     const text = put('blob', Buffer.from('export const old = 1;\n'));
     const inNext = put('tree', entry('100644', 'x.ts', text));
     const above = put('tree', entry('40000', basename(next), inNext));
@@ -761,6 +797,228 @@ describe.skipIf(process.platform === 'win32')('what a command changed is found o
     await all();
     expect(asked().slice(3)).toEqual([expect.stringMatching(/ ls-tree -r -z [0-9a-f]{40}$/)]);
   });
+
+  // DEV-37803: the files of a commit were kept in memory, 60 MB of each `onebrain mcp` in a
+  // repository of 100,000, and looked at 256 at once, which took 4 times the processor.
+  it.skipIf(process.platform !== 'linux')(
+    'keeps the list of a commit’s files in one file without a name, looks at each file once, and holds nothing when the line is over',
+    async () => {
+      plant();
+      // A git that writes down what the session's folder holds when it is asked for the list.
+      const bin = join(planted, 'bin');
+      mkdirSync(bin);
+      const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+      const noting = `#!/bin/sh\ncase "$*" in *ls-tree*) echo asked >>'${planted}/held'; ls '${dir}' >>'${planted}/held';; esac\nexec '${real}' "$@"\n`;
+      writeFileSync(join(bin, 'git'), noting, { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+      /** The open files of this process that are a list. */
+      const lists = () =>
+        readdirSync('/proc/self/fd')
+          .map((fd) => {
+            try {
+              return readlinkSync(`/proc/self/fd/${fd}`);
+            } catch {
+              return ''; // the one that listed them
+            }
+          })
+          .filter((path) => path.startsWith(join(realpathSync(dir), 'list')));
+      await start();
+      const gone = `${join(realpathSync(dir), 'list')} (deleted)`;
+      looked.length = 0;
+      bash(`sed -i 's/1/2/' src/*.ts`);
+      expect(await all()).toEqual([A, B]);
+      // Each file of the commit, once and in its order. The folder of git is looked at for other things.
+      const files = ['.gitignore', 'bin/npm', 'gen.sh', 'src/a.ts', 'src/b.ts'];
+      const inTree = (path: string) =>
+        path.startsWith(`${root}/`) && !path.startsWith(`${root}/.git/`);
+      expect(looked.filter((path) => inTree(path) && path !== `${root}/.git`)).toEqual(
+        files.map((name) => `${root}/${name}`),
+      );
+      // The name was gone before git wrote a byte, so no end of this process leaves the file.
+      expect(readFileSync(join(planted, 'held'), 'utf8').split('\n')).not.toContain('list');
+      expect(readdirSync(dir)).not.toContain('list');
+      expect(lists()).toEqual([gone]);
+      // The next command at this commit reads the same file, and the one after a commit a new one.
+      bash(`sed -i 's/2/3/' src/*.ts`);
+      await all();
+      expect(lists()).toEqual([gone]);
+      bash('git commit -qam two; python3 -c pass');
+      bash(`sed -i 's/3/4/' src/*.ts`);
+      await all();
+      const held = readFileSync(join(planted, 'held'), 'utf8').trim().split('\n');
+      expect(held).not.toContain('list');
+      expect(held.filter((line) => line === 'asked')).toHaveLength(2);
+      expect(lists()).toEqual([gone]);
+      for (const stop of open.splice(0)) await stop();
+      expect(lists()).toEqual([]);
+    },
+  );
+
+  // DEV-37803: a line that ended while git still wrote the list kept that file for 10 minutes more,
+  // and one that ended while a look read it closed it under the look.
+  it.skipIf(process.platform !== 'linux')(
+    'lets go of the list when the line ends while git still writes it, once the look is over',
+    async () => {
+      plant();
+      const bin = join(planted, 'bin');
+      mkdirSync(bin);
+      const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+      const slow = `#!/bin/sh\ncase "$*" in *ls-tree*) echo asked >>'${planted}/held'; sleep 1;; esac\nexec '${real}' "$@"\n`;
+      writeFileSync(join(bin, 'git'), slow, { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+      await start();
+      const list = join(realpathSync(dir), 'list');
+      const lists = () =>
+        readdirSync('/proc/self/fd').filter((fd) => {
+          try {
+            return readlinkSync(`/proc/self/fd/${fd}`).startsWith(list);
+          } catch {
+            return false; // the one that listed them
+          }
+        });
+      bash(`sed -i 's/1/2/' src/*.ts`);
+      await vi.waitUntil(() => existsSync(join(planted, 'held')), { timeout: 10_000 });
+      expect(lists()).toHaveLength(1);
+      for (const stop of open.splice(0)) await stop();
+      // The look goes on to its end, with the list it asked for, and then holds nothing.
+      const noted = () =>
+        ['touched', 'touched.read'].some(
+          (name) =>
+            existsSync(join(dir, name)) &&
+            readFileSync(join(dir, name), 'utf8').includes('src/b.ts'),
+        );
+      await vi.waitUntil(noted, { timeout: 10_000 });
+      await vi.waitUntil(() => lists().length === 0, { timeout: 5_000 });
+    },
+  );
+
+  // DEV-37803: the end of the line closed the list under the look, which then told nothing and took
+  // the note away, so the next `onebrain mcp` of the session had nothing to find either.
+  it('and is told where the line ends in the middle of the look', async () => {
+    mkdirSync(dir, { recursive: true });
+    const commands = ranCommands({ dir: () => dir, cwd: root });
+    bash(`sed -i 's/1/2/' src/*.ts`);
+    let ends = 0;
+    atLook.run = (path) => {
+      if (path !== `${root}/src/a.ts`) return;
+      ends += 1;
+      commands.end();
+    };
+    try {
+      commands.look();
+      await vi.waitUntil(() => !readdirSync(dir).some((name) => name.startsWith('ran-')), {
+        timeout: 10_000,
+      });
+    } finally {
+      atLook.run = () => {};
+    }
+    expect(ends).toBe(1);
+    const lines = readFileSync(join(dir, 'touched'), 'utf8').trim().split('\n');
+    expect(lines.map((line) => JSON.parse(line).file_path)).toEqual([
+      `${root}/src/a.ts`,
+      `${root}/src/b.ts`,
+    ]);
+  });
+
+  // The list of a commit is let go after 10 minutes without a command, or at the end of the line. The
+  // next command asks git again, and the log had the same line for the same commit each time.
+  it('and says once that a commit cannot be listed, also after its list was let go', async () => {
+    listOf(70);
+    mkdirSync(dir, { recursive: true });
+    const said: string[] = [];
+    const commands = ranCommands({ dir: () => dir, cwd: root, warn: (code) => said.push(code) });
+    const looked = async () => {
+      commands.look();
+      await vi.waitUntil(() => !readdirSync(dir).some((name) => name.startsWith('ran-')), {
+        timeout: 30_000,
+      });
+    };
+    bash(`sed -i 's/1/2/' src/*.ts`);
+    await looked();
+    expect(said).toEqual(['commit_files_not_listed (git ended with SIGXFSZ)']);
+    commands.end();
+    bash(`sed -i 's/2/3/' src/*.ts`);
+    await looked();
+    expect(said).toHaveLength(1);
+  }, 90_000);
+
+  // DEV-37803: without room for the list git ends as for a commit that is not there. That was kept,
+  // so after one such moment no command up to the next commit was told.
+  it.skipIf(process.platform !== 'linux')(
+    'and is told where the disk has no room for the list of the commit’s files',
+    async () => {
+      plant();
+      // A git that finds no room when what it says goes into a file, and not into a pipe.
+      const bin = join(planted, 'bin');
+      mkdirSync(bin);
+      const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+      const full = `#!/bin/sh\ncase "$*" in *ls-tree*) [ -f /dev/stdout ] && { echo full >>'${planted}/full'; exit 128; };; esac\nexec '${real}' "$@"\n`;
+      writeFileSync(join(bin, 'git'), full, { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+      await start();
+      bash(`sed -i 's/1/2/' src/*.ts`);
+      expect(await all()).toEqual([A, B]);
+      expect(readFileSync(join(planted, 'full'), 'utf8')).toBe('full\n');
+      expect(warned).toEqual([]);
+      expect(readdirSync(dir)).not.toContain('list');
+    },
+  );
+
+  // DEV-37803: the list was written into whatever had its name in the session's folder.
+  it('and writes the list of the commit’s files through no link that has its name', async () => {
+    await start();
+    const other = join(home, 'other');
+    writeFileSync(other, 'not a list\n');
+    symlinkSync(other, join(dir, 'list'));
+    bash(`sed -i 's/1/2/' src/*.ts`);
+    expect(await all()).toEqual([A, B]);
+    expect(readFileSync(other, 'utf8')).toBe('not a list\n');
+    expect(readdirSync(dir)).not.toContain('list');
+  });
+
+  // DEV-37803: a commit of 200,000 links and five files was read in one go, as no file came for long.
+  it('and looks at the time while it reads a list that has no file for long', async () => {
+    const text = put('blob', Buffer.from('src/a.ts'));
+    commitWith(
+      Array.from({ length: 200_000 }, (_, i) =>
+        entry('120000', `l${String(i).padStart(6, '0')}`, text),
+      ),
+    );
+    await start();
+    const now = vi.spyOn(performance, 'now');
+    try {
+      bash(`sed -i 's/1/2/' src/*.ts`);
+      expect(await all(20_000)).toEqual([A, B]);
+      // Once for each 512 of them, where it was once for each file alone.
+      expect(now.mock.calls.length).toBeGreaterThan(300);
+    } finally {
+      now.mockRestore();
+    }
+  }, 60_000);
+
+  // DEV-37803: the list of a commit's files was held to 16 MB. A repository of 100,000 files has
+  // 12.5 MB, and in one of 135,000 no file that a command changed was told, and nothing said so.
+  it('also where git lists the files of the commit in 20 MB', async () => {
+    listOf(20);
+    await start();
+    bash(`sed -i 's/1/2/' src/*.ts`);
+    expect(await all(20_000)).toEqual([A, B]);
+    expect(warned).toEqual([]);
+  }, 60_000);
+
+  it('by the names alone where the list is over 64 MB, and says so once for the commit', async () => {
+    listOf(70);
+    await start();
+    bash(`sed -i 's/1/2/' src/*.ts`);
+    bash(`sed -i 's/2/3/' src/*.ts; echo 2 >>src/b.ts`);
+    expect(await all(30_000)).toEqual([B]);
+    expect(warned).toEqual(['commit_files_not_listed (git ended with SIGXFSZ)']);
+    // The next commit is asked for again.
+    bash('git reset -q --hard HEAD~1; python3 -c pass');
+    bash(`sed -i 's/1/4/' src/*.ts`);
+    expect(await all(20_000)).toEqual([A, B]);
+    expect(warned).toHaveLength(1);
+  }, 90_000);
 
   it('with no lock and no write in a repository of 50,000 files whose times the index does not know', async () => {
     plant();

@@ -53,6 +53,13 @@ const rpc = (id, method, params = {}) =>
 const messages = (name) =>
   rpc(1, 'initialize', { clientInfo: { name, version: '1' } }) +
   rpc(2, 'tools/call', { name: 'message', arguments: { to: 'k7f2', text: 'x' } });
+/** What Claude Code gives its hooks at a prompt. */
+const PROMPT = JSON.stringify({
+  hook_event_name: 'UserPromptSubmit',
+  session_id: 'check-packs',
+  transcript_path: '/none/check-packs.jsonl',
+  prompt: 'When does Acme renew?',
+});
 /** How a command starts so that it gets to its import()s, by its name: each time [arguments, stdin]. */
 const STARTS = {
   capture: [[['status']]],
@@ -62,6 +69,10 @@ const STARTS = {
     [[], messages('claude-code')],
     [[], messages('codex')],
   ],
+  // As a client's hook at a prompt, which notes where the session starts, and as the process that such a
+  // hook starts to hold the line: without the mark of a place it ends at once. The build leaves the files
+  // of both out of the entry (apps/cli/scripts/build.mjs), so each has to load by itself.
+  recall: [[['--help']], [['--hook', 'claude-code'], PROMPT], [['--keep-line', 'none']]],
 };
 
 const HOOK = '"node" "index.js" init hook claude-code --shared';

@@ -17,7 +17,7 @@ import {
   updateJson,
   upsertNestedHook,
 } from './files.ts';
-import type { AgentClient, Env } from './index.ts';
+import type { AgentClient, ContextHooks, Env } from './index.ts';
 
 // MCP: ~/.claude.json, top-level mcpServers; ${VAR} expands in headers (code.claude.com/docs/en/mcp).
 // Hooks: ~/.claude/settings.json, hooks.SessionEnd, SessionStart, UserPromptSubmit and Stop, and the
@@ -105,6 +105,19 @@ export function putMessageHooks(
   dropHooks(doc, (hook) => isOurs(hook) && !written.has(hook));
 }
 
+/** Puts the brief's hook and the recall's into a settings document, each in the place of the one there. */
+function putContextHooks(doc: Doc, hooks: ContextHooks): void {
+  const marker = contextMarkers('claude-code');
+  upsertNestedHook(doc, 'SessionStart', hooks.start, marker.start, {
+    timeout: HOOK_TIMEOUT_S.start,
+    ...shellOf(hooks.start),
+  });
+  upsertNestedHook(doc, 'UserPromptSubmit', hooks.prompt, marker.prompt, {
+    timeout: HOOK_TIMEOUT_S.prompt,
+    ...shellOf(hooks.prompt),
+  });
+}
+
 /** `onebrain mcp` as Claude Code keeps a server that it starts itself, in .claude.json. */
 const stdioServer = (command: string, args: string[]) => ({ type: 'stdio', command, args });
 
@@ -113,16 +126,24 @@ const stdioServer = (command: string, args: string[]) => ({ type: 'stdio', comma
  * settings.json that had none, `onebrain mcp` as it stands in .claude.json, and the text by which
  * every one of these hooks is known. For a machine whose settings a sync of its own writes, which
  * reads it from `onebrain mail --settings claude-code` and so never keeps a copy that goes stale.
+ *
+ * With `context` (`--context` there) the brief's hook and the recall's are among the hooks. They hold
+ * texts of their own, so `marks` names every text by which one of these hooks is known.
  */
 export function messageSettings(
   node: string,
   cli: string,
+  context?: ContextHooks,
   platform: NodeJS.Platform = process.platform,
-): { mark: string; hooks: Doc; mcpServers: { onebrain: Doc } } {
+): { mark: string; marks?: string[]; hooks: Doc; mcpServers: { onebrain: Doc } } {
   const doc: Doc = {};
+  const mark = messageMark('claude-code');
+  // In connect's order: a sync that comes after it finds them as it would write them.
+  if (context) putContextHooks(doc, context);
   putMessageHooks(doc, messageHooks(node, cli, platform), platform);
   return {
-    mark: messageMark('claude-code'),
+    mark,
+    ...(context ? { marks: [mark, ...Object.values(contextMarkers('claude-code'))] } : {}),
     hooks: child(doc, 'hooks'),
     mcpServers: { onebrain: stdioServer(node, [cli, 'mcp']) },
   };
@@ -192,17 +213,7 @@ export const claudeCode: AgentClient = {
     ),
   installContextHooks(home, hooks, env) {
     const file = settings(home, env);
-    const marker = contextMarkers('claude-code');
-    updateJson(file, (doc) => {
-      upsertNestedHook(doc, 'SessionStart', hooks.start, marker.start, {
-        timeout: HOOK_TIMEOUT_S.start,
-        ...shellOf(hooks.start),
-      });
-      upsertNestedHook(doc, 'UserPromptSubmit', hooks.prompt, marker.prompt, {
-        timeout: HOOK_TIMEOUT_S.prompt,
-        ...shellOf(hooks.prompt),
-      });
-    });
+    updateJson(file, (doc) => putContextHooks(doc, hooks));
     return { file, prompt: true };
   },
   installMessageHooks(home, node, cli, env) {

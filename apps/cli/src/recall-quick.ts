@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import type { Socket } from 'node:net';
-import { noteRefusal, refusalOf } from './capture/refusal.ts';
+import { noteRefusal, readRefusal } from './capture/refusal.ts';
+import { targetOf } from './capture/target.ts';
 import type { Io } from './client.ts';
 import { clock } from './hook.ts';
 import {
+  hookAgain,
   loadMasks,
   maskedSearch,
   parseRecall,
@@ -13,7 +15,17 @@ import {
   recallMode,
 } from './recall-ask.ts';
 import {
+  givePlace,
+  type Late,
+  lateOf,
+  noteInTime,
+  noteLate,
+  takePlace,
+  unwaited,
+} from './recall-late.ts';
+import {
   type Answer,
+  keeper,
   linePath,
   NOTHING_ASKED,
   postSearch,
@@ -28,7 +40,11 @@ import type { Found } from './recall-text.ts';
 // loaded fetch before its question was out. When the capture sender runs, this one asks over the
 // connection that one has open (recall-line.ts), and opens none. Else it opens its own first, TLS too,
 // and reads the prompt and takes the secrets out of it meanwhile. What prints the answer is read while
-// the server looks for it.
+// the server looks for it. Once it is answered it starts what holds a connection for the next prompts
+// (recall-keep.ts).
+//
+// After two in a row that ran out of time, a hook asks in a process that nobody waits for, and prints
+// nothing; while that one is at work, the next hooks ask nothing at all (recall-late.ts).
 //
 // It goes only where the environment and the machine's own files say everything: the server, the
 // bearer, the workspace. For a saved login (the keychain, a refresh), a workspace nobody has looked
@@ -68,18 +84,46 @@ const usesProxy = (env: QuickIo['env']) =>
   Boolean(env.NODE_USE_ENV_PROXY) ||
   [env.NODE_OPTIONS ?? '', ...process.execArgv].some((option) => option.includes('env-proxy'));
 
-/** What to print, '' for nothing; null: only the long way can tell. Never throws (D32). */
-export async function quickRecall(args: string[], io: QuickIo): Promise<string | null> {
+/**
+ * What to print, '' for nothing; null: only the long way can tell. Never throws (D32). `started`: what
+ * this process was started with after Node's own name, by which a hook starts the recall that nobody
+ * waits for (recall-late.ts). Without it every recall is waited for.
+ */
+export async function quickRecall(
+  args: string[],
+  io: QuickIo,
+  started: string[] | null = null,
+): Promise<string | null> {
   const parsed = parseRecall(args);
   if (parsed === null || usesProxy(io.env)) return null;
   const to = recallTo(io);
   if (to === null) return null;
+  // What is noted of this sign-in. None where this machine's random text cannot be read.
+  let target: string | null = null;
+  try {
+    target = targetOf(io).id;
+  } catch {}
   // Whether the server takes the sign-in again is asked the long way, without the prompt.
-  if (refusalOf(io)) return null;
+  if (target !== null && readRefusal(io.home, target)) return null;
+  const late = lateOf(io, target);
+  // The last ones ran out of time: a hook starts this one for nobody to wait for, and opens nothing.
+  const again = parsed.values.hook !== undefined && late?.waits === false ? started : null;
 
-  const path = linePath(io, to);
+  const path = again ? null : linePath(io, to);
   // By name, not with import (recall-line.ts).
   const line = path && existsSync(path) ? process.getBuiltinModule('node:net').connect(path) : null;
+  /**
+   * For a hook, as a person's own `onebrain recall` starts nothing that stays. Not where capture was switched
+   * off, which leaves nothing at work in the background, and not for the token of a sign-in service, which
+   * is another one each hour.
+   */
+  const keep = async () => {
+    const [entry] = started ?? [];
+    const stays = parsed.values.hook !== undefined && (to.given.agent || to.given.device !== null);
+    if (!path || !entry || !stays) return;
+    const { isOff } = await import('./capture/switch.ts');
+    if (!isOff(io.home)) keeper.start(path, entry, io);
+  };
   let own: Own | undefined;
   let ended = false;
   const connect = () => {
@@ -88,13 +132,24 @@ export async function quickRecall(args: string[], io: QuickIo): Promise<string |
     return own;
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<string>((resolve) => {
+  const heard: Heard = {};
+  const over = new Promise<string>((resolve) => {
     const spent = performance.now() - clock.startedAt;
     timer = setTimeout(resolve, Math.max(0, RECALL_BUDGET_MS - spent), '');
+  }).then((nothing) => {
+    // Out of time, with a question that was on its way for half of it or longer. One that was ready
+    // later says nothing about the server: this machine is busy, or its prompt came late.
+    const ready =
+      heard.asked !== undefined && heard.asked - clock.startedAt <= RECALL_BUDGET_MS / 2;
+    if (late && ready && !heard.answered) noteLate(late);
+    return nothing;
   });
   try {
-    if (!line) connect(); // it throws on a TLS setting Node cannot use
-    return await Promise.race([late, ask(parsed, io, { ...to, connect, line })]);
+    if (!line && again === null) connect(); // it throws on a TLS setting Node cannot use
+    return await Promise.race([
+      over,
+      ask(parsed, io, { ...to, connect, line, late, again, heard, keep }),
+    ]);
   } catch {
     return '';
   } finally {
@@ -102,12 +157,24 @@ export async function quickRecall(args: string[], io: QuickIo): Promise<string |
     ended = true;
     own?.stream.destroy();
     line?.destroy();
+    // The one that nobody waits for has said what it found: the next prompt may start another.
+    if (late?.mark) givePlace(late, late.mark);
   }
 }
 
 /** A connection of our own, when its TLS has begun, and when it is open: over https when that is done. */
 type Own = { stream: Socket; begun: Promise<void>; open: Promise<void> };
-type Ways = RecallTo & { connect: () => Own; line: Socket | null };
+/** What became of the question: when it went on its way to the server, on the clock of the budget, and that the server answered it. */
+type Heard = { asked?: number; answered?: true };
+type Ways = RecallTo & {
+  connect: () => Own;
+  line: Socket | null;
+  late: Late | null;
+  again: string[] | null;
+  heard: Heard;
+  /** Has a connection held for the next prompts. */
+  keep: () => Promise<void>;
+};
 
 /** TLS begins as soon as the server answers, whatever this process does then with the prompt. */
 function connectTo(at: URL): Own {
@@ -158,11 +225,23 @@ async function isTaken(sender: Sender, connect: () => Own): Promise<boolean> {
 }
 
 async function ask(parsed: RecallArgs, io: QuickIo, to: Ways): Promise<string | null> {
-  const { connect, line, given } = to;
+  const { connect, line, given, late, heard } = to;
   const sender = line && listen(line);
   const taken = sender && isTaken(sender, connect).catch(() => false);
   const asked = await recallAsk(parsed, io);
   if (asked.print !== undefined) return asked.print;
+  if (to.again && late) {
+    // One at a time: while another is at work, this prompt starts none, asks nothing and is gone.
+    const mark = takePlace(late);
+    if (mark === 'held') return '';
+    if (mark !== null) {
+      if (await unwaited.start(to.again, hookAgain(await io.readStdin()), io.env, mark)) return '';
+      givePlace(late, mark);
+    }
+    // Where the place cannot be noted or no process be started, this one asks and is waited for, as
+    // every one was before.
+  }
+  heard.asked = performance.now();
   const search = { ...asked.body, ...recallMode(io.env) };
   // Once it is sent: what prints the answer loads while the server works.
   const sent = () => void import('./recall-text.ts');
@@ -191,10 +270,17 @@ async function ask(parsed: RecallArgs, io: QuickIo, to: Ways): Promise<string | 
     answer ??= await Promise.any([ownWay(), over.then((one) => one ?? Promise.reject())]);
   }
   const { status, raw } = answer ?? (await ownWay());
+  // The server's own answer, whatever it says: NOTHING_ASKED and SCOPE_KEPT are made here, or by the sender.
+  if (raw !== '' || (status !== 204 && status !== 400)) {
+    heard.answered = true;
+    if (late) noteInTime(late, status === 200);
+  }
   if (status === 200) {
     const { recallText } = await import('./recall-text.ts');
     const text = recallText(JSON.parse(raw) as Found, parsed, io.env, true);
     to.given.tie?.(); // it answered as One Brain does: a key of the environment is this server's now
+    // Only now: a server that is down, or does not take this sign-in, is worth no connection.
+    if (!sender || sender.isDead()) await to.keep();
     return text;
   }
   noteRefusal(io, status, jsonOf(raw));
@@ -213,11 +299,19 @@ function jsonOf(raw: string): unknown {
 }
 
 /** What the sender says on the line: whether it takes the question, and the answer when it is whole. */
-type Sender = { takes: Promise<boolean>; answer: Promise<Answer | null> };
+type Sender = {
+  takes: Promise<boolean>;
+  answer: Promise<Answer | null>;
+  /** Whether nobody has the socket any more. One that is busy hangs up, which is no error. */
+  isDead: () => boolean;
+};
 
 function listen(line: Socket): Sender {
   let said = '';
-  line.setEncoding('utf8').on('error', () => {}); // as closed
+  let dead = false;
+  line.setEncoding('utf8').on('error', () => {
+    dead = true; // and closed
+  });
   line.on('data', (chunk) => {
     said += chunk;
   });
@@ -235,5 +329,6 @@ function listen(line: Socket): Sender {
         return null; // it ended in the middle
       }
     }),
+    isDead: () => dead,
   };
 }

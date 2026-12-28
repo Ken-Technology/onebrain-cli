@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs, {
   appendFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -16,13 +17,15 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   captureStatus,
+  noteHook,
   readSessions,
   registerSession,
   type SessionState,
   updateSession,
 } from '../src/capture/state.ts';
-import { type SendPart, syncSessions } from '../src/capture/sync.ts';
-import type { Target } from '../src/capture/target.ts';
+import { EACH_LOOK, type SendPart, syncSessions } from '../src/capture/sync.ts';
+import { firstLineOf, hashOf } from '../src/capture/tail.ts';
+import { sessionFile, type Target } from '../src/capture/target.ts';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -836,6 +839,302 @@ describe('one sender per target', () => {
     pass(8 * DAY);
     await sync();
     expect(readSessions(home)).toEqual([]);
+  });
+});
+
+describe('a machine that knows many sessions', () => {
+  const partsOf = (id: string) => sent.filter(({ ref }) => ref.startsWith(`claude-code:${id}`));
+  const timesOf = (id: string) => partsOf(id).map((part) => part.at);
+  /** A session whose hook runs every 10 seconds, and that says nothing: the sender looks every 5 for as long. */
+  const busyFor = (secondsLong: number) => {
+    const hook = () => register('live', { target: 'mine', ended: true });
+    write('live', line(0));
+    hook();
+    updateSession(home, pathOf('live'), { offset: line(0).length, parts: 1 });
+    for (let second = 10; second <= secondsLong; second += 10) at(second, hook);
+  };
+  /** One of which all was sent. Nobody noted when, so its first line is looked at to know that it is the same. */
+  const atRest = (id: string, more: Partial<SessionState> = {}) => {
+    write(id, line(1));
+    register(id, { target: 'mine', ended: true });
+    const firstLine = hashOf(firstLineOf(pathOf(id)));
+    updateSession(home, pathOf(id), { offset: line(1).length, parts: 1, firstLine, ...more });
+    // Noted a while ago: a state file that is only just written is read twice.
+    const before = Date.now() / 1000 - 60;
+    utimesSync(sessionFile(home, pathOf(id)), before, before);
+  };
+  /** Runs the sender, and says how often it looked, and how often it did `what` with each file. */
+  const counted = async (what: 'statSync' | 'openSync', more: Parameters<typeof sync>[1] = {}) => {
+    let looks = 0;
+    const sleep = async (ms: number) => {
+      looks += 1;
+      pass(ms);
+    };
+    const spy = vi.spyOn(fs, what);
+    syncBuiltinESMExports();
+    try {
+      await sync(undefined, { sleep, ...more });
+      const files = spy.mock.calls.map(([file]) => String(file));
+      return { looks, times: (path: string) => files.filter((file) => file === path).length };
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+  };
+  /** Runs the sender on a disk whose change time of session a's transcript never moves, as within one tick of it. */
+  const syncInOneTick = async () => {
+    const { statSync: stat } = fs;
+    vi.spyOn(fs, 'statSync').mockImplementation(((path: string, options?: never) => {
+      const file = stat(path, options);
+      return file && path === pathOf('a') ? Object.assign(file, { ctimeMs: 1 }) : file;
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      await sync();
+    } finally {
+      vi.restoreAllMocks();
+      syncBuiltinESMExports();
+    }
+  };
+  const LINUX = process.platform === 'linux';
+  /** Longer than a tick of the disk's clock. */
+  const tick = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+
+  it('asks each transcript at each look, and a state file only when it changed', async () => {
+    const rested = Array.from({ length: 20 }, (_, n) => `r${n}`);
+    for (const id of rested) atRest(id);
+    busyFor(5 * 60);
+    const { looks, times } = await counted('statSync');
+    expect(looks).toBeGreaterThan(60);
+    for (const id of rested) {
+      expect(times(pathOf(id))).toBeGreaterThanOrEqual(looks);
+      // Once a minute all the same. Another system than Linux is not trusted to tell of it in time.
+      const state = times(sessionFile(home, pathOf(id)));
+      if (LINUX) expect(state).toBeLessThanOrEqual(12);
+      else expect(state).toBeGreaterThanOrEqual(looks);
+    }
+  });
+
+  it('opens a transcript at rest once, and not at each look', async () => {
+    atRest('a');
+    busyFor(5 * 60);
+    const { looks, times } = await counted('openSync');
+    expect(looks).toBeGreaterThan(60);
+    expect(times(pathOf('a'))).toBeLessThanOrEqual(4);
+    expect(sent).toEqual([]);
+  });
+
+  it('does both at each look while the file that asks for it is there', async () => {
+    atRest('a');
+    busyFor(5 * 60);
+    mkdirSync(join(home, '.config/onebrain'), { recursive: true });
+    writeFileSync(join(home, '.config/onebrain', EACH_LOOK), '');
+    const opened = await counted('openSync');
+    expect(opened.times(pathOf('a'))).toBeGreaterThanOrEqual(opened.looks);
+    busyFor(5 * 60);
+    for (const one of plan) one.at += clock - start;
+    const asked = await counted('statSync');
+    expect(asked.looks).toBeGreaterThan(60);
+    expect(asked.times(sessionFile(home, pathOf('a')))).toBeGreaterThanOrEqual(asked.looks);
+  });
+
+  it('finds at the next look what a client writes with no hook, in a session that ended and in one that did not', async () => {
+    atRest('ended');
+    atRest('killed', { ended: false });
+    busyFor(40 * 60);
+    const again = 35 * 60 + 2;
+    at(again, () => {
+      write('ended', line(2));
+      write('killed', line(2));
+    });
+    await sync();
+    expect(timesOf('ended')).toEqual([again + 3]);
+    expect(timesOf('killed')).toEqual([again + 30]);
+  });
+
+  it('goes by a state that changed though its transcript did not', async () => {
+    atRest('a');
+    atRest('b', { never: true, offset: 0 });
+    busyFor(3 * 60);
+    at(101, () => updateSession(home, pathOf('a'), { offset: 0 })); // taken up again from its start
+    at(111, () => updateSession(home, pathOf('b'), { never: false }));
+    await sync();
+    expect([timesOf('a'), timesOf('b')]).toEqual([[105], [115]]);
+  });
+
+  it('sees another text of the same size and with the same time', async () => {
+    atRest('a');
+    busyFor(3 * 60);
+    at(101, () => {
+      const { atimeMs, mtimeMs } = statSync(pathOf('a'));
+      tick();
+      writeFileSync(pathOf('a'), line(7));
+      utimesSync(pathOf('a'), atimeMs / 1000, mtimeMs / 1000);
+    });
+    await sync();
+    expect(partsOf('a').map((part) => [part.at, part.ref, part.text])).toEqual([
+      [105, 'claude-code:a#v2', line(7)],
+    ]);
+  });
+
+  it('looks again at a transcript that was written just now', async () => {
+    atRest('a', { ended: false });
+    busyFor(3 * 60);
+    at(10, () => write('a', line(2).replace('}\n', '  '))); // half a line, at the moment of a look
+    at(11, () => {
+      writeFileSync(pathOf('a'), line(1) + line(2));
+      utimesSync(pathOf('a'), clock / 1000 - 1, clock / 1000 - 1);
+    });
+    // Both within one tick of the disk's clock.
+    await syncInOneTick();
+    expect(timesOf('a')).toEqual([40]);
+  });
+
+  it('sees by its size alone, or by its time alone, that a transcript changed', async () => {
+    atRest('a');
+    busyFor(4 * 60);
+    at(101, () => {
+      const { atimeMs, mtimeMs } = statSync(pathOf('a'));
+      appendFileSync(pathOf('a'), line(2));
+      utimesSync(pathOf('a'), atimeMs / 1000, mtimeMs / 1000);
+    });
+    at(201, () => rewrite('a', line(7) + line(8)));
+    await syncInOneTick();
+    expect(partsOf('a').map((part) => [part.at, part.ref, part.text])).toEqual([
+      [105, 'claude-code:a#part-2', line(2)],
+      [205, 'claude-code:a#v2', line(7) + line(8)],
+    ]);
+  });
+
+  it('sends what waited for the sign-in that is there now, once that is another one', async () => {
+    write('a', line(1));
+    register('a', { target: 'other', ended: true });
+    busyFor(3 * 60);
+    const other: Target = { id: 'other', device: true };
+    at(110, () => noteHook(home, 'other'));
+    await sync(undefined, { target: () => (seconds() < 101 ? MINE : other) });
+    expect(partsOf('a').map((part) => [part.at, part.target])).toEqual([[105, 'other']]);
+  });
+
+  it("sends a session from before targets once its sign-in is the device's", async () => {
+    write('a', line(1));
+    register('a', { ended: true });
+    busyFor(3 * 60);
+    await sync(undefined, { target: () => ({ ...MINE, device: seconds() >= 101 }) });
+    expect(timesOf('a')).toEqual([105]);
+  });
+
+  it('sends what a script drove once the team wants that too', async () => {
+    write('a', '{"entrypoint":"sdk-cli"}\n');
+    register('a', { target: 'mine', ended: true });
+    busyFor(3 * 60);
+    const settings = () => ({
+      sessions: seconds() < 101 ? ('person' as const) : ('all' as const),
+      quietMinutes: null,
+    });
+    await sync(undefined, { settings });
+    expect(timesOf('a')).toEqual([105]);
+  });
+
+  it('sends what another sign-in kept waiting once there is none', async () => {
+    write('a', line(1));
+    const session = { client: 'claude-code', sessionId: 'a', path: pathOf('a'), cwd: '/work/app' };
+    registerSession(home, { ...session, private: false, target: 'mine', ended: true, size: 0 });
+    busyFor(3 * 60);
+    await sync(undefined, { others: () => () => seconds() < 101 });
+    expect(timesOf('a')).toEqual([105]);
+  });
+
+  it('sends what another file of the session was to send once that is gone', async () => {
+    // Both hold the same, and the one that is further on sends it. It cannot: it is parked for a day.
+    const copy = `${pathOf('a')}.copy`;
+    write('a', line(1) + line(2));
+    writeFileSync(copy, line(1) + line(2));
+    register('a', { target: 'mine', ended: true });
+    register('a', { target: 'mine', ended: true, path: copy });
+    const retryAt = new Date(start + DAY).toISOString();
+    updateSession(home, copy, { offset: line(1).length, parts: 1, retryAt, failures: 1 });
+    busyFor(3 * 60);
+    at(101, () => {
+      rmSync(copy);
+      rmSync(sessionFile(home, copy));
+    });
+    await sync();
+    expect(partsOf('a').map((part) => [part.at, part.path])).toEqual([[105, pathOf('a')]]);
+  });
+
+  it('forgets one at rest on its thirtieth day, also while it runs', async () => {
+    atRest('a');
+    busyFor(3 * 60);
+    const isKnown = () => readSessions(home).some((one) => one.sessionId === 'a');
+    let before = false;
+    at(99, () => {
+      before = isKnown();
+    });
+    await sync(undefined, { now: () => clock + (seconds() < 101 ? 0 : 30 * DAY) });
+    expect([before, isKnown()]).toEqual([true, false]);
+  });
+
+  it('stays while a transcript is ahead of the clock, as after that was set back', async () => {
+    atRest('a');
+    busyFor(20);
+    // A hook says when something last changed, by the new time. Session a was written ten minutes after that.
+    at(35, () => noteHook(home, 'mine'));
+    await sync(undefined, { now: () => clock - (seconds() < 30 ? 0 : 10 * MINUTE) });
+    expect(seconds()).toBeGreaterThanOrEqual(10 * 60);
+  });
+
+  it('counts a session as registered once the clock is there, when it was noted ahead of it', async () => {
+    atRest('a', { registeredAt: new Date(start + 100 * SECOND).toISOString() });
+    busyFor(60);
+    await sync();
+    expect(seconds()).toBeGreaterThanOrEqual(160);
+    expect(seconds()).toBeLessThanOrEqual(165);
+  });
+
+  it('counts it so again when the clock is set back to before that, and still sends what comes with no hook', async () => {
+    // A session of yesterday that is taken up again: its hook comes at second 40.
+    atRest('old', { registeredAt: new Date(start + 40 * SECOND).toISOString() });
+    atRest('a', { ended: false });
+    busyFor(160);
+    const now = () => clock - (seconds() < 100 ? 0 : 200 * SECOND);
+    // The clock is at that hook again at second 240, so the sender looks until 300. By the other files, which
+    // were written at 0, it would end at 260, and nothing else would find this line: it would go with the
+    // next hook, by the marks and as whose the session is then.
+    at(281, () => {
+      appendFileSync(pathOf('a'), line(2));
+      utimesSync(pathOf('a'), now() / 1000, now() / 1000);
+    });
+    await sync(undefined, { now });
+    expect(timesOf('a')).toEqual([311]);
+  });
+
+  it('counts it so again also when the clock is set back to a moment within a long look', async () => {
+    atRest('a', { registeredAt: new Date(start + 150 * SECOND).toISOString() });
+    busyFor(90);
+    // The look of second 100 takes a minute. Then the clock is set back to second 105, and a hook comes.
+    let back = 0;
+    const others = () => {
+      if (seconds() === 100) clock += MINUTE;
+      return () => false;
+    };
+    const sleep = async (ms: number) => {
+      pass(ms);
+      if (seconds() < 160 || back > 0) return;
+      back = clock - (start + 105 * SECOND);
+      noteHook(home, 'mine');
+    };
+    await sync(undefined, { now: () => clock - back, others, sleep });
+    // It looks until a minute after second 150, and not only after the hook's 105.
+    expect((clock - back - start) / SECOND).toBeGreaterThanOrEqual(210);
+  });
+
+  it('leaves nothing open when it ended', async () => {
+    const watchers = () => process.getActiveResourcesInfo().filter((one) => /FSEvent/.test(one));
+    const before = watchers().length;
+    atRest('a');
+    await sync();
+    expect(watchers()).toHaveLength(before);
   });
 });
 

@@ -6,7 +6,9 @@
 //
 // The entry then takes in every file that a prompt's recall loads, as a person waits for each of them
 // at every prompt. main.js, the way to every other command, stays a file of its own, and so do the
-// files that those commands import. What masks secrets stays in the SDK, beside its rules: a prompt loads
+// files that those commands import. So do recall-keep.js, which no prompt runs, and capture/early.js,
+// which few do: with all that it imports the entry was twice as long, and each prompt loaded
+// child_process and took 7 ms more (DEV-35179). What masks secrets stays in the SDK, beside its rules: a prompt loads
 // it only when no capture sender does that for it.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -50,7 +52,7 @@ await build({
     minify: false,
     target: 'node22',
     rolldownOptions: {
-      external: /\/main\.js$|^@useonebrain\/sdk\/redaction$/,
+      external: /\/(main|recall-keep|capture\/early)\.js$|^@useonebrain\/sdk\/redaction$/,
       output: { entryFileNames: 'index.js', codeSplitting: false },
     },
   },

@@ -26,15 +26,15 @@ import { type CaptureSettings, DEFAULTS } from './settings.ts';
 import { partEnd } from './slim.ts';
 import {
   addSession,
+  followSessions,
   hasUnsent,
   hookedAt,
   type Lock,
   namedFolders,
   notedAt,
   readSession,
-  readSessions,
   removeSession,
-  type SeenFiles,
+  SETTLED_MS,
   type SessionState,
   saveStopped,
   takeLock,
@@ -161,6 +161,13 @@ const LOOK_MS = 5 * SECOND;
 /** With quiet minutes it looks this often at the least: the team may have changed them. */
 const LOOK_AT_LEAST_MS = 10 * MINUTE;
 const IDLE_MS = 60 * SECOND;
+/**
+ * While a file of this name is in ~/.config/onebrain, each look asks every state file and works out the
+ * answer for every session anew, as each did before the sender remembered any: a way back that needs no
+ * other version of the command. A sender that runs goes by it at its next look, and onebrain disconnect
+ * leaves it, as it leaves capture.off.
+ */
+export const EACH_LOOK = 'sender.look-at-all';
 /** How long after the last change it ends, when it has a line to hold for the next prompt. */
 const HOLD_MS = 30 * MINUTE;
 const FAILING_MS = 60 * MINUTE;
@@ -183,8 +190,14 @@ type Run = Omit<Required<Options>, 'target'> & {
   /** Up to where two of them were alike, and how far each was read for the folders it names. */
   alike: Map<string, number>;
   read: Map<string, number>;
-  /** The state files as they were at the last look. */
-  seen: SeenFiles;
+  /** What the state files say, and the list of it that `copies` was made of. */
+  sessions: ReturnType<typeof followSessions>;
+  known: SessionState[];
+  /** The sessions a look found nothing to send in, by their states, and who asked that (noteStill). */
+  still: WeakMap<SessionState, Still>;
+  stillFor: string;
+  /** When the last look began. */
+  lookedAt: number;
   held: Connection | null;
   /** Whether another sign-in may hold a session file, as of this look. */
   isShared: (path: string) => boolean;
@@ -236,7 +249,11 @@ export async function syncSessions(
     read: new Map(),
     sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     sent: 0,
-    seen: new Map(),
+    sessions: followSessions(options.home, now),
+    known: [],
+    still: new WeakMap(),
+    stillFor: '',
+    lookedAt: 0,
     changedAt: now(),
     hookedAt: hookedAt(options.home, target.id),
     hookSeenAt: now(),
@@ -245,13 +262,25 @@ export async function syncSessions(
     pausedUntil: 0,
     stopped: null,
   };
+  try {
+    return await sendInTurn(run, options.target);
+  } finally {
+    run.sessions.close();
+  }
+}
+
+/** Holds the lock of the target and sends, again for as long as something is left after that. */
+async function sendInTurn(
+  run: Run,
+  target: () => Target,
+): Promise<{ sent: number; stopped: string | null }> {
   for (;;) {
     const lock = takeLock(senderLock(run.home, run.target));
     if (!lock) return { sent: run.sent, stopped: null };
     let stopped: string | null;
     const beside = run.beside();
     try {
-      stopped = await sendAll(run, lock, options.target, beside);
+      stopped = await sendAll(run, lock, target, beside);
     } finally {
       beside.end();
       lock.release();
@@ -259,9 +288,10 @@ export async function syncSessions(
     // A hook that came just before the release found the lock held, and its sender left. What it
     // registered is seen by this look, after the release.
     const { id } = run.target;
-    run.target = options.target();
-    const isLast = () => isOff(run.home) || (run.target.id === id && isDone(run, look(run)));
-    if (stopped !== null || isLast()) {
+    run.target = target();
+    const isLast = async () =>
+      isOff(run.home) || (run.target.id === id && isDone(run, await look(run)));
+    if (stopped !== null || (await isLast())) {
       return { sent: run.sent, stopped };
     }
   }
@@ -301,7 +331,7 @@ async function sendAll(
     run.isGood ||= answeredAt !== run.goodAt;
     run.goodAt = answeredAt;
     const seenAt = notedAt(run.home);
-    const unsent = look(run);
+    const unsent = await look(run);
     run.isGood = false;
     if (isDone(run, unsent)) {
       const left = run.changedAt + HOLD_MS - run.now();
@@ -374,20 +404,63 @@ const isOurs = ({ target }: Run, state: SessionState) =>
  * again, whatever it finds now: a client may write the last lines of a turn just after its hook. The
  * hook's time only says that there was one: on another machine's disk it is by that one's clock.
  */
-function look(run: Run): Unsent[] {
+async function look(run: Run): Promise<Unsent[]> {
+  const now = run.now();
+  // The clock was set back: what a hook notes now may be from before a session was registered or written, and
+  // each of these counts as a change again once the clock is there (lookAt).
+  const isBack = now < run.lookedAt;
+  run.lookedAt = now;
   const at = hookedAt(run.home, run.target.id);
   if (at !== run.hookedAt) {
     run.hookedAt = at;
     run.hookSeenAt = run.now();
     run.changedAt = run.now();
   }
-  const all = run.held ? readSessions(run.home, run.seen) : [];
+  const asksAll = existsSync(join(configDir(run.home), EACH_LOOK));
+  const all = run.held ? await run.sessions.read(asksAll) : [];
   run.isShared = run.others(all, run.target);
-  run.copies = copiesIn(all);
+  if (all !== run.known) run.copies = copiesIn(all);
+  run.known = all;
+  const { target, chosen } = run;
+  const stillFor = `${target.id} ${target.device} ${chosen.sessions}`;
+  if (asksAll || isBack || stillFor !== run.stillFor) run.still = new WeakMap();
+  run.stillFor = stillFor;
   return all
     .map((state) => lookAt(run, state))
     .filter((unsent) => unsent !== null)
     .sort((a, b) => a.dueAt - b.dueAt);
+}
+
+/** A transcript as it was when nothing of it was to be sent, and until when time changes nothing of that. */
+type Still = Pick<Stats, 'size' | 'mtimeMs' | 'ctimeMs'> & { until: number };
+
+/**
+ * Notes that there is nothing to send of a session, and nothing to note of it, for as long as its state, its
+ * transcript and who asks (Run.stillFor) are as they are now. That is so of nearly all of 30,000 sessions at
+ * each look, and to work it out for each one again was a third of what a look cost.
+ */
+function noteStill(
+  run: Run,
+  state: SessionState,
+  { size, mtimeMs, ctimeMs }: Stats,
+  until = Number.POSITIVE_INFINITY,
+): null {
+  // One written just now may change again within the same tick of its clock. One registered or written ahead
+  // of the clock counts as a change once the clock is there (lookAt).
+  const last = Math.max(mtimeMs, Date.parse(state.registeredAt) || 0);
+  if (run.lookedAt - last >= SETTLED_MS) run.still.set(state, { size, mtimeMs, ctimeMs, until });
+  return null;
+}
+
+/** Whether what was noted of it still holds. A clock that was set back ends all of these (look). */
+function wasStill(run: Run, state: SessionState, file: Stats, now: number): boolean {
+  const was = run.still.get(state);
+  return (
+    was?.size === file.size &&
+    was.mtimeMs === file.mtimeMs &&
+    was.ctimeMs === file.ctimeMs &&
+    now < was.until
+  );
 }
 
 const isDone = (run: Run, unsent: Unsent[]) =>
@@ -399,24 +472,29 @@ const isDone = (run: Run, unsent: Unsent[]) =>
  */
 function lookAt(run: Run, known: SessionState): Unsent | null {
   const now = run.now();
+  let file: Stats | undefined;
+  try {
+    file = statSync(known.path, { throwIfNoEntry: false });
+  } catch {
+    return null; // it may not be read now: that is not the same as nothing to send
+  }
+  if (file && wasStill(run, known, file, now)) return null;
   let state = known;
   const note = (fields: Partial<SessionState>) => {
     state = updateSession(run.home, state.path, fields) ?? state;
   };
-  let file: Stats | undefined;
   let rewritten = false;
   let unsent = false;
   let open: Open | null = null;
   try {
-    file = statSync(state.path, { throwIfNoEntry: false });
-    if (file && !isOurs(run, state)) return null;
+    if (file && !isOurs(run, state)) return noteStill(run, known, file);
     if (file && !state.never && !isLeftOut(run, state, file.size)) {
       rewritten = isRewritten(state, file);
       unsent = hasUnsent(rewritten ? { ...state, ...NOTHING_SENT } : state, file.size);
       if (unsent && isAutomated(run, state)) rewritten = unsent = false;
     }
   } catch {
-    return null; // it may not be read now: that is not the same as nothing to send
+    return null; // as above
   }
   // A session may start long before its first prompt, which makes the transcript.
   const registeredAt = timeOf(state.registeredAt, now);
@@ -433,7 +511,7 @@ function lookAt(run: Run, known: SessionState): Unsent | null {
   }
   if (state.goneSince) note({ goneSince: null });
   // Until a hook or onebrain private says otherwise, or it goes with another key.
-  if (state.never || state.leftOut === 'no_private') return null;
+  if (state.never || state.leftOut === 'no_private') return noteStill(run, known, file);
   const mtime = file.mtimeMs;
   const changedAt = Math.max(mtime, registeredAt);
   run.changedAt = Math.max(run.changedAt, Math.min(now, changedAt));
@@ -446,6 +524,8 @@ function lookAt(run: Run, known: SessionState): Unsent | null {
     run.read.delete(state.path);
     log(run, `${refOf(state)}: rewritten, sent again from its start`);
   }
+  // What is held back, or waits for another file of it, may go with nothing changed here (noteStill).
+  const isStill = !unsent && !rewritten;
   /** Another file of the same session, which sends what both share first. */
   let first: SessionState | null = null;
   if (unsent) {
@@ -461,7 +541,9 @@ function lookAt(run: Run, known: SessionState): Unsent | null {
   if (!unsent) {
     const last = Math.max(changedAt, state.sentAt ? Date.parse(state.sentAt) : 0);
     // One with something held back is known as long as its transcript is there.
-    if (now - last >= KEEP_MS && !state.held?.any) forget(run, state, 'at rest for 30 days');
+    const until = state.held?.any ? Number.POSITIVE_INFINITY : last + KEEP_MS;
+    if (now >= until) forget(run, state, 'at rest for 30 days');
+    else if (isStill) noteStill(run, known, file, until);
     return null;
   }
   if (!state.unsentSince) note({ unsentSince: isoOf(Math.min(now, mtime)) });

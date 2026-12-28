@@ -965,6 +965,10 @@ describe.skipIf(process.platform === 'win32')('with a prompt', () => {
     mkdirSync(dir, { recursive: true });
     context('UserPromptSubmit', prompt('<task-notification>\n<task-id>b1</task-id>'));
     expect(existsSync(join(dir, 'task'))).toBe(false);
+    const ended = '<task-notification>\n<task-id>b1</task-id>\n</task-notification>';
+    context('UserPromptSubmit', prompt(`${ended}\nFix the import`));
+    expect(file('task')).toBe('Fix the import\n');
+    rmSync(join(dir, 'task'));
     context('UserPromptSubmit', prompt(`${'x '.repeat(99)}x\u{1F600} and more`));
     expect(file('task')).toBe(`${'x '.repeat(99)}x\n`);
   });

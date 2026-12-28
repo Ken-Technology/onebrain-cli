@@ -11,6 +11,10 @@ const USAGE = `Usage: onebrain admin agents list [--json]
                                      [--task-minutes <n>] [--send-text on|off] [--json]
        onebrain admin agents webhook show <name> [--json]
        onebrain admin agents webhook off <name> [--remove]
+       onebrain admin agents pool add <pool> <name> [--json]
+       onebrain admin agents pool remove <pool> <name>
+       onebrain admin agents pool pause|resume <pool> <name> [--json]
+       onebrain admin agents pool show [<pool>] [--json]
 
 create makes an agent you own, and only you can mint its keys. --workspace-agent makes one the
 workspace owns (admins only). An admin can delete any agent.
@@ -31,7 +35,15 @@ on puts the message's text into the call. off keeps the setting and calls nothin
 it with its key. Only the person the agent answers for sets it and reads its url: its owner, or for
 a team agent the person picked for it (a workspace admin, where nobody was picked). Any other
 workspace admin can run show, without the url, and off. The url is https on port 443. The agent
-needs a fixed address first.`;
+needs a fixed address first.
+
+pool puts several agents behind one address, such as grok-bot: a question to it goes to one of
+them, the one with the shortest line and then the least use over 24 hours, and none that cannot
+take a task now. add makes the pool with its first agent; each agent needs a fixed address of its
+own, keeps it, and is still written to by it. A pool's agents are all yours, or all the workspace's.
+remove takes one out, and the pool goes with its last. pause keeps an agent in the pool and gives
+it no task; resume ends that. show lists your pools, or one with each agent's open and waiting
+questions and its use. The agents' owner or an admin.`;
 
 const ON_OFF = ['on', 'off'] as const;
 const KEY_MAX_CHARS = 4096;
@@ -203,6 +215,112 @@ async function webhook(
   return usage(io, USAGE);
 }
 
+type Pool = {
+  address: string;
+  parked: number;
+  members: {
+    address: string;
+    name: string | null;
+    takes: boolean;
+    why?: string;
+    busyUntil?: string;
+    open: number;
+    waiting: number;
+    tasks24h: number;
+    seconds24h: number;
+  }[];
+};
+
+/** Why a member takes no task now, in words. */
+const WHY: Record<string, string> = {
+  paused: 'paused',
+  busy: 'busy',
+  failing: 'webhook failing',
+  no_webhook: 'no webhook',
+  webhook_off: 'webhook off',
+  key_paused: 'no key that takes messages',
+  gone: 'no address',
+};
+
+/** A pool as lines: its address, then a line for each member. */
+function shownPool(pool: Pool): string {
+  const waits = pool.parked > 0 ? `, ${pool.parked} waiting for a free agent` : '';
+  const members = pool.members.map((m) => {
+    const why = m.why ? (WHY[m.why] ?? m.why) : '';
+    const until = m.why === 'busy' && m.busyUntil ? ` until ${m.busyUntil}` : '';
+    return [
+      m.address,
+      m.name ?? '-',
+      m.takes ? 'takes tasks' : `${why}${until}`,
+      `${m.open} open, ${m.waiting} waiting`,
+      `${m.tasks24h} ${m.tasks24h === 1 ? 'task' : 'tasks'}, ${Math.round(m.seconds24h / 60)} min in 24 h`,
+    ];
+  });
+  return `${pool.address} (pool of ${pool.members.length}${waits})\n${table(members)}`;
+}
+
+async function pool(
+  io: Io,
+  [action, name, member, ...extra]: string[],
+  values: Record<string, string | boolean | undefined>,
+): Promise<number> {
+  if (extra.length > 0) return usage(io, USAGE);
+  const print = (result: Pool) =>
+    io.stdout(values.json ? `${JSON.stringify(result, null, 2)}\n` : shownPool(result));
+
+  if (action === 'show' && !member) {
+    const { api, workspace } = await io.client();
+    if (name) {
+      print(
+        unwrap(
+          await api.GET('/v1/workspaces/{workspace}/agent-pools/{pool}', {
+            params: { path: { workspace, pool: name } },
+          }),
+        ),
+      );
+      return 0;
+    }
+    const result = unwrap(
+      await api.GET('/v1/workspaces/{workspace}/agent-pools', { params: { path: { workspace } } }),
+    );
+    io.stdout(
+      values.json
+        ? `${JSON.stringify(result, null, 2)}\n`
+        : result.data.map((one) => shownPool(one)).join('\n'),
+    );
+    return 0;
+  }
+
+  if (!name || !member) return usage(io, USAGE);
+  if (action === 'add' || action === 'pause' || action === 'resume') {
+    const { api, workspace } = await io.client();
+    const agent = await findWoken(api, workspace, member);
+    print(
+      unwrap(
+        await api.PUT('/v1/workspaces/{workspace}/agent-pools/{pool}/members/{principal}', {
+          params: { path: { workspace, pool: name, principal: agent.id } },
+          body: action === 'add' ? {} : { paused: action === 'pause' },
+        }),
+      ),
+    );
+    return 0;
+  }
+
+  if (action === 'remove') {
+    const { api, workspace } = await io.client();
+    const agent = await findWoken(api, workspace, member);
+    const { removed } = unwrap(
+      await api.DELETE('/v1/workspaces/{workspace}/agent-pools/{pool}/members/{principal}', {
+        params: { path: { workspace, pool: name, principal: agent.id } },
+      }),
+    );
+    io.stdout(removed === 'pool' ? 'removed, and the pool with its last agent\n' : 'removed\n');
+    return 0;
+  }
+
+  return usage(io, USAGE);
+}
+
 export async function run(args: string[], io: Io): Promise<number> {
   const { positionals, values } = parseArgs({
     args,
@@ -221,6 +339,7 @@ export async function run(args: string[], io: Io): Promise<number> {
   const [action, name, ...extra] = positionals;
 
   if (action === 'webhook') return webhook(io, positionals.slice(1), values);
+  if (action === 'pool') return pool(io, positionals.slice(1), values);
 
   if (action === 'list' && !name) {
     const { api, workspace } = await io.client();

@@ -251,7 +251,8 @@ export async function lookHere(
 }
 
 /** The folder that a person knows a server by: a restore made its files in there. */
-const folderOf = (files: string) => (RESTORED.test(basename(files)) ? dirname(files) : files);
+export const folderOf = (files: string) =>
+  RESTORED.test(basename(files)) ? dirname(files) : files;
 
 /** The server that a command is for. Without --dir it is the one that this machine runs. */
 export async function findServer(

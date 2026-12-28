@@ -1,7 +1,18 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { lstat, readFile, realpath, stat } from 'node:fs/promises';
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { setImmediate as turn } from 'node:timers/promises';
 import { gitParts, repositoryOf } from '../repo.ts';
 import { findRepoRoot } from '../repo-root.ts';
 import { RAN, RAN_END, TOUCHED } from './hooks.ts';
@@ -15,8 +26,14 @@ import { wordsIn } from './wake.ts';
  * agent's command before it, or than this process began with its session.
  */
 const LATE_MS = 1_000;
-/** How many files are looked at at once, and the largest one that is read to see whether it changed. */
-const AT_ONCE = 256;
+/**
+ * How long files are looked at in one go, in milliseconds: `onebrain mcp` serves its tools too. One
+ * after the other, and not many at once: for 100,000 files that many promises took 4 times the
+ * processor and 60 MB, which Node then kept. On a disk cache that had none of them, the first look
+ * took 0.8 to 3.2 s one after the other and 1.2 to 3.7 s at once (28 December 2026).
+ */
+const GO_MS = 10;
+/** The largest file that is read to see whether it changed. */
 const READ_MOST = 16 * 1024 * 1024;
 /** The file in a session's folder that says which repository it works in, for the other sessions. */
 const ROOT = 'root';
@@ -26,7 +43,7 @@ const ROOT = 'root';
  * seen this much later. One that ends is seen at once.
  */
 const BESIDE_MS = 5_000;
-/** For how long the files of a commit are kept after the last command that needed them. */
+/** For how long the list of a commit's files is kept after the last command that needed it. */
 const TREE_MS = 10 * 60_000;
 
 /** These write no file, unless their output is led into one. */
@@ -106,26 +123,42 @@ type Part = { words: string[]; text: string; folder: string | undefined };
  * - a command that ran in the background: it goes on after the hook, so nobody knows its time;
  * - a file whose name does not stand in the command while git brings files to the repository (`brings`
  *   of gitParts): a checkout or a merge that runs beside the command, or that a script started;
+ * - a file whose name does not stand in the command where git cannot list the files of the commit,
+ *   as one with more than INTO_MOST of them (touched.ts): `warn` hears that once for the commit;
  * - a file that no commit has yet and whose name does not stand in the command, and files that are
  *   gone.
  */
-export function ranCommands(options: { dir: () => string; cwd: string }): {
+export function ranCommands(options: {
+  dir: () => string;
+  cwd: string;
+  /** Hears, once for a commit, that git could not list its files, and why. */
+  warn?: (code: string) => void;
+}): {
   /** Looks at the commands that were noted since. One run at a time, and it never throws. */
   look: () => void;
   /** Tells the other sessions of this machine where this one works. */
   settle: () => void;
+  /** Lets go of the list of a commit's files, for a line that is over. */
+  end: () => void;
 } {
-  const { dir, cwd: own } = options;
+  const { dir, cwd: own, warn } = options;
   /** When the last command of each agent was over. */
   const last = new Map<string, number>();
   /** When a sub-agent was last at work here. */
   let helped = 0;
   const began = Date.now();
   let busy = false;
+  /** The line is over: nothing is kept for a next command. */
+  let ended = false;
+  /** The commit that `warn` last heard of: the list of one is let go after TREE_MS, this is not. */
+  let untold: string | undefined;
   /** The folders of the other sessions that say they work in this repository, and since when. */
   let beside: { at: number; folders: string[] } | undefined;
-  /** The files of the commit the repository was at, with the id of each one's text. */
-  let tree: { commit: string; files: [id: string, name: string][] } | undefined;
+  /**
+   * What git listed of the commit the repository was at: an open file that has no name any more, the
+   * text itself where the disk had no room for one, or null where git could not list it.
+   */
+  let tree: { commit: string; list: number | Buffer | null } | undefined;
   let forget: NodeJS.Timeout | undefined;
   const noteHelp = () => {
     if (namesIn(dir()).some((name) => /^(?:sub|end)-/.test(name))) helped = Date.now();
@@ -161,27 +194,62 @@ export function ranCommands(options: { dir: () => string; cwd: string }): {
     return beside.folders.some((one) => one !== dir() && heldBy(one));
   }
 
-  /** The files of a commit. Git is asked once for each commit: they are the same every time. */
-  async function filesOf(objects: string, commit: string): Promise<[string, string][]> {
-    if (tree?.commit !== commit) {
-      const listed = await gitIn(dir(), { objects }, ['ls-tree', '-r', '-z', commit]).catch(
-        () => '',
-      );
-      const files = [...listed.matchAll(/(?:^|\0)100\d+ blob ([0-9a-f]+)\t([^\0]+)/g)];
-      // A tree is whatever somebody made it: a name with `..` in it leads out of the repository.
-      const inside = (name: string) =>
-        !name.split('/').some((part) => ['', '.', '..', '.git'].includes(part.toLowerCase()));
-      tree = {
-        commit,
-        files: files.flatMap(([, id = '', name = '']) => (inside(name) ? [[id, name]] : [])),
-      };
-    }
+  const drop = () => {
     clearTimeout(forget);
-    forget = setTimeout(() => {
-      tree = undefined;
-    }, TREE_MS).unref();
-    return tree.files;
+    if (typeof tree?.list === 'number') closeSync(tree.list);
+    tree = undefined;
+  };
+
+  /**
+   * The list of a commit's files. Git is asked once for each commit: they are the same every time. It
+   * is in a file and not in memory, where the 12 MB of 100,000 files became 60 MB of this process
+   * for as long as it ran. The file is gone from its folder before git writes it, so nothing is left
+   * of it however this process ends. Whoever reads it says with `keep` when that is over: until then
+   * it stays open.
+   */
+  async function listOf(objects: string, commit: string): Promise<number | Buffer | null> {
+    clearTimeout(forget);
+    if (tree?.commit === commit) return tree.list;
+    drop();
+    const file = join(dir(), LIST);
+    const listing = ['ls-tree', '-r', '-z', commit];
+    let into: number | undefined;
+    let list: number | Buffer | null = null;
+    try {
+      // A new file of its own, never what is there under the name: that can be a link to any file.
+      rmSync(file, { force: true });
+      into = openSync(file, 'wx+', 0o600);
+      rmSync(file, { force: true });
+      await gitIn(dir(), { objects, into }, listing);
+      list = into;
+    } catch (error) {
+      if (into !== undefined) closeSync(into);
+      // A full disk ends git as a commit that is not there does. What it says is kept, so one moment
+      // without room would leave out all commands up to the next commit: asked once more, in memory,
+      // where no more than GIT_MOST of it is held. A longer list stays untold then, and `warn` hears
+      // it. Not when it was killed, at its time or at INTO_MOST: it would be again.
+      if (!(error as { killed?: boolean }).killed) {
+        const said = await gitIn(dir(), { objects }, listing).catch(() => '');
+        if (said !== '') list = Buffer.from(said);
+      }
+      // Else, as where the folder is gone, only the names in a command count, until the next commit.
+      // Said where the log of this process is read: before, nothing said that the files of commands
+      // went untold (DEV-37803).
+      if (list === null && untold !== commit) {
+        untold = commit;
+        const { code, message } = error as NodeJS.ErrnoException;
+        warn?.(
+          `commit_files_not_listed (${code ?? (message.startsWith('git ended') ? message : 'error')})`,
+        );
+      }
+    }
+    tree = { commit, list };
+    return list;
   }
+  const keep = () => {
+    clearTimeout(forget);
+    forget = setTimeout(drop, TREE_MS).unref();
+  };
 
   async function changedBy(note: Note): Promise<Set<string>> {
     const { agent, cwd, command, until } = note;
@@ -216,19 +284,23 @@ export function ranCommands(options: { dir: () => string; cwd: string }): {
     // another one.
     if (parts.brings) return found;
     const { objects } = parts;
-    const files = await filesOf(objects, commit);
+    const list = await listOf(objects, commit);
     /** Those with a time inside the command's. Where there is none, git has nothing more to say. */
     const written: [id: string, name: string, size: number][] = [];
-    for (let i = 0; i < files.length; i += AT_ONCE) {
-      const looked = files.slice(i, i + AT_ONCE).map(async ([, name]) => {
-        const seen = await lstat(join(root, name)).catch(() => null);
-        return seen?.isFile() && isIn(seen.mtimeMs) ? seen.size : null;
-      });
-      // In the commit's order, whichever was looked at first: a report names its first files.
-      for (const [at, size] of (await Promise.all(looked)).entries()) {
-        const [id, name] = files[i + at] ?? [];
-        if (size !== null && id !== undefined && name !== undefined) written.push([id, name, size]);
+    let from = performance.now();
+    try {
+      // In the commit's order: a report names its first files.
+      for (const file of list === null ? [] : filesIn(list)) {
+        // No `join`: it took a fifth of all this, and `inside` left no name that it would change.
+        const seen = file && lookAt(`${root}/${file[1]}`);
+        if (file && seen?.isFile() && isIn(seen.mtimeMs)) written.push([...file, seen.size]);
+        if (performance.now() - from > GO_MS) {
+          await turn();
+          from = performance.now();
+        }
       }
+    } finally {
+      keep();
     }
     if (written.length === 0) return found;
     // A folder on the way to one can be a link into a neighbouring repository: that file is not
@@ -288,6 +360,11 @@ export function ranCommands(options: { dir: () => string; cwd: string }): {
   }
 
   return {
+    // Not under a look that still reads the list, or waits for git to write it: that one lets go.
+    end: () => {
+      ended = true;
+      if (!busy) drop();
+    },
     settle: () => writeWhole(dir(), ROOT, `${findRepoRoot(own) ?? ''}\n`),
     look: () => {
       noteHelp();
@@ -300,9 +377,74 @@ export function ranCommands(options: { dir: () => string; cwd: string }): {
         .catch(() => {}) // the folder is gone, or the disk is full
         .finally(() => {
           busy = false;
+          if (ended) drop();
         });
     },
   };
+}
+
+/** The list of a commit's files, in the session's folder for the moment it takes to open it. */
+const LIST = 'list';
+/** How much of it is in memory at once, in bytes. */
+const PIECE = 64 * 1024;
+/** What git says of a file with a text: `100644 blob <id>`. A link is 120000, another repository 160000. */
+const A_FILE = /^100\d+ blob ([0-9a-f]+)$/;
+/** A tree is whatever somebody made it: a name with `..` in it leads out of the repository. */
+const inside = (name: string) =>
+  !name.split('/').some((part) => ['', '.', '..', '.git'].includes(part.toLowerCase()));
+
+/** After how many entries in a row that are no file the reader of a list gets a word: 250,000 links took 60 to 106 ms in one go. */
+const SKIPPED = 512;
+
+/**
+ * The files in a list of `git ls-tree -r -z`, in its order, with the id of each one's text. One piece
+ * of a file is in memory at a time, and a name longer than that makes the piece longer. Undefined in
+ * between where the list has no file for long, for a reader that looks at the time.
+ */
+function* filesIn(list: number | Buffer): Generator<[id: string, name: string] | undefined> {
+  let piece = Buffer.allocUnsafe(PIECE);
+  let held = 0;
+  let from = 0;
+  let skipped = 0;
+  for (;;) {
+    const read =
+      typeof list === 'number'
+        ? readSync(list, piece, held, piece.length - held, from)
+        : list.copy(piece, held, from);
+    if (read === 0) return; // what is left has no end: git ended each one with a 0
+    from += read;
+    held += read;
+    let at = 0;
+    for (;;) {
+      const end = piece.indexOf(0, at);
+      if (end < 0 || end >= held) break; // behind `held` is what was there before
+      // `<mode> <kind> <id>`, a tab, which is 9, and the name.
+      const tab = piece.indexOf(9, at);
+      const [, id] =
+        tab < 0 || tab > end ? [] : (A_FILE.exec(piece.toString('latin1', at, tab)) ?? []);
+      const name = id === undefined ? '' : piece.toString('utf8', tab + 1, end);
+      if (id !== undefined && name !== '' && inside(name)) {
+        skipped = 0;
+        yield [id, name];
+      } else {
+        skipped += 1;
+        if (skipped % SKIPPED === 0) yield undefined;
+      }
+      at = end + 1;
+    }
+    piece.copyWithin(0, at, held);
+    held -= at;
+    if (held === piece.length) piece = Buffer.concat([piece, Buffer.allocUnsafe(piece.length)]);
+  }
+}
+
+/** What a path is, and undefined for one that is not there or that may not be read. */
+function lookAt(path: string) {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
 }
 
 /**

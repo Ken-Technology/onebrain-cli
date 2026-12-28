@@ -24,6 +24,20 @@ export function hookInput(raw: string | null): { prompt: string | null; cwd: str
 }
 
 /**
+ * What Claude Code writes into a prompt by itself, each block from a line that is only its tag: that a
+ * background command or a sub-agent ended, and what a hook that woke the agent said. One without its
+ * end was cut, so it goes on to the end of the prompt.
+ */
+const NOTICES =
+  /^[ \t]*<(task-notification|system-reminder)>[ \t]*\r?\n[\s\S]*?(?:<\/\1>|(?![\s\S]))/gm;
+
+/**
+ * A prompt without those notices: the words somebody typed, '' when nobody did. A tag that is named in
+ * a sentence is one of the words.
+ */
+export const typedWords = (prompt: string): string => prompt.replace(NOTICES, '').trim();
+
+/**
  * What a hook prints, by client (the vendors' hook docs, read 23 Nov 2026): Claude Code and Codex
  * add plain stdout to the context; Cursor's sessionStart reads { additional_context } and its
  * prompt hook cannot add context; Gemini CLI reads hookSpecificOutput.additionalContext and wants

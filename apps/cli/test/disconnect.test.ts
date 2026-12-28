@@ -18,6 +18,7 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { messageSettings } from '../src/agents/claude-code.ts';
 import { END, START } from '../src/agents/files.ts';
 import { findFolders } from '../src/agents/folders.ts';
 import { type ClientName, clients } from '../src/agents/index.ts';
@@ -27,7 +28,7 @@ import { setMark, whyPrivate } from '../src/capture/private.ts';
 import { readSessions, registerSession, startOf, takeLock } from '../src/capture/state.ts';
 import { senderLock, targetOf } from '../src/capture/target.ts';
 import { disconnect, STEPS } from '../src/commands/disconnect.ts';
-import { hookCommand } from '../src/commands/init.ts';
+import { contextHooks, hookCommand } from '../src/commands/init.ts';
 import { switchOff } from '../src/connect/memories.ts';
 import { readDevice, saveDevice } from '../src/device.ts';
 import {
@@ -88,7 +89,12 @@ afterAll(async () => {
 });
 
 /** A machine as onebrain connect leaves it, with all four harnesses and three Claude Code folders. */
-async function connected(routes: FakeRoutes = {}, before: Record<string, string> = BEFORE) {
+async function connected(
+  routes: FakeRoutes = {},
+  before: Record<string, string> = BEFORE,
+  /** What was done to this home before connect ran, with the copy of the command that is there. */
+  earlier: (home: string, cli: string) => void = () => {},
+) {
   const calls: FakeCall[] = [];
   const record =
     (answer: (call: FakeCall) => FakeReply | Promise<FakeReply>) => (call: FakeCall) => {
@@ -118,6 +124,7 @@ async function connected(routes: FakeRoutes = {}, before: Record<string, string>
   const cli = join(installed, 'dist/index.js');
   put(cli, "throw new Error('the installed copy ran');\n");
   put(join(installed, 'package.json'), '{"name":"@useonebrain/cli","type":"module"}');
+  earlier(home, cli);
   const device = { url: server.url, workspace: 'kenso', key: KEY, agentId: 'agent-1', own: true };
   saveDevice(home, { ...device, person: 'person-1' });
   beginHere({ home, env: {}, workspace: null });
@@ -135,10 +142,7 @@ async function connected(routes: FakeRoutes = {}, before: Record<string, string>
     if (!ownsHooks) continue;
     const command = (words: string) =>
       hookCommand(client, words, process.platform, process.execPath, cli);
-    const context = {
-      start: command(`context --hook ${client}`),
-      prompt: command(`recall --hook ${client}`),
-    };
+    const context = contextHooks(client, process.platform, process.execPath, cli);
     agent.installContextHooks?.(home, context, env);
     const capture = command(`init hook ${client} --shared`);
     agent.installCaptureHooks(home, capture, env);
@@ -779,6 +783,40 @@ describe.concurrent('a settings file the ledger alone cannot mend', () => {
     expect({ code, err }).toEqual({ code: 0, err: '' });
     expectAsBefore(m.home, withoutSessions());
   });
+
+  // DEV-38040: on a machine whose settings a sync writes, that is `onebrain mail --settings
+  // claude-code --context` put into the file, and then nobody ran connect.
+  it.skipIf(!posix)(
+    'leaves nothing of the brief and the recall that a sync had put in, with a connect after it or without',
+    async () => {
+      const own = { hooks: [{ type: 'command', command: 'echo mine' }] };
+      const synced = (home: string, cli: string) => {
+        const context = contextHooks('claude-code', process.platform, process.execPath, cli);
+        const { hooks } = messageSettings(process.execPath, cli, context);
+        const doc = { model: 'opus', hooks: { ...hooks, Stop: [own] } };
+        put(join(home, '.claude/settings.json'), `${JSON.stringify(doc, null, 2)}\n`, 0o600);
+        expect(text(join(home, '.claude/settings.json'))).toMatch(
+          / context --hook .* recall --hook /s,
+        );
+      };
+      const without = `${JSON.stringify({ model: 'opus', hooks: { Stop: [own] } }, null, 2)}\n`;
+      const after = await connected({}, BEFORE, synced);
+      const first = await after.run();
+      expect({ code: first.code, err: first.err }).toEqual({ code: 0, err: '' });
+      expect(text(after.path('.claude/settings.json'))).toBe(without);
+
+      const never = await connected();
+      for (const [name, content] of Object.entries(BEFORE)) put(never.path(name), content, 0o600);
+      for (const name of ['.codex/hooks.json', '.cursor/hooks.json', '.cursor/mcp.json']) {
+        rmSync(never.path(name));
+      }
+      rmSync(join(never.config, 'connect.json'));
+      rmSync(join(never.config, 'connect-originals'), { recursive: true });
+      synced(never.home, never.cli);
+      await never.run();
+      expect(text(never.path('.claude/settings.json'))).toBe(without);
+    },
+  );
 
   it('takes out hooks of ours that a lost ledger left in what the next one kept', async () => {
     const m = await connected();

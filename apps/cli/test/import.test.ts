@@ -239,18 +239,37 @@ describe('import ken-brain', () => {
     ).toBe(false);
   });
 
-  it('asks for a client that never sends a 503 busy again: its own retries cover it', async () => {
-    const t = testIo({ api: brain().api });
-    const asked: unknown[] = [];
-    const io = {
-      ...t.io,
-      client: (options?: object) => {
-        asked.push(options);
-        return t.io.client();
-      },
+  it('asks for clients that never send a 503 busy again, and for the time of an upload only for its files', async () => {
+    // What each client it asked for was asked with, and what went out on it.
+    const run = async (...more: string[]) => {
+      const brains = [brain(), brain()];
+      const asked: unknown[] = [];
+      const t = testIo();
+      const io = {
+        ...t.io,
+        client: (options?: object) => {
+          const api = brains[asked.length]?.api;
+          asked.push(options);
+          return testIo({ api }).io.client();
+        },
+      };
+      expect(await importCommand.run([...kenBrainArgs(), ...more], io)).toBe(0);
+      const sent = brains.map(({ calls }) => [
+        ...new Set(calls.map((call) => `${call.method} ${call.path.slice(W.length)}`)),
+      ]);
+      return { asked, sent };
     };
-    expect(await importCommand.run(kenBrainArgs(), io)).toBe(0);
-    expect(asked).toEqual([{ retryBusy: false }]);
+    // Its own retries cover a busy answer. The folder setup and the memories upload no file and
+    // wait a minute; a file waits for the first word of its answer as long as Node's fetch does,
+    // because a slow line may still be sending it (DEV-35560).
+    const eight = await run();
+    expect(eight.asked).toEqual([{ retryBusy: false }, { retryBusy: false, uploads: true }]);
+    expect(eight.sent[1]).toEqual(['PUT /files']);
+    expect(eight.sent[0]).toContain('POST /memories');
+    expect(eight.sent[0]).toContain('GET /tree');
+    expect(eight.sent[0]).not.toContain('PUT /files');
+    const one = await run('--concurrency', '1');
+    expect(one.asked).toEqual(eight.asked);
   });
 
   it('reports a bad memories line by number and exits 1', async () => {

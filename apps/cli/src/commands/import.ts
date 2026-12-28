@@ -106,8 +106,13 @@ export default {
       );
     }
 
-    // Its uploads send a 429 and a 5xx again themselves (import/upload.ts).
+    // Its requests send a 429 and a 5xx again themselves (import/upload.ts), and one that got no
+    // answer too, unless the API answers nothing at all. The files go out on a client of their
+    // own: a try waits for its answer's first word as long as Node's fetch does, because a slow
+    // line is still sending the files in flight. The folder setup, the looks and the memories
+    // upload no file, and wait a minute (DEV-35560).
     const client = await io.client({ retryBusy: false });
+    const sender = await io.client({ retryBusy: false, uploads: true });
     for (const folder of new Set(from.length > 0 ? from.map(intoOf) : [into])) {
       await ensureImportFolder(client, folder, io, { allowOpen: values['allow-open'] === true });
     }
@@ -141,7 +146,7 @@ export default {
       source,
       target: `${intoOf(source)}${target.slice(into.length)}`,
     }));
-    const files = await uploadFiles(client, io, placed, { concurrency });
+    const files = await uploadFiles(sender, io, placed, { concurrency });
     // Only an older server keeps a file as a proposal.
     const proposed = files.proposed > 0 ? `${files.proposed} proposed, ` : '';
     io.stdout(

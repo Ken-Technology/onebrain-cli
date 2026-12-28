@@ -1,3 +1,5 @@
+import { typedWords } from './hook.ts';
+
 /**
  * Prompts with no subject of their own, for which `onebrain recall` asks the server nothing
  * (DEV-32630): a bare confirmation ("yes", "undo that"), a prompt left with at most one word that
@@ -7,7 +9,9 @@
  * it asks: a second word that carries meaning ("center the div"), a name after the first word, a
  * number, or a script written without spaces, where words cannot be counted. A question needs only
  * one word that carries meaning ("when do we deploy?"): it is what a team's memory is for. With none
- * ("why?", "what is this?") it has no subject either.
+ * ("why?", "what is this?") it has no subject either. Nor has a prompt that nobody typed, as Claude
+ * Code sends one when a background command ends (typedWords in hook.ts): what would be sent of it is
+ * ids and paths, and it takes one of the searches a minute that all agents with the key share.
  * Keep the lists short: the server's own bar is what keeps recall quiet.
  */
 
@@ -185,7 +189,7 @@ function isQuestion(text: string, words: string[]): boolean {
 export function quietPrompt(prompt: string): boolean {
   // A slash command: a name after the slash, not a path such as /etc/hosts. What follows it is the
   // prompt: "/tmp is full of exports" starts the same way and has a subject.
-  const text = prompt.trim().replace(/^\/[\p{L}][\p{L}\p{N}:_-]*(\s+|$)/u, '');
+  const text = typedWords(prompt).replace(/^\/[\p{L}][\p{L}\p{N}:_-]*(\s+|$)/u, '');
   if (text === '') return true;
   const words = wordsOf(text.replace(/['’]/g, "'"));
   if (CONFIRMATIONS.has(words.join(' ').replace(/'/g, ' '))) return true;

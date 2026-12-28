@@ -19,6 +19,8 @@ import type { AddressInfo } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { putMessageHooks } from '../src/agents/claude-code.ts';
+import { dropHooks } from '../src/agents/files.ts';
 import { undoAll } from '../src/agents/ledger.ts';
 import { type Adopted, ScriptStateUnreadable } from '../src/capture/from-script.ts';
 import { readMarks } from '../src/capture/private.ts';
@@ -816,17 +818,164 @@ describe('the message hooks', () => {
     },
   );
 
+  // DEV-38040: the boxes whose settings a sync writes get the brief and the recall from it too.
+  describe.skipIf(windows)(
+    'with the brief and the recall, for a sync that asks with --context',
+    () => {
+      type Group = { matcher?: string; hooks: Hook[] };
+      type Said = {
+        mark: string;
+        marks?: string[];
+        hooks: Record<string, Group[]>;
+        mcpServers: { onebrain: { command: string; args: string[] } };
+      };
+      const BRIEF = ' context --hook claude-code';
+      const RECALL = ' recall --hook claude-code';
+
+      const settingsFor = async (...more: string[]) => {
+        const asked = testIo({ home });
+        expect(await mail.run(['--settings', 'claude-code', ...more], asked.io)).toBe(0);
+        return { text: asked.stdout(), said: JSON.parse(asked.stdout()) as Said };
+      };
+      /** What the sync does with a settings file: ours go out by their marks, then `hooks` go in at the end. */
+      const sync = (path: string, marks: string[], hooks: Said['hooks'] = {}) => {
+        const doc = JSON.parse(read(path));
+        dropHooks(doc, ({ command }) => marks.some((mark) => String(command).includes(mark)));
+        for (const [event, groups] of Object.entries(hooks)) {
+          doc.hooks[event] = [...(doc.hooks[event] ?? []), ...groups];
+        }
+        put(path, `${JSON.stringify(doc, null, 2)}\n`);
+      };
+      const allOf = (hooks: Said['hooks']) =>
+        Object.entries(hooks).flatMap(([event, groups]) =>
+          groups.flatMap((group) => group.hooks.map((hook) => ({ event, group, hook }))),
+        );
+      /** Each hook of ours in a file that holds one of the marks, as `event: words after the command`. */
+      const contextIn = (path: string) =>
+        allOf(JSON.parse(read(path)).hooks)
+          .filter(({ hook }) => [BRIEF, RECALL].some((mark) => hook.command.includes(mark)))
+          .map(({ event, hook }) => `${event}:${hook.command.replace(/^.*index\.ts"/, '')}`)
+          .sort();
+      const BOTH = [`SessionStart:${BRIEF}`, `UserPromptSubmit:${RECALL}`];
+
+      it('has both, with their events and time limits, and a mark for every hook in it', async () => {
+        const before = snapshot();
+        const { said } = await settingsFor('--context');
+        expect(snapshot()).toEqual(before);
+        expect(said.marks).toEqual([said.mark, BRIEF, RECALL]);
+        const all = allOf(said.hooks);
+        const ours = all.filter(({ hook }) => !hook.command.includes(said.mark));
+        expect(ours).toEqual([
+          {
+            event: 'SessionStart',
+            group: { hooks: [ours[0]?.hook] }, // no matcher: every kind of start
+            hook: {
+              type: 'command',
+              command: expect.stringMatching(`^"[^"]+" "[^"]+"${BRIEF}$`),
+              timeout: 5,
+            },
+          },
+          {
+            event: 'UserPromptSubmit',
+            group: { hooks: [ours[1]?.hook] },
+            hook: {
+              type: 'command',
+              command: expect.stringMatching(`^"[^"]+" "[^"]+"${RECALL}$`),
+              timeout: 3,
+            },
+          },
+        ]);
+        // A hook that no mark names would stay in the settings for good.
+        for (const { hook } of all) {
+          expect(said.marks?.filter((mark) => hook.command.includes(mark))).toHaveLength(1);
+        }
+      });
+
+      it('without --context prints what it did before, to the byte', async () => {
+        const { text, said } = await settingsFor();
+        const { command: node, args } = said.mcpServers.onebrain;
+        const doc: Record<string, unknown> = {};
+        putMessageHooks(doc, messageHooks(node, args[0] as string));
+        const { hooks } = doc;
+        const mark = '/onebrain/mail/claude-code/';
+        const mcpServers = { onebrain: { type: 'stdio', command: node, args } };
+        expect(text).toBe(`${JSON.stringify({ mark, hooks, mcpServers }, null, 2)}\n`);
+        expect(text).not.toMatch(/ (context|recall) --hook /);
+        // And with it all of that is there too.
+        const { said: more } = await settingsFor('--context');
+        for (const event of ['SessionStart', 'UserPromptSubmit']) more.hooks[event]?.shift();
+        expect(more).toEqual({ ...said, marks: more.marks });
+      });
+
+      it('is what connect writes, so one after the other leaves one of each', async () => {
+        const { said } = await settingsFor('--context');
+        const { marks = [], hooks } = said;
+        // The sync first. Connect finds them, and adds the capture of sessions alone.
+        sync(CLAUDE[0] as string, marks, hooks);
+        const synced = allOf(JSON.parse(read(CLAUDE[0] as string)).hooks);
+        expect(contextIn(CLAUDE[0] as string)).toEqual(BOTH);
+        await connect([LINK]);
+        for (const path of CLAUDE) expect(contextIn(path), path).toEqual(BOTH);
+        const others = allOf(JSON.parse(read(CLAUDE[0] as string)).hooks).filter(
+          ({ hook }) => !hook.command.includes(' init hook '),
+        );
+        expect(others).toEqual(synced);
+
+        // The sync after connect: in a folder that connect alone wrote, nothing is left to change.
+        const { hooks: found } = JSON.parse(read(CLAUDE[1] as string)) as Said;
+        const ours = Object.entries(found)
+          .map(([event, groups]) => [
+            event,
+            groups.filter(({ hooks: [hook] }) =>
+              marks.some((mark) => hook?.command.includes(mark)),
+            ),
+          ])
+          .filter(([, groups]) => groups?.length);
+        expect(Object.fromEntries(ours)).toEqual(hooks);
+        for (const path of CLAUDE) {
+          sync(path, marks, hooks);
+          expect(contextIn(path), path).toEqual(BOTH);
+        }
+      });
+
+      it('leaves nothing behind when the sync takes it out, all of it or these two alone', async () => {
+        const own = { hooks: [{ type: 'command', command: 'echo "recall --hook of mine"' }] };
+        const doc = { model: 'opus', hooks: { UserPromptSubmit: [own], SessionStart: [own] } };
+        const path = CLAUDE[0] as string;
+        put(path, `${JSON.stringify(doc, null, 2)}\n`);
+        const before = read(path);
+        const { said } = await settingsFor('--context');
+        const { marks = [], hooks } = said;
+        sync(path, marks, hooks);
+        expect(contextIn(path)).toEqual(BOTH);
+        sync(path, marks);
+        expect(read(path)).toBe(before);
+
+        // A sync that asks without --context again still knows the marks it wrote.
+        const messages = (await settingsFor()).said.hooks;
+        sync(path, [said.mark], messages);
+        const without = read(path);
+        sync(path, marks, hooks);
+        sync(path, marks, messages);
+        expect(read(path)).toBe(without);
+      });
+    },
+  );
+
   it('are printed for Claude Code alone: anything else is told how to ask, and gets nothing', async () => {
     for (const args of [
       ['--settings'],
       ['--settings', 'codex'],
+      ['--settings', 'codex', '--context'],
+      ['--settings', '--context'],
       ['--settings', 'claude-code', 'x'],
+      ['--settings', 'claude-code', '--context', 'x'],
     ]) {
       const { io, stdout, stderr } = testIo({ home });
       expect([await mail.run(args, io), stdout(), stderr()], args.join(' ')).toEqual([
         2,
         '',
-        'Usage: onebrain mail --settings claude-code\n',
+        'Usage: onebrain mail --settings claude-code [--context]\n',
       ]);
     }
   });

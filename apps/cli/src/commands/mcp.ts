@@ -8,6 +8,7 @@ import { isOwnPath, moveRefusal, refusal, whyPrivate } from '../capture/private.
 import { CliError, type Command, getBearer, SignedOut } from '../client.ts';
 import { configDir, ensureConfigDir } from '../config.ts';
 import type { OtherClient } from '../messages/client-hooks.ts';
+import { withFiles } from '../messages/find-files.ts';
 import { forgetMail, mailDir, makeMail } from '../messages/mail.ts';
 import { maskedLine } from '../messages/masked.ts';
 import type { Sender } from '../messages/own-sessions.ts';
@@ -482,6 +483,8 @@ export async function bridge(options: BridgeOptions): Promise<void> {
       const { maskSecrets } = await import('@useonebrain/sdk/redaction');
       ({ text: args.text, masked } = maskSecrets(args.text));
     }
+    // A word of find that names a file of this machine says its repository too (find-files.ts).
+    if (typeof args.find === 'string') args.find = withFiles(args.find, options.cwd ?? null, home);
     const found = await senderOf(params);
     const writes = args.to !== undefined || args.reply_to !== undefined; // else it looks agents up
     if (found === 'several' && writes) throw new NotSent(WHICH);

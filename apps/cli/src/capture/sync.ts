@@ -87,10 +87,17 @@ export type SendPart = (part: {
 /**
  * Why a part was not sent. never: its session ran in a folder nothing is sent from. unknown: nobody
  * can tell whether it did. no_private: it is only for its person, and this key has no private place.
+ * no_folder: the folder ONEBRAIN_CAPTURE_FOLDER names is not there.
  * Or some of it may be from before `until`, when such a mark was taken off. Or it was in a folder
  * that may be one nothing is sent from (`unclear`, as in a session's state).
  */
-type Kept = 'never' | 'unknown' | 'no_private' | { until: string } | { unclear: string };
+type Kept =
+  | 'never'
+  | 'unknown'
+  | 'no_private'
+  | 'no_folder'
+  | { until: string }
+  | { unclear: string };
 
 /** What else the one sender of a target does while it holds the lock (hold.ts). */
 type Beside = {
@@ -785,9 +792,9 @@ async function sendNext(run: Run, path: string): Promise<boolean> {
     log(run, `${refOf(state)}: not sent, only for its person, and this key has no private place`);
     return false;
   }
-  if (kept === 'unknown') {
+  if (kept === 'unknown' || kept === 'no_folder') {
     // Not forgotten: registered anew, it would go from its start.
-    fail(run, state, about, 'folder_unknown');
+    fail(run, state, about, kept === 'unknown' ? 'folder_unknown' : kept);
     return false;
   }
   if (kept && 'unclear' in kept) {

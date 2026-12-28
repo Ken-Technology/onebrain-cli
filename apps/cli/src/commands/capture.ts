@@ -125,6 +125,8 @@ async function sendOnce(
       occurredAt: part.occurredAt,
       private: own,
       repo: cwd === null ? null : sessionRepo(cwd),
+      // The server takes a folder or private, not both.
+      folder: own ? undefined : io.env.ONEBRAIN_CAPTURE_FOLDER,
       ref: part.ref,
     },
     signal,
@@ -132,6 +134,10 @@ async function sendOnce(
   // A team agent has no private place, and never gets one: to ask again would not help.
   if (own && response.status === 400 && /no private/.test(error?.error?.message ?? '')) {
     return keep('no_private');
+  }
+  // Nor is this one's 404 about who asks: the folder that was named is not there.
+  if (response.status === 404 && /^No folder at /.test(error?.error?.message ?? '')) {
+    return keep('no_folder');
   }
   // No capture folder that this person can write: the server kept the part private. So does the
   // rest of the session stay, even when there is a folder by then.
@@ -242,7 +248,7 @@ export default {
   name: 'capture',
   describe: `Store a session transcript as a source: in --folder, else the workspace's capture folder, else private. --private keeps it yours whatever the capture folder. --repo names the repository the session worked in, and --cwd <dir> reads it from that folder's repository (the "repo" of its .onebrain.json, else the name of its git remote): the workspace's folder map files what One Brain learns from the session by it. Only the name is sent, never the remote's URL. A transcript over the server's largest source is stored in parts, cut at line ends, with refs <ref>#part-<n>; every part of a Codex session starts with its session_meta line. --sync sends what is new in each session the hooks noted with the same server, workspace and sign-in, with its secrets masked, and ends when nothing is left, or on a Mac and on Linux 30 minutes after the last change: until then it holds a connection to the server open, over which recall is faster. The hooks start it in the background.
 
-on sets up the capture of sessions alone, on a machine that has a key already, in its environment or from onebrain connect or login: a hook in every config folder of Claude Code, Codex, Cursor and Gemini CLI that notes each session, and nothing else of One Brain. Sessions are shared with your team, unless this machine kept them private before or you pass --no-share-captures. What the onebrain-capture script sent goes on where it stopped. off takes the hooks out, and nothing more is sent. status says what this machine sends, what waits, and which sessions are left out. A transcript with one of these names is ./on, ./off or ./status.\n\n${USAGE}`,
+on sets up the capture of sessions alone, on a machine that has a key already, in its environment or from onebrain connect or login: a hook in every config folder of Claude Code, Codex, Cursor and Gemini CLI that notes each session, and nothing else of One Brain. Sessions are shared with your team, unless this machine kept them private before or you pass --no-share-captures. What the onebrain-capture script sent goes on where it stopped. off takes the hooks out, and nothing more is sent. status says what this machine sends, what waits, and which sessions are left out. ONEBRAIN_CAPTURE_FOLDER in the environment names the folder for them, where the workspace has none or this key may write to another one only. A transcript with one of these names is ./on, ./off or ./status.\n\n${USAGE}`,
   run: async (args, io) => {
     const { values, positionals } = parseArgs({
       args,

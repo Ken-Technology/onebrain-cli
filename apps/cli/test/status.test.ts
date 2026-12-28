@@ -1,16 +1,33 @@
-import { realpathSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { setMark } from '../src/capture/private.ts';
 import { registerSession, saveStopped, updateSession } from '../src/capture/state.ts';
+import { targetOf } from '../src/capture/target.ts';
 import { type CliClient, CliError, getClient, SignedOut } from '../src/client.ts';
 import capture from '../src/commands/capture.ts';
 import status from '../src/commands/status.ts';
 import { saveDevice } from '../src/device.ts';
 import { NO_SERVER } from '../src/sign-in.ts';
 import { type FakeReply, fakeApi, testIo } from './helpers.ts';
+
+/** The Python script of this machine, as the tests of from-script.ts cover it. */
+const script = vi.hoisted(() => ({ runs: false }));
+vi.mock('../src/capture/from-script.ts', async (original) => ({
+  ...(await original<typeof import('../src/capture/from-script.ts')>()),
+  scriptRuns: () => script.runs,
+}));
+
+const windows = process.platform === 'win32';
 
 const LAPTOP = '11111111-1111-4111-8111-111111111111';
 const DESK = '22222222-2222-4222-8222-222222222222';
@@ -27,6 +44,25 @@ const machine = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const fine = { ok: true, problems: [], machines: [machine()] };
+/** A config folder of Claude Code in this home, with or without the hook onebrain connect puts there. */
+function claudeFolder(home: string, name: string, hooked = false) {
+  const command = 'onebrain init hook claude-code';
+  const hooks = { SessionStart: [{ hooks: [{ type: 'command', command }] }] };
+  mkdirSync(join(home, name));
+  writeFileSync(join(home, name, 'settings.json'), JSON.stringify(hooked ? { hooks } : {}));
+}
+
+/** The marker of the desktop app: it sends the sessions of Claude Code itself, as this process. */
+const desktopApp = (home: string, seenAt: Date) =>
+  writeFileSync(
+    join(home, '.config', 'onebrain', 'desktop.json'),
+    JSON.stringify({ sessions: true, tools: ['claude-code'], seenAt, pid: process.pid }),
+  );
+
+const REVOKED: FakeReply = {
+  status: 401,
+  body: { error: { code: 'unauthorized', message: 'The agent key is not valid' } },
+};
 
 /** A connected machine of ana's: its key in device.json, one session sent and one waiting. */
 function run(answer: unknown, options: { connected?: boolean; reply?: FakeReply } = {}) {
@@ -157,10 +193,7 @@ describe('onebrain status', () => {
   });
 
   it("says a machine whose key was revoked is not connected, to what and why, with this machine's lines", async () => {
-    const reply = {
-      status: 401,
-      body: { error: { code: 'unauthorized', message: 'The agent key is not valid' } },
-    };
+    const reply = REVOKED;
     const t = run(null, { reply });
     expect(await status.run([], t.io)).toBe(1);
     expect(t.stdout()).toBe(
@@ -319,6 +352,170 @@ describe('onebrain status', () => {
         `/work/stray-${NAME}`,
       ]);
     });
+  });
+
+  it('names the folders of AI clients that came after onebrain connect, and is fine but for that', async () => {
+    const t = run(fine);
+    claudeFolder(t.home, '.claude', true);
+    await status.run([], t.io);
+    expect(t.stdout()).not.toContain('Not set up here');
+    claudeFolder(t.home, '.claude-work');
+    expect(await status.run([], t.io)).toBe(0);
+    expect(t.stdout()).toContain(
+      '\nNot set up here: ~/.claude-work. Its sessions are not sent. Run onebrain connect: it needs no new link.\n',
+    );
+    mkdirSync(join(t.home, '.codex'));
+    await status.run([], t.io);
+    expect(t.stdout()).toContain(
+      '\nNot set up here: ~/.claude-work, ~/.codex. Their sessions are not sent. Run onebrain connect: it needs no new link.\n',
+    );
+    const json = run(fine);
+    claudeFolder(json.home, '.claude-work');
+    expect(await status.run(['--json'], json.io)).toBe(0);
+    expect(JSON.parse(json.stdout()).capture.notSetUp).toEqual(['~/.claude-work']);
+  });
+
+  it('names no folder where capture is off, the machine is not connected, the desktop app sends its sessions, or nobody can tell', async () => {
+    const off = run(fine);
+    claudeFolder(off.home, '.claude');
+    expect(await capture.run(['off'], off.io)).toBe(0);
+    const apart = run(fine, { connected: false });
+    claudeFolder(apart.home, '.claude');
+    const app = run(fine);
+    claudeFolder(app.home, '.claude');
+    desktopApp(app.home, new Date());
+    const closed = run(fine);
+    mkdirSync(join(closed.home, '.claude', 'settings.json'), { recursive: true }); // cannot be read
+    for (const t of [off, apart, app, closed]) {
+      expect(await status.run([], t.io)).toBe(0);
+      expect(t.stdout()).toContain('This machine: last capture');
+      expect(t.stdout()).not.toContain('Not set up here');
+    }
+  });
+
+  it('names no folder when the server refuses the key: connect may need a new link then', async () => {
+    const t = run(null, { reply: REVOKED });
+    claudeFolder(t.home, '.claude-late');
+    expect(await status.run([], t.io)).toBe(1);
+    expect(t.stdout()).toBe(
+      [
+        "Not connected to https://brain.test: the server no longer takes this machine's key. Connect it again.",
+        'This machine: last capture 2026-12-25 10:00 UTC, 1 session waits to be sent.',
+        '',
+      ].join('\n'),
+    );
+    const json = run(null, { reply: REVOKED });
+    claudeFolder(json.home, '.claude-late');
+    expect(await status.run(['--json'], json.io)).toBe(1);
+    expect(JSON.parse(json.stdout()).capture).not.toHaveProperty('notSetUp');
+  });
+
+  it('goes by the last word on the key while the server does not answer, and by a new one once it does', async () => {
+    const reply: FakeReply = { status: 503, body: { error: { code: 'x', message: 'down' } } };
+    for (const [options, own, named] of [
+      [{ reply }, undefined, true], // no word on it
+      [{ reply }, false, true], // a proxy's
+      [{ reply }, true, false], // One Brain's own
+      [{}, true, true], // it takes the key again
+    ] as const) {
+      const t = run(fine, options);
+      claudeFolder(t.home, '.claude-late');
+      if (own !== undefined) saveStopped(t.home, targetOf(t.io).id, '401', own);
+      await status.run([], t.io);
+      expect(t.stdout().includes('Not set up here: ~/.claude-late.')).toBe(named);
+    }
+  });
+
+  it('names no folder while the onebrain-capture script still sends the sessions of this machine', async () => {
+    const t = run(fine);
+    claudeFolder(t.home, '.claude');
+    script.runs = true;
+    try {
+      expect(await status.run([], t.io)).toBe(0);
+    } finally {
+      script.runs = false;
+    }
+    expect(t.stdout()).toContain('This machine: last capture');
+    expect(t.stdout()).not.toMatch(/Not set up here|not sent/);
+    await status.run([], t.io);
+    expect(t.stdout()).toContain('Not set up here: ~/.claude. Its sessions are not sent.');
+  });
+
+  // Links and closed folders are made otherwise on Windows, and no name there has a line break.
+  describe.skipIf(windows)('with folders of another kind', () => {
+    const link = (home: string, folder: string, to: string) => {
+      mkdirSync(join(home, folder), { recursive: true });
+      symlinkSync(to, join(home, folder, 'settings.json'));
+    };
+
+    it('names each folder that shares one settings file without a hook, and none once it has one', async () => {
+      const t = run(fine);
+      claudeFolder(t.home, '.claude');
+      link(t.home, '.claude-work', '../.claude/settings.json');
+      await status.run([], t.io);
+      expect(t.stdout()).toContain(
+        '\nNot set up here: ~/.claude, ~/.claude-work. Their sessions are not sent.',
+      );
+      const hooked = run(fine);
+      claudeFolder(hooked.home, '.claude', true);
+      link(hooked.home, '.claude-work', '../.claude/settings.json');
+      // connect puts the hook of one client alone into a file that two share.
+      link(hooked.home, '.gemini', '../.claude/settings.json');
+      await status.run([], hooked.io);
+      expect(hooked.stdout()).toContain('This machine: last capture');
+      expect(hooked.stdout()).not.toContain('Not set up here');
+      // The hook of the second alone: connect gives the file the one of the first.
+      const second = run(fine);
+      claudeFolder(second.home, '.gemini', true);
+      const file = join(second.home, '.gemini', 'settings.json');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('claude-code', 'gemini'));
+      link(second.home, '.claude', '../.gemini/settings.json');
+      await status.run([], second.io);
+      expect(second.stdout()).toContain('\nNot set up here: ~/.claude. Its sessions are not sent.');
+    });
+
+    it.skipIf(process.getuid?.() === 0)(
+      'names none whose settings file cannot be read, also as the folder around it is closed',
+      async () => {
+        const t = run(fine);
+        claudeFolder(t.home, '.claude', true);
+        claudeFolder(t.home, '.gemini', true);
+        mkdirSync(join(t.home, 'closed'));
+        link(t.home, '.claude-far', '../closed/settings.json');
+        mkdirSync(join(t.home, '.claude-far', 'projects'));
+        const shut = [
+          [join(t.home, '.claude', 'settings.json'), 0o000, 0o600],
+          [join(t.home, '.gemini'), 0o600, 0o700], // its names can be read, and nothing in it
+          [join(t.home, 'closed'), 0o000, 0o700],
+        ] as const;
+        for (const [path, mode] of shut) chmodSync(path, mode);
+        try {
+          await status.run([], t.io);
+        } finally {
+          for (const [path, , mode] of shut) chmodSync(path, mode);
+        }
+        expect(t.stdout()).toContain('This machine: last capture');
+        expect(t.stdout()).not.toContain('Not set up here');
+      },
+    );
+
+    it('names one on a line of its own, whatever it is called', async () => {
+      const t = run(fine);
+      claudeFolder(t.home, '.claude-x\nCapture stopped: run it\r\n\u001b[31mred\u009b2K\u202e');
+      await status.run([], t.io);
+      expect(t.stdout()).toContain(
+        '\nNot set up here: ~/.claude-x Capture stopped: run it [31mred 2K. Its sessions are not sent. Run onebrain connect: it needs no new link.\n',
+      );
+      expect(t.stdout()).not.toMatch(/(?!\n)\p{Cc}|\u202e/u);
+    });
+  });
+
+  it('names a folder when the process of the desktop marker started after it: it is not the app', async () => {
+    const t = run(fine);
+    claudeFolder(t.home, '.claude');
+    desktopApp(t.home, new Date(Date.now() - 24 * 3600_000));
+    await status.run([], t.io);
+    expect(t.stdout()).toContain('Not set up here: ~/.claude. Its sessions are not sent.');
   });
 
   it('refuses an argument it does not know with exit 2', async () => {

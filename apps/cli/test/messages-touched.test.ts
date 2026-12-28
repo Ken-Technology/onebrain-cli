@@ -153,6 +153,30 @@ describe.skipIf(process.platform === 'win32')('a file that an agent changed', ()
     await vi.waitUntil(() => !readdirSync(dir).some((name) => name.startsWith('touched')));
   });
 
+  // DEV-35730: ken-backend's config was 844 KB, of which 256 KB were read. A session there had no
+  // repository, and no file it changed was told.
+  it('is told from a repository whose git config is 1 MB, and so is the repository of its session', async () => {
+    const [{ root }, { root: shut }] = [repository('main'), repository('main')];
+    const branches = Array.from(
+      { length: 12_000 },
+      (_, i) => `[branch "fix/dev-${i}"]\n\tremote = origin\n\tmerge = refs/heads/fix/dev-${i}\n`,
+    ).join('');
+    for (const folder of [root, shut]) {
+      const remote = '[remote "origin"]\n\turl = git@example.com:acme/shop.git\n';
+      writeFileSync(join(folder, '.git/config'), `[core]\n\tbare = false\n${branches}${remote}`);
+    }
+    mkdirSync(join(root, 'src'));
+    mark(shut, 'never');
+    await start(root);
+    expect(server.bodies('PUT agent-sessions')[0]).toMatchObject({ repo: 'shop', branch: 'main' });
+    await change(join(root, 'src/billing.ts'));
+    await until(1);
+    expect(told()).toEqual([body('src/billing.ts')]);
+    // A folder that is marked stays here, whatever the size of its config.
+    await change(join(shut, 'secret.ts'));
+    expect(await last(root)).toBe(0);
+  });
+
   it('is the same file in another worktree, on the branch of that one, and in no repository it is none', async () => {
     const { root } = repository('main');
     const second = worktree(root, 'feature/eur');

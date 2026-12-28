@@ -1,4 +1,5 @@
 import {
+  accessSync,
   closeSync,
   constants,
   lstatSync,
@@ -9,12 +10,16 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { findRepoRoot } from './repo-root.ts';
 import { SCOPE_FILE } from './scope.ts';
 
 // The server's own rule for a repository name.
 const NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/;
-/** The most a capture reads of one file here: a `.git` file, a `commondir`, a git config, a `.onebrain.json`. */
+/**
+ * The most a capture reads of one file here: a `.git` file, a `commondir`, a `HEAD`, a
+ * `.onebrain.json`. Not the git config, which has no such size (remoteIn).
+ */
 export const MAX_READ = 256 * 1024;
 
 /**
@@ -39,6 +44,17 @@ function smallFile(path: string, own = false): string | null {
     }
   } catch {
     return null;
+  }
+}
+
+/** Whether a path is a regular file that this user may read, of whatever size. Never throws. */
+function isReadable(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.R_OK);
+    return true;
+  } catch {
+    return false; // it is not there, or the way to it cannot be gone
   }
 }
 
@@ -101,10 +117,10 @@ export function sharedGit(root: string): string | null {
   }
 }
 
-/** The text of the repository's git config, or null. It is in the folder the worktrees share. */
+/** The repository's git config, or null. It is in the folder the worktrees share. */
 function gitConfig(root: string): string | null {
   const dir = gitFolder(root);
-  return dir === null ? null : smallFile(join(sharedFolder(dir), 'config'));
+  return dir === null ? null : join(sharedFolder(dir), 'config');
 }
 
 /** The most that is read of `packed-refs`, which has a line for each branch and tag. */
@@ -204,7 +220,8 @@ export function worktreeOf(dir: string): { git: string; root: string } | 'unclea
   const common = smallFile(join(named, 'commondir'));
   if (common === null) {
     const isListed = basename(dirname(named)) === 'worktrees';
-    return isListed && smallFile(join(named, 'config')) === null ? 'unclear' : null;
+    // With a config that can be read, of whatever size, it is a git folder of its own.
+    return isListed && !isReadable(join(named, 'config')) ? 'unclear' : null;
   }
   try {
     const entry = realpathSync.native(named);
@@ -222,45 +239,127 @@ export function worktreeOf(dir: string): { git: string; root: string } | 'unclea
 }
 
 /**
- * The URL of each remote in a git config, by the remote's name. Read from the file, not by running
- * git: a session-end hook must not start a program that may not be there (on a Mac without the
- * developer tools, `git` opens a dialog that offers to install them).
+ * Reads a git config line by line: `urls` has the URL of each remote, by the remote's name, and
+ * `take` says whether its line gave one. Read from the file, not by running git: a session-end
+ * hook must not start a program that may not be there (on a Mac without the developer tools, `git`
+ * opens a dialog that offers to install them).
  */
-function remotesOf(config: string): Map<string, string> {
+function remoteLines(): { urls: Map<string, string>; take: (raw: string) => boolean } {
   const urls = new Map<string, string>();
   let remote: string | null = null;
-  for (const raw of config.split(/\r?\n/)) {
+  const take = (raw: string): boolean => {
     const line = raw.trim();
     if (line.startsWith('[')) {
       remote = /^\[remote\s+"([^"]+)"\]/.exec(line)?.[1] ?? null;
-      continue;
+      return false;
     }
-    if (remote === null || urls.has(remote)) continue;
+    if (remote === null || urls.has(remote)) return false;
     const url = /^url\s*=\s*(.*)$/i
       .exec(line)?.[1]
       ?.trim()
       .replace(/^"(.*)"$/, '$1');
     if (url) urls.set(remote, url);
-  }
-  return urls;
+    return Boolean(url);
+  };
+  return { urls, take };
 }
 
-/** The URL of the `origin` remote in a git config, else of its first remote, or null. */
-export function remoteUrl(config: string): string | null {
-  const urls = remotesOf(config);
-  return urls.get('origin') ?? urls.values().next().value ?? null;
-}
+const isGithub = (url: string) => /^(?:(?:www|ssh)\.)?github\.com$/i.test(hostAndPath(url).host);
 
 /**
- * remoteUrl among the remotes on github.com, where there is one: a clone whose `origin` is a mirror
- * is then the same repository as a clone from GitHub.
+ * The URL that counts among the remotes read so far, by their names: of `origin`, else of the first
+ * one. With `github`, among those on github.com where there is one: a clone whose `origin` is a
+ * mirror is then the same repository as a clone from GitHub. Undefined while the rest of the config
+ * can still change the answer (`whole` says that there is no more), null when it names no remote.
  */
-function sharedUrl(config: string): string | null {
-  const urls = remotesOf(config);
-  const there = [...urls].filter(([, url]) =>
-    /^(?:(?:www|ssh)\.)?github\.com$/i.test(hostAndPath(url).host),
-  );
-  return new Map(there).get('origin') ?? there[0]?.[1] ?? remoteUrl(config);
+function pick(
+  urls: Map<string, string>,
+  whole: boolean,
+  github: boolean,
+): string | null | undefined {
+  const origin = urls.get('origin');
+  const there = github ? [...urls.values()].filter(isGithub) : [];
+  if (origin !== undefined && (!github || isGithub(origin))) return origin;
+  if (there[0] !== undefined && (origin !== undefined || whole)) return there[0];
+  return whole ? (origin ?? urls.values().next().value ?? null) : undefined;
+}
+
+/** The URL of the `origin` remote in the text of a git config, else of its first remote, or null. */
+export function remoteUrl(config: string): string | null {
+  const { urls, take } = remoteLines();
+  for (const line of config.split('\n')) take(line);
+  return pick(urls, true, false) ?? null;
+}
+
+/** How much of a git config is read at once. */
+const PIECE = 64 * 1024;
+/**
+ * The most that is read of a git config. Git adds a section for each branch, so the file has no
+ * size of its own: ken-backend's is 844 KB after 7,000 branches, and under the 256 KB of MAX_READ a
+ * session there had no repository (DEV-35730). A file that somebody sent can be of any size, though,
+ * and this much, 130,000 branches, takes 0.15 s on a busy machine. No line of it is longer than
+ * MAX_READ, so a config that was read before is read as before.
+ */
+export const CONFIG_MOST = 16 * 1024 * 1024;
+/**
+ * An answer is kept once its file last changed this long ago: two writes in a moment can leave one
+ * time. By the time of the change itself, which nobody can set, and not the one a copy brings along.
+ */
+const SETTLED_MS = 2_000;
+
+/** What a config said the last time, by `github` and its path, and which file that was. */
+const said = new Map<string, { file: string; url: string | null }>();
+
+/**
+ * The remote's URL in a git config file (pick), or null: it names none, or it is no config. Read in
+ * pieces and only as far as it takes to know, so no more than a piece and a line are held, and a
+ * config of any size whose remotes stand first, where a clone has them, costs one piece. Only a regular file is
+ * opened, as in smallFile. Where the remote stands last the file is read to its end, 4 to 9 ms
+ * for each MB: `onebrain mcp` asks at every look at its folder, so the answer is kept while the
+ * file is the same one.
+ */
+function remoteIn(path: string, github: boolean): string | null {
+  let fd: number | undefined;
+  try {
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (!stat?.isFile()) return null;
+    const key = `${github}\0${path}`;
+    const file = [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(' ');
+    const last = said.get(key);
+    if (last?.file === file) return last.url;
+    const keep = (url: string | null) => {
+      if (said.size >= 100) said.clear();
+      if (Date.now() - stat.ctimeMs >= SETTLED_MS) said.set(key, { file, url });
+      return url;
+    };
+    fd = openSync(path, 'r');
+    const { urls, take } = remoteLines();
+    const buffer = Buffer.allocUnsafe(PIECE);
+    const text = new StringDecoder('utf8');
+    let rest = '';
+    for (let all = 0; all < CONFIG_MOST; ) {
+      const read = readSync(fd, buffer, 0, PIECE, null);
+      if (read === 0) {
+        take(rest + text.end());
+        return keep(pick(urls, true, github) ?? null);
+      }
+      all += read;
+      const lines = (rest + text.write(buffer.subarray(0, read))).split('\n');
+      rest = lines.pop() ?? '';
+      // No line of a config, wherever in a piece it starts.
+      if (rest.length > MAX_READ || lines.some((line) => line.length > MAX_READ)) break;
+      // Asked only when a line said something new: most of a big config is branches.
+      let isNew = false;
+      for (const line of lines) isNew = take(line) || isNew;
+      const url = isNew ? pick(urls, false, github) : undefined;
+      if (url !== undefined) return keep(url);
+    }
+    return keep(null);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 /**
@@ -298,19 +397,19 @@ export type Repository = { name: string; owner: string | null };
  * Null outside a git repository, for a repository with no remote, and for a name the server would
  * not take. Never throws: a capture is sent without a repository rather than not at all.
  */
-export const sessionRepo = (cwd: string): string | null => read(cwd, remoteUrl)?.name ?? null;
+export const sessionRepo = (cwd: string): string | null => read(cwd, false)?.name ?? null;
 
 /**
  * The repository of a file that an agent changed, with its owner. A remote on github.com counts before
- * `origin` here (sharedUrl), and only here: the folder map goes by the name that sessionRepo sends, and
+ * `origin` here (pick), and only here: the folder map goes by the name that sessionRepo sends, and
  * with another one a session's memories would move to another folder. A repository that .onebrain.json
  * names has no owner: the file decides alone, so a team whose clones come from two hosts gives them one
  * name there.
  */
-export const repositoryOf = (cwd: string): Repository | null => read(cwd, sharedUrl);
+export const repositoryOf = (cwd: string): Repository | null => read(cwd, true);
 
-/** What .onebrain.json says, else the remote of the git config that `pick` answers. */
-function read(cwd: string, pick: (config: string) => string | null): Repository | null {
+/** What .onebrain.json says, else the remote of the git config: with `github`, one there first. */
+function read(cwd: string, github: boolean): Repository | null {
   try {
     const root = findRepoRoot(cwd);
     const text = smallFile(join(root ?? resolve(cwd), SCOPE_FILE));
@@ -329,7 +428,7 @@ function read(cwd: string, pick: (config: string) => string | null): Repository 
     }
     if (root === null) return null;
     const config = gitConfig(root);
-    const url = config === null ? null : pick(config);
+    const url = config === null ? null : remoteIn(config, github);
     const name = repoName(url);
     return name === null ? null : { name, owner: repoOwner(url as string) };
   } catch {

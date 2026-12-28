@@ -361,6 +361,36 @@ describe('admin members and groups', () => {
     expect(JSON.parse(j.stdout()).data).toHaveLength(2);
   });
 
+  it('gives a member a fixed address and takes it away, and lists it (DEV-34828)', async () => {
+    const named = { ...member('a@test', 'pa'), address: 'a-claude' };
+    const { api, calls } = fakeApi({
+      [`GET ${W}/members`]: () => ({ body: { data: [named, member('bb@test', 'pb')] } }),
+      [`PUT ${W}/members/pa/address`]: () => ({ body: named }),
+      [`DELETE ${W}/members/pa/address`]: () => ({ body: member('a@test', 'pa') }),
+    });
+    const t = testIo({ api });
+    expect(await admin.run(['members', 'address', 'a@test', 'a-claude'], t.io)).toBe(0);
+    expect(await admin.run(['members', 'address', 'a@test', '--remove'], t.io)).toBe(0);
+    expect(t.stdout()).toBe('a-claude\nremoved\n');
+    expect(calls.map((c) => [`${c.method} ${c.path}`, c.body])).toEqual([
+      [`GET ${W}/members`, null],
+      [`PUT ${W}/members/pa/address`, { address: 'a-claude' }],
+      [`GET ${W}/members`, null],
+      [`DELETE ${W}/members/pa/address`, null],
+    ]);
+    const l = testIo({ api });
+    expect(await admin.run(['members', 'list'], l.io)).toBe(0);
+    expect(l.stdout()).toBe(
+      'pa  a@test   a@test   editor  a-claude\npb  bb@test  bb@test  editor  -\n',
+    );
+    // One of the two, and nothing is sent for anything else.
+    const before = calls.length;
+    for (const args of [['a@test'], ['a@test', 'a-claude', '--remove'], ['a@test', 'a', 'b']]) {
+      expect(await admin.run(['members', 'address', ...args], testIo({ api }).io)).toBe(2);
+    }
+    expect(calls).toHaveLength(before);
+  });
+
   it('creates a group and adds a member to it by the group name', async () => {
     const { api, calls } = fakeApi({
       [`POST ${W}/groups`]: () => ({ status: 201, body: group }),
@@ -439,6 +469,36 @@ describe('admin agents and keys', () => {
     expect(await admin.run(['agents', 'create', 'ci-bot', '--workspace-agent'], t.io)).toBe(0);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`POST ${W}/agents`]);
     expect(calls[0]?.body).toEqual({ name: 'ci-bot' });
+  });
+
+  it('gives an agent a fixed address and takes it away, and lists it (DEV-34828)', async () => {
+    const named = { ...agent, address: 'grok-bot' };
+    const other = { ...agent, id: 'ag2', name: 'b-codex' };
+    const { api, calls } = fakeApi({
+      [`GET ${W}/agents`]: () => ({ body: { data: [named, other] } }),
+      [`PUT ${W}/agents/ag1/address`]: () => ({ body: named }),
+      [`DELETE ${W}/agents/ag1/address`]: () => ({ body: agent }),
+    });
+    const t = testIo({ api });
+    expect(await admin.run(['agents', 'address', 'a-claude', 'grok-bot'], t.io)).toBe(0);
+    expect(await admin.run(['agents', 'address', 'a-claude', '--remove'], t.io)).toBe(0);
+    expect(t.stdout()).toBe('grok-bot\nremoved\n');
+    expect(calls.map((c) => [`${c.method} ${c.path}`, c.body])).toEqual([
+      [`GET ${W}/agents`, null],
+      [`PUT ${W}/agents/ag1/address`, { address: 'grok-bot' }],
+      [`GET ${W}/agents`, null],
+      [`DELETE ${W}/agents/ag1/address`, null],
+    ]);
+    const l = testIo({ api });
+    expect(await admin.run(['agents', 'list'], l.io)).toBe(0);
+    expect(l.stdout()).toBe(
+      'ag1  a-claude  user  a@test  grok-bot\nag2  b-codex   user  a@test  -\n',
+    );
+    const before = calls.length;
+    for (const args of [['a-claude'], ['a-claude', 'grok-bot', '--remove']]) {
+      expect(await admin.run(['agents', 'address', ...args], testIo({ api }).io)).toBe(2);
+    }
+    expect(calls).toHaveLength(before);
   });
 
   it('refuses --owner: a person creates their own agents, and nothing is sent', async () => {

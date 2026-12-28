@@ -37,6 +37,7 @@ import { syncCaptures } from '../src/commands/capture.ts';
 import command, { gitBashNote } from '../src/commands/connect.ts';
 import { disconnect } from '../src/commands/disconnect.ts';
 import { handleHook } from '../src/commands/init.ts';
+import mail from '../src/commands/mail.ts';
 import { writeConfig } from '../src/config.ts';
 import { captureOff } from '../src/connect/capture-alone.ts';
 import { readUpkeep, upkeep } from '../src/connect/update.ts';
@@ -773,6 +774,61 @@ describe('the message hooks', () => {
     expect(hooks.PostToolUse).toEqual([own]);
     expect(hooks.Stop[0]).toEqual(own);
     expect(hooks.Stop).toHaveLength(2); // and the capture of sessions
+  });
+
+  // DEV-35730: a machine whose settings a sync of its own writes asks for them, and gets what
+  // connect leaves in a folder: the same hooks in the same groups, and the same server.
+  it.skipIf(windows)(
+    'are printed by `mail --settings claude-code` as connect writes them, and that writes nothing',
+    async () => {
+      const before = snapshot();
+      const asked = testIo({ home });
+      expect(await mail.run(['--settings', 'claude-code'], asked.io)).toBe(0);
+      expect([asked.stderr(), snapshot()]).toEqual(['', before]);
+      type Group = { matcher?: string; hooks: Hook[] };
+      const said = JSON.parse(asked.stdout()) as {
+        mark: string;
+        hooks: Record<string, Group[]>;
+        mcpServers: { onebrain: object };
+      };
+      expect(said.mark).toBe('/onebrain/mail/claude-code/');
+
+      await connect([LINK]);
+      // Ours alone: connect writes the brief, the recall and the capture there too.
+      const ours = (path: string) =>
+        Object.fromEntries(
+          Object.entries(JSON.parse(read(path)).hooks as Record<string, Group[]>)
+            .map(([event, groups]): [string, Group[]] => [
+              event,
+              groups
+                .map((group) => ({
+                  ...group,
+                  hooks: group.hooks.filter((hook) => hook.command.includes(said.mark)),
+                }))
+                .filter((group) => group.hooks.length > 0),
+            ])
+            .filter(([, groups]) => groups.length > 0),
+        );
+      for (const path of CLAUDE) expect(ours(path), path).toEqual(said.hooks);
+      for (const path of ['.claude.json', '.claude-work/.claude.json']) {
+        expect(JSON.parse(read(path)).mcpServers.onebrain, path).toEqual(said.mcpServers.onebrain);
+      }
+    },
+  );
+
+  it('are printed for Claude Code alone: anything else is told how to ask, and gets nothing', async () => {
+    for (const args of [
+      ['--settings'],
+      ['--settings', 'codex'],
+      ['--settings', 'claude-code', 'x'],
+    ]) {
+      const { io, stdout, stderr } = testIo({ home });
+      expect([await mail.run(args, io), stdout(), stderr()], args.join(' ')).toEqual([
+        2,
+        '',
+        'Usage: onebrain mail --settings claude-code\n',
+      ]);
+    }
   });
 });
 

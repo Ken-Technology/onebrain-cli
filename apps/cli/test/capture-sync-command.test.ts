@@ -235,6 +235,21 @@ describe('hooks and the sender', () => {
     expect(m.field('folder')).toEqual([null]);
   });
 
+  it('names the folder of ONEBRAIN_CAPTURE_FOLDER, but not for a session that is private', async () => {
+    const m = machine();
+    m.io.env.ONEBRAIN_CAPTURE_FOLDER = FOLDER;
+    m.write('s1', said('one'));
+    await m.hook('claude-code', 's1', {}, '--shared');
+    m.write('s2', said('two'));
+    await m.hook('claude-code', 's2', {}, '--private');
+    await m.sync();
+    const sent = m.calls.map(({ form }) => [form?.get('folder'), form?.get('visibility')]);
+    expect(sent.sort()).toEqual([
+      [null, 'private'],
+      [FOLDER, null],
+    ]);
+  });
+
   it('says from the event whether the session ended', async () => {
     const m = machine();
     for (const [event, ended] of [
@@ -507,6 +522,17 @@ describe('capture --sync', () => {
     const io = real(fakeFetch({ [SOURCES]: stored }, calls));
     await expect(sendPart(io)({ ...PART, target: 'another' })).rejects.toThrow();
     expect(calls).toEqual([]);
+  });
+
+  it('does not take a folder that is not there for a sign-in the server refuses', async () => {
+    const answers = (message: string) => {
+      const error = { code: 'not_found', message };
+      const { api } = fakeApi({ [SOURCES]: () => ({ status: 404, body: { error } }) });
+      const { io } = testIo({ api, env: { ONEBRAIN_CAPTURE_FOLDER: FOLDER } });
+      return sender(io)(PART);
+    };
+    expect(await answers(`No folder at ${FOLDER}`)).toMatchObject({ kept: 'no_folder' });
+    expect(await answers('No such workspace')).toMatchObject({ status: 404, own: true });
   });
 
   it('gives a large part more time: one second for every 50 KB', async () => {

@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Command } from '../client.ts';
+import type { Command, Io } from '../client.ts';
 import type { HookAnswer } from '../messages/hooks.ts';
 import { dropShown, mailDir } from '../messages/mail.ts';
 import { moved } from '../messages/moved.ts';
@@ -16,13 +16,34 @@ export async function noteTask(dir: string, prompt: unknown): Promise<void> {
   writeFileSync(join(dir, TASK), `${await taskLine(text)}\n`, { mode: 0o600 });
 }
 
+/**
+ * Prints what connect writes into Claude Code's settings for messages, and writes nothing there
+ * itself: for a machine where a sync of its own keeps the settings of many config folders, and
+ * where connect would move the capture of sessions too. Imported here alone: a hook pays for
+ * every file.
+ */
+async function printSettings(args: string[], io: Io): Promise<number> {
+  if (args.length !== 1 || args[0] !== 'claude-code') {
+    io.stderr('Usage: onebrain mail --settings claude-code\n');
+    return 2;
+  }
+  const { messageSettings } = await import('../agents/claude-code.ts');
+  const { installCli } = await import('../connect/install.ts');
+  // The copy that the hooks of connect run too: one from npx's cache would be gone tomorrow.
+  const { node, cli } = installCli(io.home);
+  io.stdout(`${JSON.stringify(messageSettings(node, cli), null, 2)}\n`);
+  return 0;
+}
+
 export default {
   name: 'mail',
   hidden: true,
   describe:
-    'Show an agent its messages: what the message hooks run (messages/hooks.ts)\n\nUsage: onebrain mail --hook <client> <event>',
+    'Show an agent its messages: what the message hooks run (messages/hooks.ts)\n\nUsage: onebrain mail --hook <client> <event>\n       onebrain mail --settings claude-code',
   /** A hook never stands in the agent's way: whatever fails, it exits 0 and prints nothing. */
   run: async (args, io) => {
+    // No hook: a sync that writes a machine's settings itself asks, and has to hear when it fails.
+    if (args[0] === '--settings') return printSettings(args.slice(1), io);
     try {
       const [flag, client = '', event = '', shell] = args;
       if (flag === '--hook' && client !== 'claude-code') {

@@ -107,7 +107,11 @@ describe.skipIf(!here || (noDocker && !process.env.CI))(
         volumes: [`${root}:/app:ro`],
         environment: { EMBEDDINGS: 'fake' },
       };
-      const services = { migrate: code, api: code, worker: code };
+      // Postgres is asked whether it is up each second, for as long as the server's own file waits:
+      // Compose asks first after one interval, and `up --wait` returned after 7 s each of 7 times
+      // (DEV-35565).
+      const postgres = { healthcheck: { interval: '1s', retries: 150 } };
+      const services = { migrate: code, api: code, worker: code, postgres };
       const over = { services, volumes: { pgdata: { name: `${project}_pgdata` } } };
       writeFileSync(join(bin, 'over.json'), JSON.stringify(over));
       writeFileSync(join(bin, 'machine.json'), JSON.stringify({ project, path: process.env.PATH }));
@@ -133,8 +137,10 @@ describe.skipIf(!here || (noDocker && !process.env.CI))(
         ...here,
         freeMemory: () => Infinity,
         freeDisk: () => Infinity,
-        // The restore waits 70 s to see another server's changes come in. There is none here.
-        sleep: (ms: number) => here.sleep(Math.min(ms, 3000)),
+        // The restore waits 70 s to see another server's changes come in. There is none here. And it
+        // asks a service every 3 s whether it is ready, 16 times in this test: here four times a second
+        // (DEV-35565).
+        sleep: (ms: number) => here.sleep(ms > 3000 ? 3000 : Math.min(ms, 250)),
       };
       const run = async (command: typeof up, ...args: string[]) => {
         out = '';

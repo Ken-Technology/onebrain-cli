@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -27,6 +28,15 @@ const AGAIN_MS = 60 * 60_000;
 /** What git may take: this long, and this much memory of its own, in kilobytes. */
 export const GIT_MS = 10_000;
 const GIT_KB = 256 * 1024;
+/** The longest answer of git that is held in memory, in bytes. */
+const GIT_MOST = 16 * 1024 * 1024;
+/**
+ * The longest answer that git writes into a file (`into`), in bytes: the list of a commit's files,
+ * which is 12.5 MB for 100,000 files with names of 70 bytes. It was held to GIT_MOST while it was in
+ * memory, and over that no file a command changed was told, with no word of it (DEV-37803). A file
+ * costs the disk and git's time alone, and each look one `lstat` for each name in it.
+ */
+export const INTO_MOST = 64 * 1024 * 1024;
 /**
  * After how many times in a row that git could not say, a folder is given up for the session: the
  * root of a repository, or one folder in it.
@@ -392,10 +402,15 @@ async function ignoredIn(
  * of its own and GIT_MS, and is killed at either. The memory is the shell's `ulimit -d`, which
  * Linux holds a program to. macOS takes the number and holds nobody to it, and Windows has no sh
  * here: there the time alone bounds it. A pack that git maps from the disk does not count.
+ *
+ * `into`: an open file that gets the answer in place of the caller, for one of megabytes, and
+ * nothing of it is held in memory here. No more of it than INTO_MOST: over that git is ended, by
+ * the shell's `ulimit -f`, and the call fails as it does for an answer in memory that is over
+ * GIT_MOST. On Windows the time alone bounds the file.
  */
 export async function gitIn(
   dir: string,
-  of: { objects?: string; root?: string; exclude?: string },
+  of: { objects?: string; root?: string; exclude?: string; into?: number },
   command: string[],
   input = '',
   ms = GIT_MS,
@@ -422,17 +437,23 @@ export async function gitIn(
     ...{ GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
   };
   const git = ['git', '--no-pager', '--no-optional-locks', ...command];
+  // The shell counts a file in pieces of 512 bytes.
+  const most = of.into === undefined ? '' : `ulimit -f ${INTO_MOST / 512} 2>/dev/null; `;
   const [program = '', ...given] =
     process.platform === 'win32'
       ? git
-      : ['sh', '-c', `ulimit -d ${GIT_KB} 2>/dev/null; exec "$@"`, 'sh', ...git];
-  const asked = run(program, given, {
-    cwd: of.root ?? own,
-    env,
-    timeout: ms,
-    killSignal: 'SIGKILL',
-    maxBuffer: 16 * 1024 * 1024,
-  });
+      : ['sh', '-c', `ulimit -d ${GIT_KB} 2>/dev/null; ${most}exec "$@"`, 'sh', ...git];
+  const limits = { cwd: of.root ?? own, env, timeout: ms, killSignal: 'SIGKILL' } as const;
+  if (of.into !== undefined) {
+    const child = spawn(program, given, { ...limits, stdio: ['ignore', of.into, 'ignore'] });
+    // Killed at its time or at INTO_MOST, it has no code: then what it wrote is no whole answer.
+    const [code, signal] = await once(child, 'close');
+    if (code !== 0) {
+      throw Object.assign(new Error(`git ended with ${code ?? signal}`), { killed: code === null });
+    }
+    return '';
+  }
+  const asked = run(program, given, { ...limits, maxBuffer: GIT_MOST });
   asked.child.stdin?.on('error', () => {}).end(input);
   return (await asked).stdout;
 }

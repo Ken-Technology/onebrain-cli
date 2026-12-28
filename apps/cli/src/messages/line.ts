@@ -682,7 +682,7 @@ function keepAgent(options: Options): Agent {
 
   const isPrivate = () => told?.private === true;
   const files = changedFiles({ dir: () => dir, home, cwd, isPrivate, gitMs: waits.git });
-  const commands = ranCommands({ dir: () => dir, cwd });
+  const commands = ranCommands({ dir: () => dir, cwd, warn });
   const report = alone(
     () => files.waiting(),
     () => files.send(() => signIn(within(waits.request)), address as string),
@@ -777,6 +777,7 @@ function keepAgent(options: Options): Agent {
 
   async function goodbye(): Promise<void> {
     follow();
+    commands.end();
     for (const watcher of watchers) watcher.close();
     for (const timer of [looking, soon, knocking]) clearTimeout(timer);
     if (pointer !== null && !left.signal.aborted && pointed(home, pointer).by === process.pid) {

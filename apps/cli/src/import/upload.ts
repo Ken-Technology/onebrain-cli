@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { ApiError, type CliClient, CliError, type Io, unwrap } from '../client.ts';
+import { ApiError, type CliClient, CliError, type Io, NoAnswer, unwrap } from '../client.ts';
 import type { Collected, Memory } from './collect.ts';
 
 export type FileCounts = { created: number; proposed: number; existing: number; failed: number };
@@ -50,9 +50,45 @@ function retryAfter(response: Response): number | null {
 export class OutOfTime extends Error {}
 
 /**
- * Sends one request. A network error, a 429 and a 5xx are retried after 1, 2, 4, 8 and 16 seconds
- * (or the server's Retry-After). A 401 is what the client could not fix by refreshing, so every
- * later request would fail too: it stops the run. Other answers are returned for the caller.
+ * A request got no answer in its time twice in a row, and neither did any other request of the run
+ * meanwhile: the API is silent, and every later request would wait as long. It stops the run, as a
+ * 401 does.
+ */
+export class SilentApi extends ApiError {
+  constructor(why: string) {
+    super(
+      0,
+      'network_error',
+      `cannot reach the One Brain API (${why}), so the import stopped. Run it again: what is already imported is skipped.`,
+    );
+    this.name = 'SilentApi';
+  }
+}
+
+/** When a request through send() last got an answer of any status (performance.now()). */
+let lastAnswer = Number.NEGATIVE_INFINITY;
+/** When a request through send() last found the API silent and stopped the run (performance.now()). */
+let stopped = Number.NEGATIVE_INFINITY;
+
+/**
+ * Sends one request. A network error, no answer in time (NoAnswer), a 429 and a 5xx are retried
+ * after 1, 2, 4, 8 and 16 seconds (or the server's Retry-After). A 401 is what the client could
+ * not fix by refreshing, so every later request would fail too: it stops the run. So does a
+ * request whose try got no answer in its time, twice in a row, while no other request of the run
+ * got one either (SilentApi): six tries of each request against an API that says nothing took an
+ * import 22 minutes to give up on its first one (DEV-35560). The second try is what tells an API
+ * that is back from one that is still silent: when answers were lost for a while, every request
+ * in flight waits out its time and none is left to get an answer, so the first try alone stopped
+ * a run two minutes after the API answered again. Once one request has stopped the run so, the
+ * others in flight start no other try after one of their own without an answer. A request that
+ * got no answer while others did is tried again as before. Other answers are returned for the
+ * caller.
+ *
+ * Only the command's own limit counts as no answer here (NoAnswer). A file waits for its answer as
+ * long as Node's fetch does (answering, `uploads`), and a try of it that ends at Node's limit says
+ * nothing of the API: the file may be too large for the line. It is a network error as before, so
+ * the file is tried six times, counted as failed, and the run goes on to the next. Stopping the
+ * run there stopped every rerun at the same file.
  * Every request of an import goes through it, its folder setup included (import/folder.ts), on a
  * client that sends nothing again itself (retryBusy: false). With `until` (milliseconds since the
  * epoch) it never waits past that time, but throws OutOfTime at once.
@@ -61,15 +97,30 @@ export async function send<T extends { response: Response }>(
   call: () => Promise<T>,
   until = Number.POSITIVE_INFINITY,
 ): Promise<T> {
+  /** Tries in a row that got no answer in their time while nothing else of the run got one. */
+  let silent = 0;
+  const silentApi = (why: string) => {
+    stopped = performance.now();
+    return new SilentApi(why);
+  };
   for (let retry = 0; ; retry++) {
     let result: T | null = null;
     let network = '';
+    const started = performance.now();
     try {
       result = await call();
+      lastAnswer = performance.now();
+      silent = 0;
     } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
+      if (!(error instanceof TypeError) && !(error instanceof NoAnswer)) throw error;
       const cause = (error as { cause?: { code?: string } }).cause;
       network = cause?.code ?? error.message;
+      if (error instanceof NoAnswer && lastAnswer < started) {
+        silent += 1;
+        if (silent > 1) throw silentApi(network);
+      } else {
+        silent = 0;
+      }
     }
     const status = result?.response.status ?? 0;
     if (status === 401) {
@@ -85,6 +136,8 @@ export async function send<T extends { response: Response }>(
     const wait = (result ? retryAfter(result.response) : null) ?? (WAITS[retry] as number);
     if (Date.now() + wait * 1000 >= until) throw new OutOfTime();
     await sleep(wait);
+    // Another request stopped the run, and nothing was answered since: no other try.
+    if (silent > 0 && lastAnswer < stopped) throw silentApi(network);
   }
 }
 
@@ -148,7 +201,7 @@ export async function uploadFiles(
         if (result.response.status === 202) counts.proposed++;
         else counts.created++;
       } catch (error) {
-        if (!(error instanceof ApiError)) throw error;
+        if (!(error instanceof ApiError) || error instanceof SilentApi) throw error;
         if (error.code === 'conflict' && typeof error.extra.currentVersion === 'number') {
           counts.existing++;
         } else {
@@ -280,7 +333,7 @@ export async function uploadMemories(
           else counts.created++;
           finished.push(memory.line);
         } catch (error) {
-          if (!(error instanceof ApiError)) throw error;
+          if (!(error instanceof ApiError) || error instanceof SilentApi) throw error;
           const reason = error.extra.reason;
           if (error.code === 'already_known') {
             counts.existing++;

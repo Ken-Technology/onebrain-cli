@@ -383,7 +383,7 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     const on = 'tailscale serve --bg --https=443 http://127.0.0.1:8787';
     expect(back.indexOf(off)).toBeGreaterThan(-1);
     expect(back.indexOf(off)).toBeLessThan(back.indexOf(stop));
-    expect(back.indexOf(on)).toBeGreaterThan(back.lastIndexOf('port caddy 80'));
+    onAfterCaddy(back);
     expect(back.filter((call) => call.startsWith('tailscale serve --'))).toEqual([off, on]);
     expect(leads(bin)).toEqual(there);
     // And once more, while Tailscale refuses: the server that is here runs on, with its address.
@@ -424,6 +424,19 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
   ];
   const on = 'tailscale serve --bg --https=443 http://127.0.0.1:8787';
   const told = (made: string[]) => made.filter((call) => call.startsWith('tailscale serve --'));
+  /**
+   * Throws unless Tailscale was told only after Docker said that Caddy has its port. Docker is asked
+   * that once more after it: the command's last look at what the tailnet leads to, when all is done.
+   */
+  const onAfterCaddy = (made: string[]) => {
+    const looks = made.flatMap((call, place) => (call === 'port caddy 80' ? [place] : []));
+    expect(looks.length).toBeGreaterThan(1);
+    expect(made.indexOf(on)).toBeGreaterThan(looks.at(-2) as number);
+    expect(made.indexOf(on)).toBeLessThan(looks.at(-1) as number);
+    expect(
+      made.slice(looks.at(-1)).filter((call) => call.startsWith('tailscale serve --')),
+    ).toEqual([]);
+  };
   const LOOKS = 'Looking whether another server writes into its backups\n';
 
   it('has up look at the backups of a stopped server on its tailnet before the address moves', async () => {
@@ -443,13 +456,31 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     expect(out.indexOf('Looking at Tailscale\n')).toBeGreaterThan(-1);
     expect(out.indexOf('Looking at Tailscale\n')).toBeLessThan(out.indexOf(LOOKS));
     const refused = calls();
-    expect(refused.findIndex((call) => call.startsWith('tailscale '))).toBeGreaterThan(-1);
-    expect(refused.findLastIndex((call) => call.startsWith('tailscale '))).toBeLessThan(
-      refused.indexOf(LOOK[0] as string),
-    );
+    const asked = refused.filter((call) => call.startsWith('tailscale '));
+    expect(refused.indexOf(asked[0] as string)).toBeGreaterThan(-1);
+    expect(refused.indexOf(asked[0] as string)).toBeLessThan(refused.indexOf(LOOK[0] as string));
     expect(told(refused)).toEqual([]);
     expect(leads(bin)).toEqual(there);
     expect(contents()).toEqual(before);
+    // So the address still leads to a port where nothing listens. The run looks once more to say so,
+    // with the command that takes it off.
+    expect(err).toContain(
+      `\nhttps://${BOX} is still on your tailnet, and nothing of One Brain answers there now: it leads to port 8787 of this machine, which any program here can take. This takes it off: npx @useonebrain/cli server down (and this brings the server back: npx @useonebrain/cli server up)\n`,
+    );
+    expect(asked.at(-1)).toBe('tailscale serve status --json');
+    expect(refused.lastIndexOf('tailscale serve status --json')).toBeGreaterThan(
+      refused.lastIndexOf(LOOK[1] as string),
+    );
+    // A server that `down` stopped has no address there, and the run says nothing of one.
+    leads(bin, {});
+    rmSync(join(dir(), 'tailnet.json'));
+    answers(...grows(two, [...two, '000000020000000000000031']));
+    expect(await command('up')).toBe(1);
+    expect(err).toContain(`this step failed: ${LOOKS}Another server still writes into`);
+    expect(err).not.toContain('tailnet');
+    note(dir());
+    leads(bin, there);
+    calls();
     // That one is stopped by now. Caddy has no port while its server is stopped: the address is off
     // before the migration, and back once Caddy answers.
     const stopped: Answer = { code: 1, err: 'no container found for service "caddy"', once: true };
@@ -460,7 +491,7 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     expect(made.lastIndexOf(LOOK[1] as string)).toBeGreaterThan(-1);
     expect(made.lastIndexOf(LOOK[1] as string)).toBeLessThan(made.indexOf(off));
     expect(made.indexOf(off)).toBeLessThan(made.indexOf('run --rm --no-deps --no-TTY migrate'));
-    expect(made.indexOf(on)).toBeGreaterThan(made.lastIndexOf('port caddy 80'));
+    onAfterCaddy(made);
     expect(leads(bin)).toEqual(there);
     // Its files are those of a tailnet, with Postgres's share of the 8 GB that Docker has here.
     const compose = contents()['compose.yml'] as string;
@@ -505,7 +536,7 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     const starts = back.lastIndexOf('compose version --short');
     expect(starts).toBeGreaterThan(back.indexOf(stop));
     expect(back.slice(starts).filter((call) => LOOK.includes(call))).toEqual([]);
-    expect(back.indexOf(on)).toBeGreaterThan(back.lastIndexOf('port caddy 80'));
+    onAfterCaddy(back);
     expect(told(back)).toEqual([off, on]);
     expect(leads(bin)).toEqual(there);
   });

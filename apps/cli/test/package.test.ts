@@ -15,8 +15,9 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { loadCommands } from '../src/main.ts';
+import { KEEP } from '../src/recall-line.ts';
 import { serveFake } from './helpers.ts';
 import { packedMachine } from './support/packed-machine.ts';
 
@@ -383,6 +384,56 @@ describe('the npm package', () => {
       await server.stop();
     }
   });
+
+  // DEV-35179: the keeper is a file of its own in the package, and says nothing when it cannot start.
+  it.skipIf(process.platform !== 'linux')(
+    'starts its keeper once a prompt was answered',
+    async () => {
+      const found = [
+        { kind: 'memory', id: 'm1', confidence: 0.9, snippet: 'The depot is in Oslo.' },
+      ];
+      const server = await serveFake({
+        'POST /v1/workspaces/acme/search': () => ({ body: { workspace: 'acme', data: found } }),
+        'GET /healthz': () => ({ body: {} }),
+      });
+      // Not in this file's own folder: a socket's path may have 103 characters.
+      const own = mkdtempSync(join(dirname(inject('onebrainCliTestTemp')), 'ob-'));
+      const folder = join(own, '.config/onebrain');
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      const device = { url: server.url, workspace: 'acme', key: 'ob_key', agentId: 'a1' };
+      writeFileSync(join(folder, 'device.json'), JSON.stringify(device), { mode: 0o600 });
+      const keepers = () =>
+        readdirSync('/proc').filter((pid) => {
+          try {
+            const of = (file: string) => readFileSync(`/proc/${pid}/${file}`, 'utf8').split('\0');
+            return of('cmdline').includes(KEEP) && of('environ').includes(`HOME=${own}`);
+          } catch {
+            return false; // no process, or it just ended
+          }
+        });
+      const entry = join(installed, 'dist/index.js');
+      const isHeld = () => readdirSync(folder).some((name) => name.endsWith('.sock'));
+      try {
+        // Again when a busy machine held a hook up for longer than it waits: that one starts nothing.
+        for (const end = Date.now() + 40_000; !isHeld() && Date.now() < end; ) {
+          const child = spawn(process.execPath, [entry, 'recall', '--hook', 'claude-code'], {
+            env: envOf(own),
+            stdio: ['pipe', 'ignore', 'ignore'],
+          });
+          child.stdin.end(JSON.stringify({ prompt: 'where is the depot?' }));
+          await once(child, 'close');
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        expect(isHeld()).toBe(true);
+        expect(keepers()).toHaveLength(1);
+      } finally {
+        for (const pid of keepers()) process.kill(Number(pid), 'SIGKILL');
+        await server.stop();
+        rmSync(own, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
 
   // DEV-32629: npx keeps the package in a cache that npm may empty. What connect writes must run
   // without it, and the copy must hold all the CLI needs.

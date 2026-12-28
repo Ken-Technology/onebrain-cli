@@ -377,7 +377,9 @@ describe('capture when the server is busy', () => {
   });
 
   it('waits Retry-After, at most 10 seconds, and 1 second when the answer has none', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    // clearTimeout too: the limit on a post's answer, once that starts, is a timer, cleared when
+    // the answer is read, so the one timer left is the wait.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let tries = 0;
     const { brain, posted } = server(10_000, () => {
       tries += 1;

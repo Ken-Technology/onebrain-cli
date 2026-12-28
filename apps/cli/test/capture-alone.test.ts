@@ -17,6 +17,7 @@ import { clients } from '../src/agents/index.ts';
 import { type Adopted, ScriptStateUnreadable } from '../src/capture/from-script.ts';
 import { readMarks } from '../src/capture/private.ts';
 import { captureStatus, readSessions } from '../src/capture/state.ts';
+import { EACH_LOOK } from '../src/capture/sync.ts';
 import { CliError, SignedOut } from '../src/client.ts';
 import capture, { syncCaptures } from '../src/commands/capture.ts';
 import { disconnect } from '../src/commands/disconnect.ts';
@@ -472,6 +473,8 @@ describe('onebrain disconnect after capture on alone', () => {
       doc.model = 'sonnet';
       doc.hooks.SessionEnd[0].hooks.push(mine);
       put('.claude/settings.json', JSON.stringify(doc));
+      // And asked the sender to look at every session each time (EACH_LOOK in capture/sync.ts).
+      put(`.config/onebrain/${EACH_LOOK}`, '');
       const during = snapshot();
       await m.run('off');
       const off = snapshot();
@@ -492,6 +495,7 @@ describe('onebrain disconnect after capture on alone', () => {
       expect(said).toContain('This machine is disconnected.');
       // It is not switched off: a connect captures again.
       expect([readDevice(home), captureStatus(home).off]).toEqual([null, false]);
+      expect(existsSync(join(home, '.config/onebrain', EACH_LOOK))).toBe(true);
       const again = testIo({ home, env });
       expect([await disconnect(again.io), again.stdout()]).toEqual([
         0,

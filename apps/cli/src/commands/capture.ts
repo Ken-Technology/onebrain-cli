@@ -27,6 +27,7 @@ import {
   CliError,
   type Command,
   type Io,
+  noAnswer,
   SignedOut,
   UnsendableToken,
   unwrap,
@@ -357,8 +358,9 @@ on sets up the capture of sessions alone, on a machine that has a key already, i
     try {
       // uploadSession sends a 503 busy again itself: the client's own retries would multiply it.
       // The client still sends its workspace lookup again (retryLookup), or a busy one would lose
-      // the session: nothing sends it later (DEV-17725).
-      const client = await io.client({ retryBusy: false });
+      // the session: nothing sends it later (DEV-17725). A post waits for its answer's first word
+      // as long as Node's fetch does: a slow line is still sending the session (DEV-35560).
+      const client = await io.client({ retryBusy: false, uploads: true });
       /** The whole transcript, or with `part` one part of it: its own source, ref and name. */
       const post = (content: Uint8Array, part?: Part) =>
         postSource(client, {
@@ -402,12 +404,12 @@ on sets up the capture of sessions alone, on a machine that has a key already, i
       }
     } catch (error) {
       // The lookup or the whole session failed: main() still prints the error and exits 1. A
-      // fetch that could not reach the server throws Node's TypeError "fetch failed"; any other
-      // TypeError is a fault of ours, not the network's.
+      // request that got no answer is the network's (noAnswer); any other TypeError is a fault
+      // of ours.
       notCaptured(
         error instanceof ApiError
           ? error.code
-          : error instanceof TypeError && error.message === 'fetch failed'
+          : noAnswer(error) !== null
             ? 'network_error'
             : 'error',
       );

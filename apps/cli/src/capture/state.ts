@@ -9,13 +9,14 @@ import {
   renameSync,
   rmSync,
   type Stats,
+  statfsSync,
   statSync,
   utimesSync,
   watch,
   writeFileSync,
 } from 'node:fs';
 import { hostname, uptime } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { configDir, ensureConfigDir } from '../config.ts';
 import type { Origin } from './origin.ts';
 import { type Connection, type Held, heldIn, openFrom, overFile, readConnection } from './place.ts';
@@ -221,32 +222,42 @@ function mtimeOf(path: string): number {
   }
 }
 
-/** What each state file held when it was last read, by its name. */
-export type SeenFiles = Map<string, { size: number; mtimeMs: number; state: SessionState | null }>;
-
 /**
- * Every session with a readable state file. A broken one is skipped: the others still go. Who asks
- * again and again gives the same `seen` each time: a file is then read again only when its size or
- * its time changed, since a machine may have 30,000 of them.
+ * Every session with a readable state file. A broken one is skipped: the others still go. Who asks again
+ * and again follows them (followSessions).
  */
-export function readSessions(home: string, seen?: SeenFiles): SessionState[] {
-  let names: string[] = [];
+export function readSessions(home: string): SessionState[] {
+  const dir = sessionsDir(home);
   try {
-    names = readdirSync(sessionsDir(home));
-  } catch {}
-  return names
-    .filter((name) => name.endsWith('.json'))
-    .map((name) => {
-      const file = join(sessionsDir(home), name);
-      return seen ? readChanged(file, name, seen) : readState(file);
-    })
-    .filter((state) => state !== null);
+    return [...inOrder(dir, (name) => readState(`${dir}${sep}${name}`)).values()];
+  } catch {
+    return []; // no hook noted a session yet
+  }
 }
 
-/** A file may change twice within one tick of its clock: one written just now is not kept. */
-const SETTLED_MS = 2_000;
+/** The session of each state file, in the order in which the folder lists them. */
+function inOrder(dir: string, read: (name: string) => SessionState | null | undefined) {
+  const states = new Map<string, SessionState>();
+  for (const name of readdirSync(dir)) {
+    const state = name.endsWith('.json') && read(name);
+    if (state) states.set(name, state);
+  }
+  return states;
+}
 
-function readChanged(file: string, name: string, seen: SeenFiles): SessionState | null {
+/** What each state file held when it was last read, by its name. */
+type SeenFiles = Map<string, { size: number; mtimeMs: number; state: SessionState | null }>;
+
+/** A file may change twice within one tick of its clock: one written just now is not kept. */
+export const SETTLED_MS = 2_000;
+
+/** Reads a state file again only when its size or its time changed. */
+function readChanged(
+  file: string,
+  name: string,
+  seen: SeenFiles,
+  settledMs = SETTLED_MS,
+): SessionState | null {
   let stat: Stats | undefined;
   try {
     stat = statSync(file, { throwIfNoEntry: false });
@@ -256,10 +267,118 @@ function readChanged(file: string, name: string, seen: SeenFiles): SessionState 
   const last = seen.get(name);
   if (last?.size === size && last.mtimeMs === mtimeMs) return last.state;
   const state = readState(file);
-  if (Date.now() - mtimeMs >= SETTLED_MS) seen.set(name, { size, mtimeMs, state });
+  // One that could not be read may be, with nothing written to it: never kept before it settled.
+  const isSettled = Date.now() - mtimeMs >= (state ? settledMs : SETTLED_MS);
+  if (isSettled) seen.set(name, { size, mtimeMs, state });
   else seen.delete(name);
   return state;
 }
+
+/** How often who follows the sessions asks each state file, whatever the system told. */
+const ASK_ALL_MS = 60_000;
+/** Linux keeps 16,384 changes for who watches a folder, and drops those that come after. */
+const TOLD_AT_MOST = 10_000;
+/** File systems of one machine, by the number Linux has for each: ext4, xfs, btrfs, zfs, f2fs, overlay, tmpfs. */
+const LOCAL = [0xef53, 0x58465342, 0x9123683e, 0x2fc12fc1, 0xf2f52010, 0x794c7630, 0x01021994];
+
+/**
+ * Whether the system tells of every change in a folder before the change is done, as Linux does. Other
+ * systems tell of it later, and in a folder that other machines write to it tells of this one's alone.
+ */
+const tellsAtOnce = (dir: string) =>
+  process.platform === 'linux' && LOCAL.includes(statfsSync(dir).type);
+
+/**
+ * The same sessions as readSessions, for who looks every few seconds: the system tells which state files
+ * changed since the last time, and only these are read. To ask 30,000 of them for their size and time was
+ * half of what a look cost.
+ *
+ * It asks each file, as readSessions does, where it is not told, or cannot be sure: the first time, where
+ * the system does not tell at once (tellsAtOnce) or the folder cannot be watched, after more changes than
+ * the system may have kept, and when the folder changed and nothing was said of it. And once in ASK_ALL_MS,
+ * whatever it was told.
+ *
+ * `read` answers the same list when it found nothing new, and the same object for a state that did not
+ * change. `all`: ask each file.
+ */
+export function followSessions(home: string, now: () => number) {
+  const dir = sessionsDir(home);
+  const seen: SeenFiles = new Map();
+  let states = new Map<string, SessionState>();
+  let list: SessionState[] = [];
+  let watcher: FSWatcher | null = null;
+  /** The state files that were told since the last time, and of how many changes, as of a lock too. */
+  let told = new Set<string>();
+  let heard = 0;
+  let changedAt = 0;
+  let askedAt = Number.NEGATIVE_INFINITY;
+  const close = () => {
+    watcher?.close();
+    watcher = null;
+  };
+  /** Whether it is told of what changes from now on: what changed until now it has to ask. */
+  const open = () => {
+    askedAt = Number.NEGATIVE_INFINITY;
+    try {
+      if (!tellsAtOnce(dir)) return;
+      watcher = watch(dir, (_, name) => {
+        heard += 1;
+        if (name?.endsWith('.json')) told.add(name);
+        // No name, or its own: it may be another folder by now.
+        else if (name === null || name === basename(dir)) close();
+      }).on('error', close);
+    } catch {} // it is not there yet, or there are too many watchers
+  };
+  const ask = (name: string, settledMs?: number) => {
+    const file = `${dir}${sep}${name}`;
+    const state = readChanged(file, name, seen, settledMs);
+    // It was written just now and could not be read: asked again the next time.
+    if (!state && !seen.has(name) && existsSync(file)) told.add(name);
+    return state;
+  };
+  const read = async (all = false): Promise<SessionState[]> => {
+    // What there is to tell is told in the next turn of the event loop. Two: this may be in the middle of one.
+    await nextTurn();
+    await nextTurn();
+    const at = notedAt(home);
+    if (!watcher || (at !== changedAt && heard === 0)) {
+      close();
+      open();
+    }
+    const names = told;
+    const isToldAll = heard <= TOLD_AT_MOST;
+    changedAt = at;
+    told = new Set();
+    heard = 0;
+    // It changed, also when its size and its time say that it did not.
+    for (const name of names) seen.delete(name);
+    const since = now() - askedAt;
+    const asksAll = all || !isToldAll || since >= ASK_ALL_MS || since < 0;
+    if (!asksAll && names.size === 0) return list;
+    let isNew = false;
+    for (const name of asksAll ? [] : names) {
+      const state = ask(name, 0);
+      isNew ||= state !== null && !states.has(name);
+      if (state) states.set(name, state);
+      else states.delete(name);
+    }
+    // Of two files of one session, the order says which counts first.
+    if (asksAll || isNew) {
+      try {
+        states = inOrder(dir, asksAll ? ask : (name) => states.get(name));
+        if (asksAll) askedAt = now();
+      } catch {
+        states = new Map(); // no hook noted a session yet, or it cannot be listed now
+        askedAt = Number.NEGATIVE_INFINITY;
+      }
+    }
+    list = [...states.values()];
+    return list;
+  };
+  return { read, close };
+}
+
+const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** When a state file was last made, replaced or removed. */
 export const notedAt = (home: string): number => mtimeOf(sessionsDir(home));

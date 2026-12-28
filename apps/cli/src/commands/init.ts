@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseHookEvent } from '../agents/files.ts';
-import { type ClientName, clients, type McpServer } from '../agents/index.ts';
+import { contextMarkers, parseHookEvent } from '../agents/files.ts';
+import { type ClientName, type ContextHooks, clients, type McpServer } from '../agents/index.ts';
 import {
   holdBack,
   holdSince,
@@ -84,6 +84,18 @@ export function hookCommand(
   }
   const quoted = (path: string) => `'${path.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`;
   return `& ${quoted(node)} ${quoted(cli)} ${words}`;
+}
+
+/** What a client's session-start hook and its prompt hook run: the brief and the recall. */
+export function contextHooks(
+  client: ClientName,
+  ...where: [platform?: NodeJS.Platform, node?: string, cli?: string]
+): ContextHooks {
+  const { start, prompt } = contextMarkers(client);
+  return {
+    start: hookCommand(client, start.trimStart(), ...where),
+    prompt: hookCommand(client, prompt.trimStart(), ...where),
+  };
 }
 
 /** What a hook needs of its process. */
@@ -277,14 +289,7 @@ export default {
               ? `session-end hook in ${tilde(io.home, file)}${client.hookNote ? ` (${client.hookNote})` : ''}`
               : `no session-end hook (${client.label} has no such event)`,
           );
-          const context = client.installContextHooks?.(
-            io.home,
-            {
-              start: hookCommand(name, `context --hook ${name}`),
-              prompt: hookCommand(name, `recall --hook ${name}`),
-            },
-            io.env,
-          );
+          const context = client.installContextHooks?.(io.home, contextHooks(name), io.env);
           if (context) {
             const what = context.prompt ? 'session-start and prompt hooks' : 'session-start hook';
             parts.push(`${what} in ${tilde(io.home, context.file)}`);

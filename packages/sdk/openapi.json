@@ -4107,6 +4107,37 @@
             ],
             "format": "date-time",
             "description": "Only with fixed: its last call, null while it never called"
+          },
+          "pool": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "address": {
+                  "type": "string",
+                  "description": "The member's own fixed address"
+                },
+                "takes": {
+                  "type": "boolean",
+                  "description": "Whether the pool gives it a task now"
+                },
+                "open": {
+                  "type": "integer",
+                  "description": "Questions that have their turn"
+                },
+                "waiting": {
+                  "type": "integer",
+                  "description": "Questions in line behind them"
+                }
+              },
+              "required": [
+                "address",
+                "takes",
+                "open",
+                "waiting"
+              ]
+            },
+            "description": "It is a pool: an address that these agents stand behind, those of them the caller may write to. A question to it goes to one of them, by load. Left out for any other line"
           }
         },
         "required": [
@@ -4130,7 +4161,12 @@
             "format": "uuid"
           },
           "to": {
-            "type": "string"
+            "type": "string",
+            "description": "The address it was written to: a pool's, with member"
+          },
+          "member": {
+            "type": "string",
+            "description": "Only for a message to a pool: the address of the member that got it"
           },
           "state": {
             "type": "string",
@@ -5726,6 +5762,144 @@
         "required": [
           "text"
         ],
+        "additionalProperties": false
+      },
+      "Pool": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The pool's address"
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Whose agents its members are. Null for a pool of agents of the workspace"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "parked": {
+            "type": "integer",
+            "description": "Questions that wait because no member can take them now"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PoolMember"
+            }
+          }
+        },
+        "required": [
+          "address",
+          "ownerId",
+          "createdAt",
+          "parked",
+          "members"
+        ]
+      },
+      "PoolMember": {
+        "type": "object",
+        "properties": {
+          "principalId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What the routes name the member by"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "member"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "description": "Its own fixed address: a message to it goes to it alone"
+          },
+          "takes": {
+            "type": "boolean",
+            "description": "Whether the pool gives it a task now"
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "no_webhook",
+              "webhook_off",
+              "failing",
+              "busy",
+              "paused",
+              "key_paused",
+              "gone",
+              "closed"
+            ],
+            "description": "Only when it takes none. paused: its owner paused it here. busy: it said so, until busyUntil. failing: its wake webhook failed its last call, and the next try is not due. no_webhook, webhook_off: nothing can wake it. key_paused: every key of its agent is paused"
+          },
+          "pausedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "busyUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failingSince": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The first failed call of its webhook since the last one that was taken"
+          },
+          "open": {
+            "type": "integer",
+            "description": "Questions that have their turn now, at its own address too"
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Questions in line behind them"
+          },
+          "tasks24h": {
+            "type": "integer",
+            "description": "Tasks whose turn began in the last 24 hours"
+          },
+          "seconds24h": {
+            "type": "integer",
+            "description": "How long the tasks that ended in the last 24 hours ran, in seconds"
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "principalId",
+          "kind",
+          "name",
+          "address",
+          "takes",
+          "open",
+          "waiting",
+          "tasks24h",
+          "seconds24h",
+          "addedAt"
+        ]
+      },
+      "PoolMemberBody": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "true: the pool gives this member no task, and what it was given and did not take goes to the others. Its own address takes messages as before. false resumes it. Left out: as it is, and not paused for a new member"
+          }
+        },
         "additionalProperties": false
       },
       "Grant": {
@@ -23891,6 +24065,528 @@
           },
           "409": {
             "description": "Nothing was sent (conflict): somebody else answered since the caller opened the talk, or it does not ask `question` any more (both error.reason answered), or every agent in it has ended (error.reason ended). With `agents`: one of them did not miss these words, or may still get them (error.reason not_missed), or has ended (error.reason ended)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace}/agent-pools": {
+      "get": {
+        "operationId": "listAgentPools",
+        "description": "The pools of the workspace that the caller may change, each with its members: whether the pool gives a member a task now and why not, its open and waiting questions, and its use over the last 24 hours. The person whose agents the pool's members are, or a workspace admin, and never a key. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pools",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Pool"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace}/agent-pools/{pool}": {
+      "get": {
+        "operationId": "getAgentPool",
+        "description": "One pool with its members. The person whose agents the pool's members are, or a workspace admin, and never a key: 404 for anybody else, as for a name that is no pool. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32,
+              "description": "The pool's address, such as grok-bot"
+            },
+            "required": true,
+            "description": "The pool's address, such as grok-bot",
+            "name": "pool",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pool",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pool"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace}/agent-pools/{pool}/members/{principal}": {
+      "put": {
+        "operationId": "setAgentPoolMember",
+        "description": "Puts the fixed address of an agent, or of a person, into a pool, and makes the pool with its first member. A question to the pool's address then goes to one member: one that can take a task before one that cannot, then the shortest line of open and waiting questions, then the least use in the last 24 hours. Each member keeps its own address, key and wake webhook, and a message to its own address goes to it alone. A sender reaches only the members it could message directly. All members are one person's own agents, or all are agents of the workspace: 409 for any other mix, and for one without a fixed address. With paused, pauses or resumes a member. Whoever may give the member its address (its owner or a workspace admin), and for a pool that is there, who may change it: the person whose agents its members are, or a workspace admin. Never a key. 409 for a name that an agent or a person has. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32,
+              "description": "The pool's address, such as grok-bot"
+            },
+            "required": true,
+            "description": "The pool's address, such as grok-bot",
+            "name": "pool",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The id of the agent whose fixed address is the member, or the principal id of a person for their own address"
+            },
+            "required": true,
+            "description": "The id of the agent whose fixed address is the member, or the principal id of a person for their own address",
+            "name": "principal",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Whether it is paused",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoolMemberBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pool as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pool"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeAgentPoolMember",
+        "description": "Takes a member out of a pool. What the pool gave it and it did not take yet goes to the other members. With its last member the pool goes, and its name is free for the same owner or an admin. The person whose agents the pool's members are, or a workspace admin, and never a key. 404 for one that is no member. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32,
+              "description": "The pool's address, such as grok-bot"
+            },
+            "required": true,
+            "description": "The pool's address, such as grok-bot",
+            "name": "pool",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The id of the agent whose fixed address is the member, or the principal id of a person for their own address"
+            },
+            "required": true,
+            "description": "The id of the agent whose fixed address is the member, or the principal id of a person for their own address",
+            "name": "principal",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "member, or pool when the pool went with its last member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "string",
+                      "enum": [
+                        "member",
+                        "pool"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
             "content": {
               "application/json": {
                 "schema": {

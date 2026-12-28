@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { splitGlobalFlags } from './args.ts';
-import { ApiError, CliError, type Command, getClient, type Io } from './client.ts';
+import { ApiError, CliError, type Command, getClient, type Io, noAnswer } from './client.ts';
 import { notOurs } from './config.ts';
 import { isWaitedFor } from './hook.ts';
 import { retiredLine } from './retired.ts';
@@ -88,13 +88,11 @@ export async function main(argv: string[], io: Io, commands: Command[]): Promise
       io.stderr(`error: ${(error as Error).message}\n`);
       return 2;
     }
-    // Node's fetch throws TypeError "fetch failed" when it cannot reach the server; any other
-    // TypeError is a fault of ours, as capture's trace line says.
-    if (error instanceof TypeError && error.message === 'fetch failed') {
-      const cause = (error as { cause?: { code?: string; message?: string } }).cause;
-      io.stderr(
-        `error: cannot reach the One Brain API (${cause?.code ?? cause?.message ?? error.message})\n`,
-      );
+    // The server was not reached, its answer was cut in the middle, or none came in time
+    // (noAnswer); any other TypeError is a fault of ours, as capture's trace line says.
+    const why = noAnswer(error);
+    if (why !== null) {
+      io.stderr(`error: cannot reach the One Brain API (${why})\n`);
       return 1;
     }
     // A URL that does not parse, from fetch or URL. The API's own (ONEBRAIN_URL, or the one onebrain

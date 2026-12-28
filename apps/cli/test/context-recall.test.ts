@@ -15,7 +15,8 @@ import { createCredentialStore } from '../src/credentials.ts';
 import { CONTEXT_BUDGET_MS, refresher } from '../src/fail-open.ts';
 import { clock, hookOutput } from '../src/hook.ts';
 import { main } from '../src/main.ts';
-import { RECALL_BUDGET_MS } from '../src/recall-ask.ts';
+import { hookAgain, RECALL_BUDGET_MS } from '../src/recall-ask.ts';
+import { quietPrompt } from '../src/recall-quiet.ts';
 import { fakeApi, homeVars, rotatingIssuer, serveFake, testIo } from './helpers.ts';
 
 const W = '/v1/workspaces/kenso';
@@ -435,6 +436,80 @@ describe('onebrain recall', () => {
       expect(await recall.run([prompt], testIo({ api }).io), prompt).toBe(0);
       expect(calls, prompt).toHaveLength(1);
     }
+  });
+
+  // DEV-32571: more than half of the prompts on an agents' box are these, and each took one of the
+  // searches a minute that all agents with the key share. The forms are those Claude Code 2.1.358 sends.
+  describe('with a notice of Claude Code in the prompt', () => {
+    const notice = (...more: string[]) =>
+      [
+        '<task-notification>',
+        '<task-id>b1x2y3</task-id>',
+        '<tool-use-id>toolu_01AbCdEf</tool-use-id>',
+        '<output-file>/tmp/claude/tasks/b1x2y3.output</output-file>',
+        '<status>completed</status>',
+        '<summary>Background command "Run the Acme import" completed (exit code 0)</summary>',
+        ...more,
+        '</task-notification>',
+      ].join('\n');
+    const RESULT = notice(
+      '<note>A task-notification fires each time this agent stops.</note>',
+      `<result>Acme moved its renewal to April.\n\n${'It says so in the contract. '.repeat(400)}</result>`,
+      '<usage><subagent_tokens>1200</subagent_tokens></usage>',
+    );
+    const WOKEN =
+      '<task-notification>\n<summary>Stop hook feedback\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "Stop": Acme asks for the contract\n\n</system-reminder>';
+    const hooked = async (prompt: string) => {
+      const { api, calls } = fakeApi({ [`POST ${W}/search`]: found });
+      const stdin = JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt });
+      const t = testIo({ api, stdin });
+      expect(await recall.run(['--hook', 'claude-code'], t.io), prompt).toBe(0);
+      expect(t.stderr(), prompt).toBe('');
+      return {
+        out: t.stdout(),
+        asked: calls.map((call) => (call.body as { query: string }).query),
+      };
+    };
+
+    it.each([
+      ['a command that ended', notice()],
+      ['an event of a monitor', notice('<event>Acme build failed</event>')],
+      ['a sub-agent, with its result', RESULT],
+      ['a hook that woke the agent', WOKEN],
+      ['two at once', `${notice()}\n${RESULT}\n`],
+      ['one with Windows line ends', notice().replaceAll('\n', '\r\n')],
+      ['one that was cut', RESULT.slice(0, 2_000)],
+    ])('asks and prints nothing for %s', async (_, prompt) => {
+      expect(await hooked(prompt)).toEqual({ out: '', asked: [] });
+      expect(quietPrompt(prompt)).toBe(true);
+    });
+
+    it('asks with the typed words alone when somebody typed beside it', async () => {
+      for (const prompt of [
+        `${PROMPT}\n${notice()}`,
+        `${notice()}\n\n${PROMPT}`,
+        `${RESULT}\n${PROMPT}\n${WOKEN}`,
+      ]) {
+        const { out, asked } = await hooked(prompt);
+        expect(asked).toEqual([PROMPT]);
+        expect(out).toContain('Acme moved its renewal to April');
+        // The same words when it is asked again after a late answer, which gets the prompt cut.
+        const again = JSON.parse(hookAgain(JSON.stringify({ prompt })));
+        expect(again.prompt).toBe(PROMPT);
+      }
+      // Typed words with no subject stay quiet, whatever stands beside them.
+      expect(await hooked(`${notice()}\nyes`)).toEqual({ out: '', asked: [] });
+    });
+
+    it('asks about a prompt that only names the tag', async () => {
+      for (const prompt of [
+        'why does a <task-notification> count as a prompt?',
+        '<task-notification> prompts use up the search limit',
+        'drop <task-notification>x</task-notification> from the importer',
+      ]) {
+        expect((await hooked(prompt)).asked).toEqual([prompt]);
+      }
+    });
   });
 
   it('asks about a question with one word that carries meaning, and about no other such prompt', async () => {

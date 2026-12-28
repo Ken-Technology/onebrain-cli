@@ -432,7 +432,7 @@ describe('onebrain recall as a hook starts it', () => {
     );
     expect(loaded.sort()).toEqual([
       ...['args', 'capture/refusal', 'capture/target', 'config', 'device', 'hook', 'index'],
-      ...['private', 'recall-ask', 'recall-line'],
+      ...['private', 'recall-ask', 'recall-late', 'recall-line'],
       ...['recall-quick', 'recall-quiet', 'recall-text', 'repo-root', 'scope', 'sign-in'],
     ]);
   });

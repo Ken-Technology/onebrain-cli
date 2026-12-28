@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Command, Io } from '../client.ts';
+import { typedWords } from '../hook.ts';
 import { aboveIn, type HookAnswer, startWords, TOLD } from '../messages/hooks.ts';
 import { dropShown, mailDir } from '../messages/mail.ts';
 import { moved } from '../messages/moved.ts';
@@ -10,9 +11,9 @@ import { TASK, wake } from '../messages/wake.ts';
 
 /** Notes what the session does: the first line of its first prompt. */
 export async function noteTask(dir: string, prompt: unknown): Promise<void> {
-  const text = typeof prompt === 'string' ? prompt.trimStart() : '';
-  // Not a person's words: Claude Code tells the agent of a command that ended.
-  if (text === '' || text.startsWith('<task-notification>') || existsSync(join(dir, TASK))) return;
+  // Only a person's words: Claude Code also sends a prompt when a command ended.
+  const text = typeof prompt === 'string' ? typedWords(prompt) : '';
+  if (text === '' || existsSync(join(dir, TASK))) return;
   const line = await taskLine(text);
   // Nothing a person would read, as a paste of tags alone: the next prompt sets it.
   if (line !== '') writeFileSync(join(dir, TASK), `${line}\n`, { mode: 0o600 });
@@ -42,17 +43,25 @@ function after(words: string, event: string, answer: HookAnswer): HookAnswer {
  * itself: for a machine where a sync of its own keeps the settings of many config folders, and
  * where connect would move the capture of sessions too. Imported here alone: a hook pays for
  * every file.
+ *
+ * `--context` adds the hooks of the brief and the recall. A sync has to ask for them: one that does
+ * not know them would have no mark by which to take them out again.
  */
 async function printSettings(args: string[], io: Io): Promise<number> {
-  if (args.length !== 1 || args[0] !== 'claude-code') {
-    io.stderr('Usage: onebrain mail --settings claude-code\n');
+  const [client, flag, ...more] = args;
+  const withContext = flag === '--context';
+  if (client !== 'claude-code' || (flag !== undefined && !withContext) || more.length > 0) {
+    io.stderr('Usage: onebrain mail --settings claude-code [--context]\n');
     return 2;
   }
   const { messageSettings } = await import('../agents/claude-code.ts');
   const { installCli } = await import('../connect/install.ts');
   // The copy that the hooks of connect run too: one from npx's cache would be gone tomorrow.
   const { node, cli } = installCli(io.home);
-  io.stdout(`${JSON.stringify(messageSettings(node, cli), null, 2)}\n`);
+  const context = withContext
+    ? (await import('./init.ts')).contextHooks('claude-code', process.platform, node, cli)
+    : undefined;
+  io.stdout(`${JSON.stringify(messageSettings(node, cli, context), null, 2)}\n`);
   return 0;
 }
 
@@ -60,7 +69,7 @@ export default {
   name: 'mail',
   hidden: true,
   describe:
-    'Show an agent its messages: what the message hooks run (messages/hooks.ts)\n\nUsage: onebrain mail --hook <client> <event>\n       onebrain mail --settings claude-code',
+    'Show an agent its messages: what the message hooks run (messages/hooks.ts)\n\nUsage: onebrain mail --hook <client> <event>\n       onebrain mail --settings claude-code [--context]',
   /** A hook never stands in the agent's way: whatever fails, it exits 0 and prints nothing. */
   run: async (args, io) => {
     // No hook: a sync that writes a machine's settings itself asks, and has to hear when it fails.

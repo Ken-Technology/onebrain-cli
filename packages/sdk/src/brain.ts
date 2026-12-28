@@ -76,7 +76,129 @@ export type OneBrainOptions = {
   workspace?: string;
   /** The fetch to send requests with. Default: the global fetch at the time of the request. */
   fetch?: typeof globalThis.fetch;
+  /**
+   * How long a request of the client's own methods may get nothing from the API, in milliseconds.
+   * Default 60,000: the API ends a statement after 60 seconds, and Node's fetch alone waits 300
+   * for a server that never answers. The time runs from the send to the answer's headers, and
+   * anew after every piece of its body, so an answer that keeps coming on a slow line is not cut.
+   * The request that sends a file or a session (the PUT of `write`, each POST of `capture`) has
+   * no limit before its answer's headers: an upload cannot be seen moving, so no limit shorter
+   * than the fetch's own tells a slow line from an API that says nothing. Once its answer starts,
+   * the limit holds between the pieces as for any other. Each try of a request sent again has the
+   * time anew. Cut off, a call rejects with a `TimeoutError`, as AbortSignal.timeout gives.
+   *
+   * Any positive number is taken, fractions too; one over 2,147,483,647 (about 24.8 days, the
+   * longest a timer runs) counts as that. 0, a negative number, `Infinity` and `NaN` set no limit:
+   * the fetch's own holds.
+   *
+   * A `fetch` of your own is called with the request alone, as without a limit. The limit is the
+   * request's `signal`, beside your own call's: a signal your fetch sets still ends the request,
+   * and the client ends its own wait at the limit whatever your fetch does with the request's.
+   * An answer of your fetch whose body is no web stream (node-fetch gives Node's own) is handed on
+   * unread: the limit then ends with its headers.
+   * The limit does not hold for a request made through `api`: an export runs for minutes.
+   */
+  timeoutMs?: number;
 };
+
+/** OneBrainOptions.timeoutMs when none is given. */
+const ANSWER_MS = 60_000;
+/** The longest a timer runs: past it Node's sets one of a millisecond. About 24.8 days. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+/** A limit as a timer takes it: at least a millisecond, at most the longest one. */
+const timerMs = (ms: number) => Math.min(Math.max(Math.ceil(ms), 1), LONGEST_TIMER_MS);
+/** The errors a request's own limit ended it with: lookUp tells them from a deadline that passed. */
+const cutOff = new WeakSet<object>();
+/**
+ * The requests out under a limit. Node's fetch follows the signal of a Request it is handed only
+ * while that Request lives: one that nothing keeps is garbage collected in the middle of its wait,
+ * and the request then waits fetch's own 300 seconds again. Today's V8 keeps the variables of a
+ * function that waits, which would do as well; this does not rest on that.
+ */
+const out = new Set<Request>();
+
+/**
+ * The answer to `request` from `send`, its body read, unless the API sends nothing for too long:
+ * `firstMs` until the headers, `idleMs` before each piece of the body after them. Then it rejects
+ * with a TimeoutError. It rejects with the reason of the request's own signal too, when that aborts.
+ *
+ * Without a `firstMs` there is no limit until the headers, so the fetch's own holds, as before
+ * there was a limit here: that is for the request that sends a file or a session. An upload cannot
+ * be seen moving, as an answer can: fetch hands the body to the system at once, which sends it on
+ * for as long as the line takes, and Node's own 300 seconds start anew each time the system is
+ * slow to take a piece of the body. So any time counted here, by the size or from the send, cut an
+ * upload that was still moving: 8 MB at 40 KB a second took 200 seconds behind a proxy that
+ * collects a body before it hands it on, as Cloudflare does, and 9 KB at 100 bytes a second took
+ * 98 (DEV-35560). The same as `onebrain capture` does (apps/cli/src/client.ts, answering).
+ *
+ * A body that is no web stream is handed on unread: a fetch of the caller's may answer with
+ * Node's own stream (a wrapper around node-fetch), which has no getReader. And the answer read is
+ * built from its bytes, not from a Blob: in a jsdom test the global Blob is not the one Node's
+ * Response takes.
+ *
+ * `send` gets the request alone, with both in its signal, and not a signal beside it: a fetch of
+ * the caller's that sets a signal of its own (`fetch(input, { signal: mine, ...init })`) would
+ * lose one of the two. And the wait ends here, not only in fetch: a fetch that copies the request,
+ * or Node's with `redirect: 'error'`, does not end a body that stalls when the signal aborts.
+ */
+async function answerWithin(
+  send: typeof globalThis.fetch,
+  request: Request,
+  firstMs: number | undefined,
+  idleMs: number,
+): Promise<Response> {
+  const ended = new AbortController();
+  const { signal } = ended;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waitFor = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const late = new DOMException(`The One Brain API sent nothing for ${ms} ms`, 'TimeoutError');
+      cutOff.add(late);
+      ended.abort(late);
+    }, ms);
+  };
+  const byCaller = () => ended.abort(request.signal.reason);
+  request.signal.throwIfAborted();
+  request.signal.addEventListener('abort', byCaller, { once: true });
+  const limited = new Request(request, { signal });
+  out.add(limited);
+  let sent: Promise<Response> | undefined;
+  try {
+    if (firstMs !== undefined) waitFor(firstMs);
+    sent = Promise.resolve(send(limited));
+    const response = await untilLimits(sent, { signal });
+    sent = undefined;
+    if (typeof response.body?.getReader !== 'function') return response;
+    waitFor(idleMs);
+    const reader = response.body.getReader();
+    const stop = () => void reader.cancel(signal.reason).catch(() => {});
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    const pieces: Uint8Array<ArrayBuffer>[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      pieces.push(value);
+      waitFor(idleMs);
+    }
+    const whole = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+    let at = 0;
+    for (const piece of pieces) {
+      whole.set(piece, at);
+      at += piece.length;
+    }
+    const { status, statusText, headers } = response;
+    return new Response(whole, { status, statusText, headers });
+  } finally {
+    clearTimeout(timer);
+    request.signal.removeEventListener('abort', byCaller);
+    out.delete(limited);
+    // An answer that comes after the wait ended is not read.
+    sent?.then((late) => late.body?.cancel()).catch(() => {});
+  }
+}
 
 /**
  * An environment variable, or undefined. Never throws: there is no `process` in a Cloudflare
@@ -160,11 +282,29 @@ export function createOneBrain(options: OneBrainOptions = {}) {
   }
   const apiKey = options.apiKey ?? env('ONEBRAIN_API_KEY');
   const fetchWith = options.fetch;
+  const given = options.timeoutMs ?? ANSWER_MS;
+  /** 0: no limit. */
+  const answerMs = Number.isFinite(given) && given > 0 ? timerMs(given) : 0;
+  /**
+   * The fetch of a request under the limit (answerWithin), from the send on or, for one that sends
+   * a file or a session (`upload`), from its answer's headers on; the fetch as it is when there is
+   * no limit. It is looked up per request, so a fetch swapped in later (a test's, an instrumented
+   * one) is used.
+   */
+  const sendWithin = (upload: boolean) => (request: Request) => {
+    const send = fetchWith ?? globalThis.fetch;
+    if (answerMs === 0) return send(request);
+    return answerWithin(send, request, upload ? undefined : answerMs, answerMs);
+  };
+  // `api` itself has no limit: through it a caller reaches an export or the message line, which
+  // run for minutes. The methods here each pass `within`.
   const api = createClient<paths>({
     baseUrl: url,
-    // Looked up per request, so a fetch swapped in later (a test's, an instrumented one) is used.
     fetch: (request: Request) => (fetchWith ?? globalThis.fetch)(request),
   });
+  const within = { fetch: sendWithin(false) };
+  /** For the request that sends a file or a session. */
+  const uploading = { fetch: sendWithin(true) };
   api.use({
     onRequest: async ({ request }) => {
       const token = typeof apiKey === 'function' ? await apiKey() : apiKey;
@@ -200,7 +340,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
         deadline: limits.deadline,
         slug: (async () => {
           const me = unwrap(
-            await sendAgainWhileBusy((signal) => api.GET('/v1/me', { signal }), {
+            await sendAgainWhileBusy((signal) => api.GET('/v1/me', { ...within, signal }), {
               deadline: limits.deadline,
               signal: own ? limits.signal : undefined,
             }),
@@ -232,7 +372,9 @@ export function createOneBrain(options: OneBrainOptions = {}) {
       const ended =
         limits.signal?.aborted === true ||
         (limits.deadline !== undefined && Date.now() >= limits.deadline);
-      if (!again && outlived && !ended && (error as Error | null)?.name === 'TimeoutError') {
+      const atDeadline =
+        (error as Error | null)?.name === 'TimeoutError' && !cutOff.has(error as object);
+      if (!again && outlived && !ended && atDeadline) {
         return lookUp(limits, true);
       }
       throw error;
@@ -258,12 +400,14 @@ export function createOneBrain(options: OneBrainOptions = {}) {
   const getFile = async (path: string) =>
     unwrap(
       await api.GET('/v1/workspaces/{workspace}/files', {
+        ...within,
         params: { path: { workspace: await workspace() }, query: { path } },
       }),
     );
   const getSkill = async (name: string) =>
     unwrap(
       await api.GET('/v1/workspaces/{workspace}/skills/{name}', {
+        ...within,
         params: { path: { workspace: await workspace(), name } },
       }),
     );
@@ -286,6 +430,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
     if (input.id !== undefined) {
       return unwrap(
         await api.GET('/v1/workspaces/{workspace}/memories/{id}', {
+          ...within,
           params: { path: { workspace: await workspace(), id: input.id } },
         }),
       );
@@ -317,6 +462,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
     if (input.skills) return skills.list();
     return unwrap(
       await api.GET('/v1/workspaces/{workspace}/tree', {
+        ...within,
         params: { path: { workspace: await workspace() }, query: { path: input.path ?? '' } },
       }),
     );
@@ -325,7 +471,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
   const skills = {
     /** The skills the caller may use, without their files. */
     list: async (): Promise<SkillsResponse> =>
-      unwrap(await api.GET('/v1/workspaces/{workspace}/skills', await at())),
+      unwrap(await api.GET('/v1/workspaces/{workspace}/skills', { ...within, ...(await at()) })),
     /** A skill with every file of it. */
     get: (name: string): Promise<Schemas['SkillDetail']> => getSkill(name),
     /** One file of a skill, by its path in the skill folder (`SKILL.md`, `scripts/run.py`). */
@@ -350,7 +496,13 @@ export function createOneBrain(options: OneBrainOptions = {}) {
 
     /** Searches the files, skills and memories the caller may read: the MCP tool `search`. */
     search: async (input: SearchInput): Promise<SearchResponse> =>
-      unwrap(await api.POST('/v1/workspaces/{workspace}/search', { ...(await at()), body: input })),
+      unwrap(
+        await api.POST('/v1/workspaces/{workspace}/search', {
+          ...within,
+          ...(await at()),
+          body: input,
+        }),
+      ),
 
     read,
     list,
@@ -364,6 +516,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
     remember: async (input: RememberInput): Promise<Schemas['Memory']> =>
       unwrap(
         await api.POST('/v1/workspaces/{workspace}/memories', {
+          ...within,
           ...(await at()),
           body: {
             text: input.text,
@@ -393,6 +546,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
       }
       return unwrap(
         await api.PUT('/v1/workspaces/{workspace}/files', {
+          ...uploading,
           ...(await at()),
           body: {
             path: input.path,
@@ -409,6 +563,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
     forget: async (input: ForgetInput): Promise<ForgetResponse> =>
       unwrap(
         await api.POST('/v1/workspaces/{workspace}/memories/{id}/forget', {
+          ...within,
           params: { path: { workspace: await workspace(), id: input.id } },
           body: {
             reason: input.reason,
@@ -429,6 +584,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
     moveMemories: async (input: MoveMemoriesInput): Promise<MoveMemoriesResponse> =>
       unwrap(
         await api.POST('/v1/workspaces/{workspace}/memories/move', {
+          ...within,
           ...(await at()),
           body: {
             ids: input.ids,
@@ -445,7 +601,9 @@ export function createOneBrain(options: OneBrainOptions = {}) {
      * pick the folder a memory belongs in.
      */
     folderMap: async (): Promise<FolderMapResponse> =>
-      unwrap(await api.GET('/v1/workspaces/{workspace}/folder-map', { ...(await at()) })),
+      unwrap(
+        await api.GET('/v1/workspaces/{workspace}/folder-map', { ...within, ...(await at()) }),
+      ),
 
     /**
      * Stores a conversation as a session source, the way `onebrain capture` stores a transcript:
@@ -509,6 +667,7 @@ export function createOneBrain(options: OneBrainOptions = {}) {
           ...params,
           body: form as never,
           bodySerializer: (body: unknown) => body as FormData,
+          ...uploading,
         });
       };
       const outcome = await uploadSession({ bytes, post, ends });

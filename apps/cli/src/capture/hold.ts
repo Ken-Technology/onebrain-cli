@@ -1,7 +1,7 @@
-import { chmodSync, rmSync } from 'node:fs';
+import { chmodSync, rmSync, statSync } from 'node:fs';
 import { type AgentOptions, get, Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
-import { createServer, type Socket } from 'node:net';
+import { connect, createServer, type Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { Io } from '../client.ts';
 import { maskedSearch } from '../recall-ask.ts';
@@ -30,14 +30,25 @@ export type Line = {
   path: string | null;
   /** Ends it. A recall it took is still answered then. */
   end: () => void;
-  /** Whether there is a connection to stay for: false once the server cannot be reached or ends it soon. */
+  /**
+   * Whether there is a connection to stay for, here or with another that has the line: false once the
+   * server cannot be reached or ends it soon.
+   */
   holds: () => boolean;
+  /** Whether prompts reach this one: it listens, and the socket at that path is its own. */
+  isReached: () => boolean;
+  /** How many questions it took. */
+  asked: () => number;
 };
 
 /**
  * Keeps one connection to the server open while the sender runs, and answers a prompt's recall over it
  * (recall-line.ts). One recall at a time: any other is told no at once and asks by itself, as it does
  * whenever this fails.
+ *
+ * A keeper (recall-keep.ts) does the same where no sender runs. Whoever of the two has the line keeps it, and
+ * the other one takes it once that one is gone: a sender that took it over and left after its 30 minutes
+ * would leave the next prompt none.
  */
 export function holdLine(
   io: Pick<Io, 'env' | 'home' | 'workspace'>,
@@ -45,7 +56,15 @@ export function holdLine(
 ): Line {
   const to = recallTo(io);
   const path = to && linePath(io, to);
-  if (!to || !path) return { path: null, end: () => {}, holds: () => false };
+  if (!to || !path) {
+    return {
+      path: null,
+      end: () => {},
+      holds: () => false,
+      isReached: () => false,
+      asked: () => 0,
+    };
+  }
   const { protocol, hostname, port } = to.at;
   const kept: AgentOptions = { keepAlive: true, keepAliveMsecs: EVERY_MS, maxSockets: 1 };
   const agent = protocol === 'https:' ? new HttpsAgent(kept) : new HttpAgent(kept);
@@ -58,6 +77,11 @@ export function holdLine(
   /** The connection at rest, and since when. Null: it is in use, or was ended here. */
   let rests: { socket: Socket; since: number } | null = null;
   let lookedAt = now();
+  /** Another one has the line, or may have it: nobody said so yet. */
+  let isOthers = true;
+  /** Which file our socket is. */
+  let own: number | undefined;
+  let asked = 0;
   /** Whether this machine still has an address. Where it cannot say, a dead connection costs a wait. */
   const isOurs = (address: string | undefined) => {
     try {
@@ -142,6 +166,7 @@ export function holdLine(
       body += chunk;
       if (body.length > LONGEST) return void line.destroy();
       if (!body.endsWith('\n')) return;
+      asked += 1;
       ask().then(
         (answer) => {
           over();
@@ -153,13 +178,33 @@ export function holdLine(
     line.write('\n');
   });
   server.on('error', () => {}); // no line: every recall asks by itself
-  try {
-    rmSync(path, { force: true }); // of a sender that was killed: there is one at a time
-    server.listen(path);
-    chmodSync(path, 0o600);
-  } catch {}
-  open();
-  const timer = setInterval(open, everyMs);
+  const socketNow = () => {
+    const file = statSync(path, { throwIfNoEntry: false })?.ino;
+    statSync('/'); // after the stat of a socket, as after a pipe's, Node 22 loads no import by a link (readText)
+    return file;
+  };
+  /** Takes the line, unless somebody answers there. The socket of one that was killed does not. */
+  const take = () => {
+    const other = connect(path);
+    other.on('connect', () => {
+      isOthers = true;
+      other.destroy();
+    });
+    other.on('error', () => {
+      isOthers = false;
+      if (ended || server.listening) return;
+      try {
+        rmSync(path, { force: true });
+        server.listen(path);
+        chmodSync(path, 0o600);
+        own = socketNow();
+      } catch {}
+      open();
+    });
+  };
+  const look = () => (server.listening ? open() : take());
+  take();
+  const timer = setInterval(look, everyMs);
   return {
     path,
     end: () => {
@@ -170,8 +215,16 @@ export function holdLine(
     },
     holds: () => {
       timer.refresh(); // who asks every minute wakes the machine once for both
-      open();
-      return server.listening && !lost;
+      // A keeper that took the line in the same moment put its socket in the place of ours. To close ours
+      // deletes that one, by which the keeper ends: it asks isReached first, so only a sender comes here.
+      if (server.listening && socketNow() !== own) {
+        server.close();
+        isOthers = true; // until take() knows
+      }
+      look();
+      return isOthers || (server.listening && !lost);
     },
+    isReached: () => server.listening && socketNow() === own,
+    asked: () => asked,
   };
 }

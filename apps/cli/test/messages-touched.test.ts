@@ -3,9 +3,12 @@
 import { execFileSync, spawn } from 'node:child_process';
 import {
   appendFileSync,
+  closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   symlinkSync,
@@ -18,7 +21,7 @@ import { type Mark, realOf, setMark } from '../src/capture/private.ts';
 import { getClient } from '../src/client.ts';
 import { keepLine } from '../src/messages/line.ts';
 import { writeCard } from '../src/messages/mail.ts';
-import { changedFiles, gitIn } from '../src/messages/touched.ts';
+import { changedFiles, gitIn, INTO_MOST } from '../src/messages/touched.ts';
 import { homeVars } from './helpers.ts';
 import {
   hooks,
@@ -618,6 +621,33 @@ describe.skipIf(process.platform === 'win32')('a file that an agent changed', ()
         signal: 'SIGKILL',
       });
       expect(performance.now() - start).toBeLessThan(5_000);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // DEV-37803: the list of a commit's files goes into a file, where it takes no memory of this process.
+  it('writes an answer into a file it is given, and of one over 64 MB no more than that', async () => {
+    mkdirSync(dir, { recursive: true });
+    notingGit(
+      `case "$*" in *most*) exec head -c ${INTO_MOST} /dev/zero;; *more*) exec head -c ${INTO_MOST + 1} /dev/zero;; *fails*) echo half; exit 3;; esac`,
+    );
+    const sizes: number[] = [];
+    const asked = async (what: string) => {
+      const into = openSync(join(dir, `answer-${what}`), 'w+');
+      try {
+        return await gitIn(dir, { into }, [what]);
+      } finally {
+        sizes.push(fstatSync(into).size);
+        closeSync(into);
+      }
+    };
+    try {
+      expect(await asked('most')).toBe('');
+      await expect(asked('more')).rejects.toThrow(/git ended/);
+      await expect(asked('fails')).rejects.toThrow(/git ended with 3/);
+      expect(INTO_MOST).toBe(64 * 1024 * 1024);
+      expect(sizes).toEqual([INTO_MOST, INTO_MOST, 5]);
     } finally {
       vi.unstubAllEnvs();
     }

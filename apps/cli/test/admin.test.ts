@@ -601,6 +601,99 @@ describe('admin agents and keys', () => {
     ]);
   });
 
+  it('adds, pauses, shows and removes the agents of a pool (DEV-34831)', async () => {
+    const one = { ...agent, address: 'grok-bot-1' };
+    const two = { ...agent, id: 'ag2', name: 'b-codex', address: 'grok-bot-2' };
+    const member = {
+      principalId: 'ag1',
+      kind: 'agent',
+      name: 'a-claude',
+      address: 'grok-bot-1',
+      takes: true,
+      open: 1,
+      waiting: 2,
+      tasks24h: 7,
+      seconds24h: 5400,
+      addedAt: '2026-12-27T10:00:00.000Z',
+    };
+    const busy = {
+      ...member,
+      principalId: 'ag2',
+      name: 'b-codex',
+      address: 'grok-bot-2',
+      takes: false,
+      why: 'busy',
+      busyUntil: '2026-12-27T18:00:00.000Z',
+      open: 0,
+      waiting: 0,
+      tasks24h: 1,
+      seconds24h: 20,
+    };
+    const pool = {
+      address: 'grok-bot',
+      ownerId: 'u1',
+      createdAt: '2026-12-27T10:00:00.000Z',
+      parked: 1,
+      members: [member, busy],
+    };
+    const M = `${W}/agent-pools/grok-bot/members`;
+    const { api, calls } = fakeApi({
+      [`GET ${W}/agents`]: () => ({ body: { data: [one, two] } }),
+      [`PUT ${M}/ag1`]: () => ({ body: pool }),
+      [`PUT ${M}/ag2`]: () => ({ body: pool }),
+      [`DELETE ${M}/ag2`]: () => ({ body: { removed: 'member' } }),
+      [`DELETE ${M}/ag1`]: () => ({ body: { removed: 'pool' } }),
+      [`GET ${W}/agent-pools/grok-bot`]: () => ({ body: pool }),
+      [`GET ${W}/agent-pools`]: () => ({ body: { data: [pool] } }),
+    });
+    const lines = [
+      'grok-bot (pool of 2, 1 waiting for a free agent)',
+      'grok-bot-1  a-claude  takes tasks                          1 open, 2 waiting  7 tasks, 90 min in 24 h',
+      'grok-bot-2  b-codex   busy until 2026-12-27T18:00:00.000Z  0 open, 0 waiting  1 task, 0 min in 24 h',
+      '',
+    ].join('\n');
+    // An agent by its name, its id or its fixed address.
+    const add = testIo({ api });
+    expect(await admin.run(['agents', 'pool', 'add', 'grok-bot', 'a-claude'], add.io)).toBe(0);
+    expect(add.stdout()).toBe(lines);
+    const io = () => testIo({ api }).io;
+    expect(await admin.run(['agents', 'pool', 'pause', 'grok-bot', 'grok-bot-2'], io())).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'resume', 'grok-bot', 'ag2'], io())).toBe(0);
+    const show = testIo({ api });
+    expect(await admin.run(['agents', 'pool', 'show', 'grok-bot'], show.io)).toBe(0);
+    expect(show.stdout()).toBe(lines);
+    const all = testIo({ api });
+    expect(await admin.run(['agents', 'pool', 'show'], all.io)).toBe(0);
+    expect(all.stdout()).toBe(lines);
+    const json = testIo({ api });
+    expect(await admin.run(['agents', 'pool', 'show', 'grok-bot', '--json'], json.io)).toBe(0);
+    expect(JSON.parse(json.stdout())).toEqual(pool);
+    const gone = testIo({ api });
+    expect(await admin.run(['agents', 'pool', 'remove', 'grok-bot', 'b-codex'], gone.io)).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'remove', 'grok-bot', 'a-claude'], gone.io)).toBe(0);
+    expect(gone.stdout()).toBe('removed\nremoved, and the pool with its last agent\n');
+    expect(
+      calls
+        .filter((c) => c.path.includes('/agent-pools'))
+        .map((c) => [`${c.method} ${c.path}`, c.body]),
+    ).toEqual([
+      [`PUT ${M}/ag1`, {}],
+      [`PUT ${M}/ag2`, { paused: true }],
+      [`PUT ${M}/ag2`, { paused: false }],
+      [`GET ${W}/agent-pools/grok-bot`, null],
+      [`GET ${W}/agent-pools`, null],
+      [`GET ${W}/agent-pools/grok-bot`, null],
+      [`DELETE ${M}/ag2`, null],
+      [`DELETE ${M}/ag1`, null],
+    ]);
+    // Without a pool and an agent nothing is asked.
+    const before = calls.length;
+    for (const args of [['add', 'grok-bot'], ['remove'], ['add', 'grok-bot', 'a-claude', 'x']]) {
+      expect(await admin.run(['agents', 'pool', ...args], testIo({ api }).io)).toBe(2);
+    }
+    expect(calls).toHaveLength(before);
+  });
+
   it('asks for the key of a new webhook address on standard input, and sends nothing without it', async () => {
     const { api, calls } = fakeApi({});
     const url = 'https://hooks.example.com/fire';

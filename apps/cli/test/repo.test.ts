@@ -33,6 +33,8 @@ import { fakeApi, testIo } from './helpers.ts';
 
 /** How many bytes each read of a file asked for, to see how much of a git config is read. */
 const reads = vi.hoisted(() => [] as number[]);
+/** What happens to a file between the look at its size and the read of it. */
+const meanwhile = vi.hoisted(() => ({ run: () => {} }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   const readSync = (
@@ -43,6 +45,7 @@ vi.mock('node:fs', async (original) => {
     position: number | null,
   ) => {
     reads.push(length);
+    meanwhile.run();
     return fs.readSync(fd, buffer, offset, length, position);
   };
   return { ...fs, readSync, default: { ...fs, readSync } };
@@ -252,6 +255,49 @@ describe('sessionRepo', () => {
     // A gitdir: that names a device: the same.
     writeFileSync(join(tree, '.git'), 'gitdir: /dev/zero\n');
     expect(sessionRepo(tree)).toBeNull();
+  });
+
+  // The small files are read into one buffer (smallFile), so an answer must hold nothing of the
+  // file before, and a check that comes every 10 seconds asks for no memory of its own.
+  it('reads a short file after a long one as that file alone', () => {
+    const long = gitRepo();
+    const short = gitRepo();
+    writeFileSync(join(long, '.git', 'HEAD'), `ref: refs/heads/${'a'.repeat(1000)}\n`);
+    // No line end: a byte left from the long one would be part of the name.
+    writeFileSync(join(short, '.git', 'HEAD'), 'ref: refs/heads/side');
+    expect(sessionBranch(long)).toBe('a'.repeat(1000));
+    expect(sessionBranch(short)).toBe('side');
+    writeFileSync(join(short, '.git', 'HEAD'), '');
+    expect(sessionBranch(long)).toBe('a'.repeat(1000));
+    expect(sessionBranch(short)).toBeNull();
+  });
+
+  it('reads a file of exactly the cap, and none that is a byte over it', () => {
+    const root = gitRepo();
+    const head = join(root, '.git', 'HEAD');
+    const filled = (size: number) => 'ref: refs/heads/side\n'.padEnd(size, '#');
+    writeFileSync(head, filled(MAX_READ));
+    expect(sessionBranch(root)).toBe('side');
+    writeFileSync(head, filled(MAX_READ + 1));
+    expect(sessionBranch(root)).toBeNull();
+    // Also one that grew past the cap since the look at its size.
+    writeFileSync(head, filled(MAX_READ));
+    meanwhile.run = () => appendFileSync(head, '#');
+    try {
+      expect(sessionBranch(root)).toBeNull();
+      expect(statSync(head).size).toBe(MAX_READ + 1);
+    } finally {
+      meanwhile.run = () => {};
+    }
+  });
+
+  it('asks for no new buffer for each small file it reads', () => {
+    const root = gitRepo();
+    const branch = sessionBranch(root);
+    expect(branch).not.toBeNull();
+    const before = process.memoryUsage().arrayBuffers;
+    for (let i = 0; i < 50; i++) expect(sessionBranch(root)).toBe(branch);
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThanOrEqual(0);
   });
 
   it('reads the config as git writes it: sections, quoted values, other keys', () => {

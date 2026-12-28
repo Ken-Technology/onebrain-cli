@@ -272,6 +272,75 @@ describe('onebrain capture on', () => {
   });
 });
 
+describe('onebrain capture on, with a key whose sessions the server refuses', () => {
+  /** What it says when the server says this of the key. */
+  const saidFor = async (key: object, ...flags: string[]) => saidWith(undefined, key, ...flags);
+  /** The same, with this in ONEBRAIN_CAPTURE_FOLDER. */
+  const saidWith = async (named: string | undefined, key: object, ...flags: string[]) => {
+    const { body } = config() as { body: object };
+    config = () => ({ body: { ...body, ...key } });
+    const env = {
+      ONEBRAIN_API_KEY: 'ob_env_key',
+      ...(named && { ONEBRAIN_CAPTURE_FOLDER: named }),
+    };
+    const { code, said } = await machine(env).run('on', ...flags);
+    expect(code).toBe(0);
+    expect(said).toContain('Session capture is on');
+    return said;
+  };
+  const OTHER_KEY = 'Use a key that may send them';
+
+  it('says so of a key that may not save, shared or not', async () => {
+    const why = 'refuses every session sent with this key: it may not save memories and sessions.';
+    const said = await saidFor({ takesSessions: false, onlyIn: null });
+    expect(said).toContain(why);
+    expect(said).toContain(OTHER_KEY);
+    expect(said).toContain('or resumes one that is paused');
+    expect(said).not.toContain('shared with your team');
+    const own = await saidFor({ takesSessions: false, onlyIn: null }, '--no-share-captures');
+    expect(own).toContain('the server refuses those sent with this key: it may not save');
+    expect(own).not.toContain('stay private to you');
+  });
+
+  it('says so of a key limited to another folder, and not that they stay your own', async () => {
+    const said = await saidFor({ takesSessions: true, onlyIn: 'notes', captureFolder: null });
+    expect(said).toContain('it is limited to notes, where there is no folder for shared sessions');
+    expect(said).toContain(OTHER_KEY);
+    expect(said).not.toContain('stay your own');
+  });
+
+  it('shares the sessions of a key limited to the folder they go to, and says that private ones are refused', async () => {
+    const limits = { takesSessions: true, onlyIn: 'team', captureFolder: 'team/sessions' };
+    const shared = await saidFor(limits);
+    expect(shared).toContain('shared with your team, in team/sessions');
+    expect(shared).not.toContain(OTHER_KEY);
+    const own = await saidFor(limits, '--no-share-captures');
+    expect(own).toContain('it is limited to team, and private sessions have no place there');
+    expect(own).toContain(OTHER_KEY);
+  });
+
+  it('goes by the folder of ONEBRAIN_CAPTURE_FOLDER for the shared ones', async () => {
+    const limits = { takesSessions: true, onlyIn: 'bots', captureFolder: null };
+    for (const named of ['bots', '/bots/release/']) {
+      const said = await saidWith(named, limits);
+      expect(said).toContain(`is shared in ${named.replace(/^\/|\/$/g, '')}, the folder that`);
+      expect(said).toContain('Set ONEBRAIN_CAPTURE_FOLDER where your AI clients start, too.');
+      expect(said).not.toContain('refuses');
+      expect(said).not.toContain(OTHER_KEY);
+      expect(said).not.toContain('stay your own');
+    }
+    const outside = await saidWith('bots-2', limits);
+    expect(outside).toContain('limited to bots, and ONEBRAIN_CAPTURE_FOLDER names bots-2.');
+    expect(outside).toContain(OTHER_KEY);
+    // Private sessions never go to it.
+    const own = await saidWith('bots', limits, '--no-share-captures');
+    expect(own).toContain('it is limited to bots, and private sessions have no place there');
+    expect(own).not.toContain('ONEBRAIN_CAPTURE_FOLDER');
+    const reads = await saidWith('bots', { ...limits, takesSessions: false });
+    expect(reads).toContain('it may not save memories and sessions');
+  });
+});
+
 describe('onebrain capture off', () => {
   const words = (id: string) => put(`${id}.jsonl`, `{"type":"user","uuid":"${id}"}\n`);
 

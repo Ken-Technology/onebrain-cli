@@ -50,13 +50,29 @@ describe('search flags', () => {
     expect(calls[0]?.body).toEqual({
       query: 'acme',
       minConfidence: 0.6,
+      limit: 8,
       scope: ['clients/acme', 'handbook'],
       includeArchived: true,
     });
     expect(t.stdout()).toContain(
-      'file  clients/acme/overview.md  accepted  0.033  confidence 0.75\n  Renewal is in March\n',
+      'file  clients/acme/overview.md  confidence 0.75\n  Renewal is in March\n',
     );
-    expect(t.stdout()).toContain(`memory  ${ID}  unreviewed  0.010  confidence 0.20  untrusted\n`);
+    expect(t.stdout()).toContain(`memory  ${ID}  unreviewed  confidence 0.20  untrusted\n`);
+  });
+
+  // DEV-32571: a folder is a path as a scope's are. One that holds a key names none and is not sent.
+  it('sends no search whose --folder holds a key, and says why', async () => {
+    const token = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
+    const { api, calls } = fakeApi({
+      [`POST ${W}/search`]: () => ({ body: { data: [], vector: true, workspace: 'kenso' } }),
+    });
+    const t = testIo({ api });
+    await expect(search.run(['acme', '--folder', `clients/${token}`], t.io)).rejects.toThrow(
+      'One Brain: nothing was asked, the folder "clients/[redacted:secret]" holds a key. Take the key out of --folder.',
+    );
+    expect(calls).toEqual([]);
+    expect(await search.run(['acme', '--folder', 'clients/acme'], t.io)).toBe(0);
+    expect(calls[0]?.body).toEqual({ query: 'acme', folder: 'clients/acme', limit: 8 });
   });
 
   it('prints the id of a memory in a folder, which read and forget take, and then the folder', async () => {
@@ -75,7 +91,7 @@ describe('search flags', () => {
     const t = testIo({ api });
     expect(await search.run(['acme'], t.io)).toBe(0);
     expect(t.stdout()).toBe(
-      `memory  ${ID}  unreviewed  0.010  folder clients/acme\n  Renewal is in March\n`,
+      `memory  ${ID}  unreviewed  folder clients/acme\n  Renewal is in March\n`,
     );
   });
 
@@ -86,7 +102,7 @@ describe('search flags', () => {
     const token = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
     const { io } = testIo({ api });
     expect(await search.run([`who made ${token} for dana@acme.com`], io)).toBe(0);
-    expect(calls[0]?.body).toEqual({ query: 'who made for dana@acme.com' });
+    expect(calls[0]?.body).toEqual({ query: 'who made for dana@acme.com', limit: 8 });
     await expect(search.run([token], io)).rejects.toThrow('Nothing was asked');
     expect(calls).toHaveLength(1);
   });

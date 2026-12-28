@@ -167,11 +167,112 @@ describe('search', () => {
     const t = testIo({ api });
     expect(await search.run(['acme', 'renewal', '--kind', 'memory', '--limit', '5'], t.io)).toBe(0);
     expect(calls[0]?.body).toEqual({ query: 'acme renewal', kinds: ['memory'], limit: 5 });
-    expect(t.stdout()).toContain(
-      'file  clients/acme/overview.md  accepted  0.033\n  Renewal is in March\n',
-    );
+    expect(t.stdout()).toContain('file  clients/acme/overview.md\n  Renewal is in March\n');
     expect(t.stdout()).toContain(`memory  ${ID}  unreviewed`);
     expect(t.stderr()).toContain('Full-text only');
+  });
+
+  it('shows the whole snippet of the first five hits and the start of the rest, all whole with --json', async () => {
+    const long = `${'Acme renews in March. '.repeat(10)}end`;
+    const data = Array.from({ length: 7 }, (_, i) => ({
+      id: `n${i}`,
+      kind: 'file',
+      path: `clients/acme/${i}.md`,
+      snippet: i === 6 ? 'Short enough' : long,
+      status: 'accepted',
+      source: null,
+      score: 0.03,
+    }));
+    const { api } = fakeApi({
+      [`POST ${W}/search`]: () => ({ body: { data, vector: true, workspace: 'kenso' } }),
+    });
+    const t = testIo({ api });
+    expect(await search.run(['acme'], t.io)).toBe(0);
+    const texts = t
+      .stdout()
+      .split('\n')
+      .filter((line) => line.startsWith('  '))
+      .map((line) => line.slice(2));
+    expect(texts.slice(0, 5)).toEqual(Array(5).fill(long));
+    expect(texts[5]).toBe(`${long.slice(0, 117)}...`);
+    expect(texts[5]).toHaveLength(120);
+    expect(texts[6]).toBe('Short enough');
+    // Every path stays, so each hit can still be read.
+    for (const hit of data) expect(t.stdout()).toContain(`file  ${hit.path}\n`);
+    const json = testIo({ api });
+    expect(await search.run(['acme', '--json'], json.io)).toBe(0);
+    expect(JSON.parse(json.stdout()).data.map((hit: { snippet: string }) => hit.snippet)).toEqual(
+      data.map((hit) => hit.snippet),
+    );
+  });
+
+  it('prints a file hit as its path and the parts that matched, without status or score, also after the fifth hit', async () => {
+    const long = `${'Acme renews in March. '.repeat(10)}end`;
+    const data = Array.from({ length: 6 }, (_, i) => ({
+      id: `n${i}`,
+      kind: 'file',
+      path: `clients/acme/${i}.md`,
+      parts: i === 5 ? '2' : '3+6-7',
+      snippet: long,
+      status: 'accepted',
+      source: null,
+      score: 0.03,
+      ...(i === 0 ? { confidence: 0.75 } : {}),
+    }));
+    const { api } = fakeApi({
+      [`POST ${W}/search`]: () => ({ body: { data, vector: true, workspace: 'kenso' } }),
+    });
+    const t = testIo({ api });
+    expect(await search.run(['acme'], t.io)).toBe(0);
+    const lines = t.stdout().split('\n');
+    expect(lines[0]).toBe('file  clients/acme/0.md:3+6-7  confidence 0.75');
+    expect(lines[2]).toBe('file  clients/acme/1.md:3+6-7');
+    // The sixth: the start of its text, and the reference `onebrain read` takes whole.
+    expect(lines.slice(10, 12)).toEqual([
+      'file  clients/acme/5.md:2',
+      `  ${long.slice(0, 117)}...`,
+    ]);
+  });
+
+  it('asks for 8 hits unless --limit says, tells how to see more under a full list, and leaves --json to the API', async () => {
+    const hits = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `n${i}`,
+        kind: 'file',
+        path: `clients/acme/${i}.md`,
+        snippet: `Note ${i}`,
+        status: 'accepted',
+        source: null,
+        score: 0.03,
+      }));
+    const { api, calls } = fakeApi({
+      [`POST ${W}/search`]: (call: FakeCall) => ({
+        body: {
+          data: hits((call.body as { limit?: number }).limit ?? 10),
+          vector: true,
+          workspace: 'kenso',
+        },
+      }),
+    });
+    const full = testIo({ api });
+    expect(await search.run(['acme'], full.io)).toBe(0);
+    expect(calls.at(-1)?.body).toEqual({ query: 'acme', limit: 8 });
+    expect(full.stdout().endsWith('file  clients/acme/7.md\n  Note 7\nMore: --limit 20\n')).toBe(
+      true,
+    );
+    // The number was asked for, or the list is not full: nothing to tell.
+    const asked = testIo({ api });
+    expect(await search.run(['acme', '--limit', '20'], asked.io)).toBe(0);
+    expect(calls.at(-1)?.body).toEqual({ query: 'acme', limit: 20 });
+    expect(asked.stdout()).toContain('file  clients/acme/19.md\n');
+    expect(asked.stdout()).not.toContain('More:');
+    const few = testIo({ api });
+    expect(await search.run(['acme', '--limit', '3'], few.io)).toBe(0);
+    expect(few.stdout()).not.toContain('More:');
+    const json = testIo({ api });
+    expect(await search.run(['acme', '--json'], json.io)).toBe(0);
+    expect(calls.at(-1)?.body).toEqual({ query: 'acme' });
+    expect(JSON.parse(json.stdout()).data).toHaveLength(10);
   });
 
   it('prints nothing on stdout when nothing matches', async () => {
@@ -239,6 +340,74 @@ describe('read', () => {
       code: 'not_found',
     });
     expect(calls.length - before).toBe(1);
+  });
+});
+
+describe('read of the parts a search hit names', () => {
+  const PATH = 'clients/acme/overview.md';
+  const parts = () =>
+    fakeApi({
+      [`GET ${W}/files`]: (call) => {
+        if (call.query.get('path') !== PATH) return notFound;
+        const version = Number(call.query.get('version') ?? 2);
+        return call.query.get('parts') === '2+5'
+          ? { body: { ...file(version, '[...]\n## Two\n[...]'), parts: { shown: '2+5', of: 9 } } }
+          : { body: file(version, '# Acme') };
+      },
+      [`GET ${W}/skills/run`]: () => notFound,
+    });
+
+  it('sends the path and the parts apart, and prints the parts under a line on the whole file', async () => {
+    const { api, calls } = parts();
+    const t = testIo({ api });
+    expect(await read.run([`${PATH}:2+5`], t.io)).toBe(0);
+    expect([...(calls[0]?.query ?? [])]).toEqual([
+      ['path', PATH],
+      ['parts', '2+5'],
+    ]);
+    expect(t.stdout()).toBe(
+      `[parts 2+5 of 9. The whole file: onebrain read ${PATH}]\n[...]\n## Two\n[...]\n`,
+    );
+    expect(t.stderr()).toBe('');
+  });
+
+  it('names the version in that line when a version was asked for', async () => {
+    const { api, calls } = parts();
+    const t = testIo({ api });
+    expect(await read.run([`${PATH}:2+5`, '--version', '1'], t.io)).toBe(0);
+    expect(calls[0]?.query.get('version')).toBe('1');
+    expect(t.stdout().split('\n')[0]).toBe(
+      `[parts 2+5 of 9. The whole file: onebrain read ${PATH} --version 1]`,
+    );
+  });
+
+  it('prints the whole file as the path alone does when the server answers it whole', async () => {
+    const { api, calls } = parts();
+    const t = testIo({ api });
+    expect(await read.run([`${PATH}:40`], t.io)).toBe(0);
+    expect(calls[0]?.query.get('parts')).toBe('40');
+    expect(t.stdout()).toBe('# Acme\n');
+    expect(t.stderr()).toContain(`${PATH} version 2 (create by a-claude)`);
+  });
+
+  // No path holds a colon (the server's normalizePath refuses one), so no file is named like a
+  // reference: what stands after the last colon is parts when it reads as parts, and the server
+  // refuses the path as written when it does not.
+  it('takes an ending apart only when it is parts', async () => {
+    const { api, calls } = parts();
+    const sent = async (target: string) => {
+      const before = calls.length;
+      await read.run([target], testIo({ api }).io).catch(() => null);
+      return Object.fromEntries(calls[before]?.query ?? []);
+    };
+    expect(await sent('logs/run:7')).toEqual({ path: 'logs/run', parts: '7' });
+    expect(await sent('notes/meeting 12:30')).toEqual({ path: 'notes/meeting 12', parts: '30' });
+    expect(await sent('notes/a.md:three')).toEqual({ path: 'notes/a.md:three' });
+    expect(await sent('notes/a.md:3+')).toEqual({ path: 'notes/a.md:3+' });
+    expect(await sent('notes/a.md:')).toEqual({ path: 'notes/a.md:' });
+    await expect(read.run(['logs/run:7'], testIo({ api }).io)).rejects.toMatchObject({
+      code: 'not_found',
+    });
   });
 });
 

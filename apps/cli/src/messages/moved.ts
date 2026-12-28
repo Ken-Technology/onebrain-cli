@@ -106,12 +106,19 @@ export const introduction = (to: string, show: string): Mail => ({
  *
  * So `from` goes on as `to` when `by` keeps it or nobody does, and nobody else keeps `to`. Where
  * `to` is open in another window, nobody reads `from` any more: it has ended. Answers whether it
- * went. `point` writes the pointer.
+ * went. `point` writes the pointer. `intro` goes along as a message that waits: `onebrain mcp` gives it,
+ * for an agent whose hook does not come to show its own.
  *
  * Sub-agents run in one Claude Code, and the folder may go with another one, or stay. So each
  * `onebrain mcp` fetches those of its own Claude Code (bringSubAgents in sub-agents.ts).
  */
-export function carry(from: string, to: string, by: number, point = () => {}): boolean {
+export function carry(
+  from: string,
+  to: string,
+  by: number,
+  point = () => {},
+  intro?: Mail,
+): boolean {
   const free = (dir: string) => [null, by].includes(heldBy(dir));
   const ours = existsSync(from) && free(from);
   if (!ours || !free(to)) {
@@ -133,6 +140,14 @@ export function carry(from: string, to: string, by: number, point = () => {}): b
     dropMail(to);
   }
   if (!existsSync(join(from, SESSION))) writeWhole(from, SESSION, `${basename(from)}\n`);
+  // Before the folder has its new name: a hook that finds it there shows its own, and takes this one out
+  // (moved). Added after, it came a second time where the hook was done between the two (DEV-36092).
+  // When the hook moved the folder just now this writes nothing, and a full disk holds no move up.
+  if (intro) {
+    try {
+      putMail(from, intro, true);
+    } catch {}
+  }
   // In this order, and nothing between: `onebrain mcp` goes where the pointer says, and gives the
   // folder its name itself when we are killed here.
   point();
@@ -175,5 +190,9 @@ export function moved(call: HookCall, home: string, claudePid: string | undefine
   }
   const taken: string[] = [];
   takeMail(dir, '', ({ id }) => id === INTRO, taken); // it may still wait from before
+  // It has its start words again, so its next prompt brings none (startOf in commands/mail.ts).
+  try {
+    writeFileSync(join(dir, TOLD), `${readCard(dir)?.orchestrator ?? ''}\n`, { mode: 0o600 });
+  } catch {} // then it reads them twice
   return { ...putBefore(event, intro), taken };
 }

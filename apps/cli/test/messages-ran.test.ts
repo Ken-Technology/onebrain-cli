@@ -196,6 +196,28 @@ describe.skipIf(process.platform === 'win32')('a file that a command changed', (
     expect(await all()).toEqual(what === 'the stash had it' ? [A] : []);
   });
 
+  // DEV-35730: a checkout that went on in the background told 60 agents of thousands of files, as
+  // changes of the command that ran beside it.
+  it('while git brings files to the repository is told by its name alone', async () => {
+    await start();
+    // Another git has the index, and so far the repository is at the commit from before.
+    const lock = join(root, '.git/index.lock');
+    writeFileSync(lock, '');
+    bash('sh -c "echo 3 | tee src/?.ts" >/dev/null');
+    expect(await all()).toEqual([]);
+    rmSync(lock);
+    git('checkout', '-q', '.');
+    // A merge that the command does not begin with, and that waits for its commit.
+    bash('bring() { git merge -q --no-ff --no-commit "$1"; }; bring other');
+    expect(git('diff', '--cached', '--name-only')).toBe('src/a.ts\n');
+    expect(await all()).toEqual([]);
+    bash('echo 2 >>src/b.ts');
+    expect(await all()).toEqual([B]);
+    git('commit', '-qam', 'merged');
+    bash(`sed -i 's/1/2/;s/3/4/' src/*.ts`);
+    expect(await all()).toEqual([A, B]);
+  });
+
   it('is not told for a command in the background: nobody knows when that wrote', async () => {
     await start();
     bash(`sed -i 's/1/2/' src/a.ts`, { tool_response: { backgroundTaskId: 'b1' } });
@@ -204,6 +226,12 @@ describe.skipIf(process.platform === 'win32')('a file that a command changed', (
 
   it('is not told when somebody changed it before the session, or between two commands', async () => {
     write('src/b.ts', 'somebody else\n');
+    // Before the session by the clock too. `onebrain mcp` knows when it began in whole milliseconds,
+    // and a file written in that same one has a time that is not before it: in 2 of 150 runs the
+    // session began up to 0.2 ms "before" the file and told it (DEV-35565). The next millisecond
+    // comes whatever the machine is busy with.
+    const written = statSync(join(root, 'src/b.ts')).ctimeMs;
+    await vi.waitUntil(() => Date.now() > written, { timeout: 1_000, interval: 1 });
     await start();
     bash('sh -c : src/b.ts');
     expect(await all()).toEqual([]);

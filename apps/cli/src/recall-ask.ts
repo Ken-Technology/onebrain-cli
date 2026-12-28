@@ -81,18 +81,22 @@ export async function withoutSecrets(question: string): Promise<string> {
  * secret in one. With such a path the server is asked nothing, and one line says so: masked it names no
  * folder, and without it the answer would come from more than was meant.
  */
-export async function sentScope(scope: string[]): Promise<string[] | BadScope> {
+export async function sentScope(
+  scope: string[],
+  from: 'scope' | 'folder' = 'scope',
+): Promise<string[] | BadScope> {
   const { redact } = await loadMasks();
   const masked = scope
     .map((path) => redact(path, { personal: false }).text)
     .find((path, i) => path !== scope[i]);
   if (masked === undefined) return scope;
   const named = JSON.stringify(masked.slice(0, 100));
-  return {
-    bad: oneLine(
-      `One Brain: nothing was asked, the scope path ${named} holds a key. Take the key out of the path, in --scope or in the "scope" of .onebrain.json.`,
-    ),
-  };
+  // The folder of `onebrain search --folder` is such a path too (DEV-32571).
+  const where =
+    from === 'folder'
+      ? `the folder ${named} holds a key. Take the key out of --folder.`
+      : `the scope path ${named} holds a key. Take the key out of the path, in --scope or in the "scope" of .onebrain.json.`;
+  return { bad: oneLine(`One Brain: nothing was asked, ${where}`) };
 }
 
 /**

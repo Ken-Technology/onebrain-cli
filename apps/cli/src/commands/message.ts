@@ -13,8 +13,8 @@ import { noteAsked } from '../messages/wake.ts';
 const USAGE = `Usage: onebrain message <to> <text...|-> [--needs-reply] [--from <address>]
        onebrain message --reply-to <id> <text...|-> [--from <address>]
        onebrain message --find [words...] [--json]
-       onebrain message log [--with <address>] [--limit <n>] [--before <id>] [--json]
-       onebrain message log --search "<words>"`;
+       onebrain message log [--with <address>] [--kind <kinds>] [--limit <n>] [--before <id>] [--json]
+       onebrain message log --search "<words>" [--json]`;
 
 /**
  * The five forms, and the flags each takes. An answer may name who asked in front of --reply-to, as
@@ -24,8 +24,8 @@ const FLAGS = {
   send: ['needs-reply', 'from', 'reply-to'],
   reply: ['reply-to', 'from'],
   find: ['find', 'from', 'json'],
-  log: ['with', 'limit', 'before', 'json'],
-  search: ['search'],
+  log: ['with', 'kind', 'limit', 'before', 'json'],
+  search: ['search', 'json'],
 };
 /**
  * What <to> can be. An address is k7f2, k7f2.1 for a sub-agent, or the fixed address of an agent,
@@ -35,6 +35,8 @@ const isTo = (word: string, address = ANY_ADDRESS) =>
   word === 'orchestrator' || word === 'sub-agents' || address.test(word);
 /** The messages of one page of the log when nobody says how many. */
 const PAGE = 50;
+/** The kinds of a message, as --kind names them. */
+const KINDS = ['note', 'question', 'answer', 'notice'];
 const WHO = {
   self: 'this agent',
   orchestrator: 'your orchestrator',
@@ -55,6 +57,7 @@ const parse = (args: string[]) =>
       find: { type: 'boolean' },
       json: { type: 'boolean' },
       with: { type: 'string' },
+      kind: { type: 'string' },
       limit: { type: 'string' },
       before: { type: 'string' },
       search: { type: 'string' },
@@ -198,11 +201,18 @@ function foundBy(agents: { address: string; files?: string[] }[], address: strin
 
 async function log(io: Io, { values, positionals }: Given) {
   const limit = values.limit === undefined ? PAGE : Number(values.limit);
-  if (positionals.length > 1 || !Number.isInteger(limit) || limit < 1) {
+  const kinds = values.kind?.split(',').map((one) => one.trim());
+  if (
+    positionals.length > 1 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    kinds?.some((one) => !KINDS.includes(one))
+  ) {
     io.stderr(`${USAGE}\n`);
     return 2;
   }
   const { with: agent, before } = values;
+  const kind = kinds?.join(',');
   const { api, workspace } = await io.client();
   const response = unwrap(
     await api.GET('/v1/workspaces/{workspace}/agent-messages', {
@@ -212,10 +222,16 @@ async function log(io: Io, { values, positionals }: Given) {
           limit,
           ...(agent === undefined ? {} : { with: agent }),
           ...(before === undefined ? {} : { before }),
+          ...(kind === undefined ? {} : { kind }),
         },
       },
     }),
   );
+  // A server from before --kind answers every kind: the same page then, less what was not asked for.
+  const full = response.data.length >= limit;
+  // Where the page goes on, also when nothing of it is left: older ones may be of these kinds.
+  const end = response.data.at(-1)?.id;
+  if (kinds) response.data = response.data.filter((one) => kinds.includes(one.kind));
   if (values.json) {
     io.stdout(`${JSON.stringify(cleaned(response), null, 2)}\n`);
     return 0;
@@ -234,10 +250,15 @@ async function log(io: Io, { values, positionals }: Given) {
       `${one.kind === 'notice' ? printed(typed(head) + below) : printed(typed(head + below))}\n`,
     );
   }
-  const last = response.data.at(-1);
-  if (!last) io.stderr('No messages.\n');
-  else if (response.data.length >= limit) {
-    const flags = { before: last.id, with: agent, limit: values.limit, workspace: io.workspace };
+  if (response.data.length === 0 && !(full && kinds)) io.stderr('No messages.\n');
+  else if (full) {
+    const flags = {
+      before: end,
+      with: agent,
+      kind,
+      limit: values.limit,
+      workspace: io.workspace,
+    };
     const again = Object.entries(flags).flatMap(([flag, value]) =>
       value ? [`--${flag} ${value}`] : [],
     );
@@ -251,7 +272,7 @@ async function search(io: Io, { values, positionals }: Given) {
     io.stderr(`${USAGE}\n`);
     return 2;
   }
-  io.stdout(await printSearch(await io.client(), values.search));
+  io.stdout(await printSearch(await io.client(), values.search, values.json === true));
   return 0;
 }
 
@@ -265,6 +286,11 @@ export default {
     '<to> is an address such as k7f2 or grok-bot, orchestrator or sub-agents. The sender is the session the',
     'command runs in; a sub-agent passes its own address with --from. An agent never reads what comes',
     'from here as the words of its orchestrator: the tool message is for that.',
+    '',
+    '<kinds> is one or more of note, question, answer and notice, with commas between. A notice is',
+    "One Brain's own, as that two agents changed one file, and most of a log is notices. To see only",
+    'what agents and people wrote: onebrain message log --kind note,question,answer',
+    'The log prints times in UTC, and so does log --search.',
   ].join('\n'),
   run: async (args, io) => {
     let given: Given;

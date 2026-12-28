@@ -25,8 +25,8 @@ const W = '/v1/workspaces/kenso';
 const USAGE = `Usage: onebrain message <to> <text...|-> [--needs-reply] [--from <address>]
        onebrain message --reply-to <id> <text...|-> [--from <address>]
        onebrain message --find [words...] [--json]
-       onebrain message log [--with <address>] [--limit <n>] [--before <id>] [--json]
-       onebrain message log --search "<words>"
+       onebrain message log [--with <address>] [--kind <kinds>] [--limit <n>] [--before <id>] [--json]
+       onebrain message log --search "<words>" [--json]
 `;
 const NO_SENDER =
   'There is no agent session here to write from. Pass --from with the address of one of yours.\n';
@@ -444,6 +444,53 @@ describe('log', () => {
 
   it('says when there is none', async () => {
     expect(await run(['log'])).toMatchObject({ code: 0, out: '', err: 'No messages.\n' });
+  });
+
+  // DEV-35730: 730 of the fleet's first 759 messages were One Brain's notices, and the log had no
+  // way to leave them out.
+  it('--kind asks the server for these kinds alone, and the older ones the same way', async () => {
+    const log = [said(1, { kind: 'question' }), said(2)];
+    const got = await run(['log', '--kind', 'note,question,answer', '--limit', '2'], { log });
+    expect(got).toMatchObject({ code: 0 });
+    expect(Object.fromEntries(got.calls[0]?.query ?? [])).toEqual({
+      limit: '2',
+      kind: 'note,question,answer',
+    });
+    expect(got.out.split('\n').filter((line) => /^\d/.test(line))).toHaveLength(2);
+    expect(got.err).toBe(
+      `Older ones: onebrain message log --before ${ID}2 --kind note,question,answer --limit 2\n`,
+    );
+  });
+
+  it('--kind shows none of another kind, also from a server that does not know the flag yet', async () => {
+    const notice = { kind: 'notice', from: null, fromWho: null, text: 'Two agents, one file.' };
+    const log = [said(1, notice), said(2, { kind: 'answer', text: '9090' }), said(3, notice)];
+    const got = await run(['log', '--kind', 'answer', '--limit', '3'], { log });
+    expect(got.out).toBe(
+      '2026-12-25T14:03:11.000Z  answer  p3xq (Bob) -> k7f2 (Alice)  delivered\n  9090\n',
+    );
+    // The page was full, so there may be more below it: below all of it, also what was left out.
+    const older = `Older ones: onebrain message log --before ${ID}3 --kind answer --limit 3\n`;
+    expect(got.err).toBe(older);
+    // A full page with none of the kind says where to go on, and not that there is none.
+    const none = await run(['log', '--kind', 'answer', '--limit', '3'], {
+      log: [said(1, notice), said(2, notice), said(3, notice)],
+    });
+    expect(none).toMatchObject({ code: 0, out: '', err: older });
+    const few = await run(['log', '--kind', 'answer', '--limit', '3'], { log: [said(1, notice)] });
+    expect(few).toMatchObject({ code: 0, out: '', err: 'No messages.\n' });
+    const json = await run(['log', '--kind', 'notice', '--json'], { log });
+    expect(JSON.parse(json.out).data.map((one: Line) => one.kind)).toEqual(['notice', 'notice']);
+  });
+
+  it('--kind takes only the four kinds, and --help says how to see what agents wrote', async () => {
+    for (const kind of ['notes', 'note,', 'note;answer', '']) {
+      const got = await run(['log', '--kind', kind], { log: [said(1)] });
+      expect(got, kind).toMatchObject({ code: 2, out: '', err: USAGE, calls: [] });
+    }
+    expect((await run(['--help'])).out).toContain(
+      'To see only\nwhat agents and people wrote: onebrain message log --kind note,question,answer\n',
+    );
   });
 
   it('--json is the answer as it came, and nothing else', async () => {

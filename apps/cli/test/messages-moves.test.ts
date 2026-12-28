@@ -3,6 +3,7 @@
 // folder, the write of a message, the look at who keeps a folder and the removal of a sub-agent's
 // `end-` file. They do what they always do.
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -31,6 +32,7 @@ import { letGo } from '../src/messages/wake.ts';
 import {
   askedOf,
   contextOf,
+  goOnAs,
   introOf,
   type MessagesServer,
   mailOf,
@@ -40,11 +42,12 @@ import {
 } from './messages-server.ts';
 
 /**
- * What runs once: before a message is written, before it is read who keeps a folder, before and after a
- * rename, and before an `end-` file goes.
+ * What runs once: before a message is written, before `onebrain mcp` puts its introduction in, before it
+ * is read who keeps a folder, before and after a rename, and before an `end-` file goes.
  */
 const middle = vi.hoisted(() => ({
   put: undefined as (() => void) | undefined,
+  intro: undefined as (() => void) | undefined,
   held: undefined as (() => void) | undefined,
   before: undefined as (() => void) | undefined,
   after: undefined as (() => void) | undefined,
@@ -58,7 +61,7 @@ const once = vi.hoisted(() => (what: keyof typeof middle) => {
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   const renameSync: typeof fs.renameSync = (from, to) => {
-    const isFolder = !/\.(tmp|json|taken)$/.test(String(from));
+    const isFolder = !/\.(tmp|json|taken)$/.test(String(from)) && !String(to).endsWith('.read');
     if (isFolder) once('before');
     fs.renameSync(from, to);
     if (isFolder) once('after');
@@ -71,9 +74,9 @@ vi.mock('node:fs', async (original) => {
 });
 vi.mock('../src/messages/mail.ts', async (original) => {
   const mail = await original<typeof import('../src/messages/mail.ts')>();
-  const put = (dir: string, one: Mail) => {
-    if (one.id !== 'intro') once('put');
-    mail.putMail(dir, one);
+  const put = (dir: string, one: Mail, isThere?: boolean) => {
+    once(one.id === 'intro' ? 'intro' : 'put');
+    mail.putMail(dir, one, isThere);
   };
   const heldBy = (dir: string) => {
     once('held');
@@ -116,7 +119,9 @@ beforeEach(async () => {
   ({ home } = messagesHome());
 });
 afterEach(async () => {
-  for (const what of ['put', 'held', 'before', 'after', 'end'] as const) middle[what] = undefined;
+  for (const what of ['put', 'intro', 'held', 'before', 'after', 'end'] as const) {
+    middle[what] = undefined;
+  }
   stop?.abort();
   await line?.done;
   await server.stop();
@@ -192,6 +197,54 @@ describe.skipIf(process.platform === 'win32')('a move in the middle of something
     dropShown(taken);
     expect([folders(), shows('s-2')]).toEqual([['s-2'], []]); // it does not come once more
     expect(readCard(at('s-2'))?.address).toBe('k7f2');
+  });
+
+  // DEV-36092. Two processes, as in a session: `onebrain mcp` here, which stands still at one place
+  // until the hook is over, and the hook, which stands still before its rename until that one is there.
+  // Twice in 157 moves the hook showed its introduction and a second one came after it: `onebrain mcp`
+  // put its own in after it had given the folder its name, and the hook was done between the two.
+  // - The first two stand in that gap, at its start and at its end, and fail on the code from before.
+  //   Since then the introduction goes in before the rename, so in the second the hook has taken the
+  //   folder away before it is put in: it is put nowhere, and makes no folder again (putMail, isThere).
+  // - The third is the gap the new order has: the introduction is in, the hook takes the folder along
+  //   and shows its own, and takes that one out. The code from before put none there, so it passes
+  //   there too: it holds the new order, not the old fault.
+  it.each([
+    ['right after onebrain mcp gave the folder its name', 'after'],
+    ['right before onebrain mcp puts its own introduction in', 'intro'],
+    ['right before it gives the folder its name', 'before'],
+  ] as const)('introduces the agent once when the hook is done %s', async (_, when) => {
+    await working();
+    const [here, over] = [join(home, 'mcp-is-here'), join(home, 'hook-is-over')];
+    const still = (exists: (path: string) => boolean, path: string) => {
+      const until = Date.now() + 20_000;
+      while (!exists(path) && Date.now() < until)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      return exists(path);
+    };
+    const stood: boolean[] = [];
+    middle[when] = () => {
+      writeFileSync(here, '');
+      stood.push(still(existsSync, over));
+    };
+    const code = `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { renameSync } = fs;
+      const still = ${still.toString()};
+      fs.renameSync = (from, to) => {
+        if (to.endsWith('/s-2')) {
+          const stood = still(fs.existsSync, ${JSON.stringify(here)});
+          process.on('exit', () => fs.writeFileSync(${JSON.stringify(over)}, String(stood)));
+        }
+        renameSync(from, to);
+      };
+      syncBuiltinESMExports();`;
+    const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(code)}` };
+    expect(await goOnAs(home, 's-1', 's-2', 'clear', undefined, env)).toBe(introOf('k7f2'));
+    expect([stood, readFileSync(over, 'utf8')]).toEqual([[true], 'true']); // neither gave up waiting
+    line.asked('4hzk', 'p3xq'); // it has followed by now
+    expect([folders(), shows('s-2')]).toEqual([['s-2'], []]); // and not once more
   });
 
   it('that finds its folder gone, as another window took it along, still says where it is', () => {

@@ -32,6 +32,7 @@ import {
   type Mail,
   mailDir,
   mendMail,
+  namesIn,
   putAside,
   putMail,
   readCard,
@@ -48,6 +49,7 @@ import { INTRO } from './show.ts';
 import { bringSubAgents, callerOf, endSubAgents, keepSubAgents } from './sub-agents.ts';
 import { changedFiles, GIT_MS } from './touched.ts';
 import {
+  ANSWER_MS,
   ASKED,
   answerTo,
   fromOrchestrator,
@@ -55,6 +57,7 @@ import {
   knock,
   letGo,
   moveWake,
+  noAnswer,
   noteAnswered,
   noteAsked,
   openWake,
@@ -91,6 +94,8 @@ export const WAITS = {
   point: 60 * 60_000,
   /** What saying goodbye may take: Claude Code kills the process half a second after it asked. */
   goodbye: 800,
+  /** How long an agent waits for an answer before it is told that none came (wake.ts). */
+  answer: ANSWER_MS,
   /** What git may take to say which changed files it ignores (touched.ts). */
   git: GIT_MS,
 };
@@ -159,7 +164,13 @@ type Options = {
   warn: (code: string) => void;
   fetch?: typeof fetch;
   waits?: Partial<typeof WAITS>;
-  as?: { client: ClientName; session: string; parent?: string | undefined };
+  as?: {
+    client: ClientName;
+    session: string;
+    parent?: string | undefined;
+    /** It ends for good when it stops, so it waits for an answer and is told when none comes. */
+    headless?: boolean | undefined;
+  };
 };
 
 /**
@@ -258,6 +269,10 @@ function keepAgent(options: Options): Agent {
   let session = keyOf(folder);
   const pointer = options.as ? null : pointerOf(home, process.ppid);
   const parent = ADDRESS.test(above) ? above : undefined;
+  /** A run that ends for good when it stops: it waits for an answer, and hears when none came. */
+  const headless = options.as
+    ? options.as.headless === true
+    : (env.CLAUDE_CODE_ENTRYPOINT ?? '').startsWith('sdk');
 
   let address: string | null = null;
   /** What the server knows of the session. */
@@ -329,10 +344,10 @@ function keepAgent(options: Options): Agent {
     if (heldBy(next) !== process.pid) {
       // The hook did not move it: it was killed, there was no pointer yet, or the folder is not ours.
       try {
-        if (carry(before, next, process.pid)) {
-          const intro = wordsIn(next, INTRO);
-          if (intro && address) putMail(next, introduction(address, intro));
-        } else if (
+        const words = wordsIn(before, INTRO);
+        const intro = words && address ? introduction(address, words) : undefined;
+        if (
+          !carry(before, next, process.pid, undefined, intro) &&
           heldBy(next) !== process.pid && // else the hook moved it just now
           (existsSync(before) || !told || heldBy(next) !== null)
         ) {
@@ -590,6 +605,7 @@ function keepAgent(options: Options): Agent {
     }
     lookedAt = state;
     mendMail(dir, waits.stale);
+    tellLate();
     if (Date.now() - pointedAt > waits.point) point();
     commands.look();
     rouse();
@@ -600,6 +616,19 @@ function keepAgent(options: Options): Agent {
     // Whoever changed a file meanwhile was not told of this session.
     if (Date.now() - heard > GONE_MS) files.forget();
     void report();
+  }
+
+  /**
+   * Tells whoever stayed in its turn past the wait for an answer that none came (noAnswer in
+   * wake.ts): a sub-agent, and the session itself where it is a run that ends when it stops. A
+   * window waits for nothing: its answer wakes it whenever it comes.
+   */
+  function tellLate(): void {
+    for (const name of namesIn(dir)) {
+      if (name === ASKED ? headless : name.startsWith(`${ASKED}-`)) {
+        noAnswer(dir, name.slice(ASKED.length + 1), waits.answer);
+      }
+    }
   }
 
   /** Knocks for a message that wakes, for as long as it waits and the agent is idle. */

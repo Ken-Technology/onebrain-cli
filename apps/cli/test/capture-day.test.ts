@@ -136,9 +136,13 @@ function machine(chosen: Chosen = {}, { teamAgent = false } = {}) {
     sync: (sleep?: () => void) =>
       syncCaptures(io, {
         now: () => clock,
-        sleep: async (ms) => {
+        sleep: async (ms, atRest) => {
           sleep?.();
-          await pass(ms);
+          // At rest the system tells it of a hook at once. No such word comes while a clock like this one runs
+          // on, and a hook and the end of its folder 14 seconds later were over before it looked: its session
+          // counted as private (DEV-35565). So a rest ends with what happens next, and it asks what that was.
+          const next = atRest && plan[0] ? Math.max(0, plan[0].at - clock) : ms;
+          await pass(Math.min(ms, next));
         },
       }),
     folder: (name: string) => {
@@ -276,7 +280,27 @@ describe('a day of sessions of every kind', () => {
     expect(captureStatus(m.home).automated).toBe('s' in expected ? 0 : 2);
   });
 
-  it('arrives once, wherever the sender is killed', { timeout: 60_000 }, async () => {
+  it('sees the folder of a subagent that is gone within the minute, whatever the times of files tell', async () => {
+    const m = machine({ captureSessions: 'all', captureQuietMinutes: 10 });
+    planDay(m);
+    // As where a clock of files ticks slowly: the time of the folder with the states is always the same.
+    const { statSync: stat } = fs;
+    vi.spyOn(fs, 'statSync').mockImplementation(((path: string, options?: never) => {
+      const found = stat(path, options);
+      return /onebrain.sessions$/.test(String(path)) ? Object.assign(found, { mtimeMs: 1 }) : found;
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      await runDay(m);
+    } finally {
+      vi.restoreAllMocks();
+      syncBuiltinESMExports();
+    }
+    expect(sorted(m.lines())).toEqual({ ...PERSONS, ...SCRIPTS });
+    expect(m.sources().filter(({ own }) => own)).toEqual([]);
+  });
+
+  const killedAnywhere = async (quarter: number) => {
     /**
      * Runs the day, and kills the sender at its nth step: before a write of a state or a request, or
      * with `answered` when the server has the request, and its answer is lost.
@@ -332,12 +356,20 @@ describe('a day of sessions of every kind', () => {
     const { steps, requests } = await run(-1, false);
     expect(steps).toBeGreaterThan(20);
     const kills = Array.from({ length: steps }, (_, n) => [n + 1, false] as const);
-    for (const [nth, answered] of [...kills, ...requests.map((n) => [n, true] as const)]) {
+    const all = [...kills, ...requests.map((n) => [n, true] as const)];
+    for (const [nth, answered] of all.filter((_, n) => n % 4 === quarter - 1)) {
       const { lines, waiting } = await run(nth, answered);
       const expected = { nth, answered, lines: PERSONS, waiting: 0 };
       expect({ nth, answered, lines, waiting }).toEqual(expected);
     }
-  });
+  };
+  // Each kill is a day of its own, 71 in all, so four tests share them. Under one limit of a minute they
+  // took 45 seconds on a busy machine, and more than the minute in 14 of CI's 268 jobs (DEV-35565).
+  it.each([1, 2, 3, 4])(
+    'arrives once, wherever the sender is killed (%i of 4)',
+    { timeout: 60_000 },
+    killedAnywhere,
+  );
 });
 
 describe('which sessions', () => {

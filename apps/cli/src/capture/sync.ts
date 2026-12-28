@@ -9,6 +9,7 @@ import {
 import { join, sep } from 'node:path';
 import { partHead } from '@useonebrain/sdk';
 import { configDir } from '../config.ts';
+import { WorkspaceNeeded } from '../sign-in.ts';
 import { originOf } from './origin.ts';
 import {
   type Connection,
@@ -18,6 +19,7 @@ import {
   isFork,
   type Open,
   openFrom,
+  sessionIn,
 } from './place.ts';
 import { noteFolders } from './private.ts';
 import { type CaptureSettings, DEFAULTS } from './settings.ts';
@@ -68,7 +70,8 @@ import { senderLock, type Target } from './target.ts';
 /**
  * Sends one part and answers the server's status, with the seconds of its Retry-After. It rejects
  * when the server cannot be reached, and has to end by itself: the sender waits for it. `kept`: it
- * was not sent. `own`: whether One Brain itself refused who sends it (Refusal.own).
+ * was not sent. `own`: whether One Brain itself refused who sends it (Refusal.own). A WorkspaceNeeded ends
+ * the sender, and what waits stays as it is.
  */
 export type SendPart = (part: {
   ref: string;
@@ -111,16 +114,24 @@ type Options = {
   /** The target it sends to now: a person may sign in or be connected elsewhere while it runs. */
   target: () => Target;
   send: SendPart;
-  /** What the team chose, asked before each look: it says itself when that is worth a request. */
-  settings?: () => CaptureSettings | Promise<CaptureSettings>;
+  /**
+   * What the team chose, asked before each look: it says itself when that is worth a request. `turn`, here
+   * and below: the target as the sender read it just before. Without it each reads the target itself.
+   */
+  settings?: (turn?: Target) => CaptureSettings | Promise<CaptureSettings>;
   /** What its session files hold that never goes there (place.ts). Null: nobody can tell, so nothing goes. */
-  connection?: () => Connection | null;
+  connection?: (turn?: Target) => Connection | null;
+  /**
+   * Whether another sign-in that is good here now may hold a file: it goes only up to our last hook. `turn`:
+   * the target as the sender read it for this look.
+   */
+  others?: (sessions: SessionState[], turn?: Target) => (path: string) => boolean;
   /** Notes that a session file was written anew: all that stands in it before `size` is held now. */
   anew?: (path: string, size: number) => void;
   /** The code of a refusal that still holds, or null. */
-  refusedBy?: () => Promise<string | null>;
+  refusedBy?: (turn?: Target) => Promise<string | null>;
   /** When the server last answered with the settings: it took the sign-in then. */
-  answeredAt?: () => number;
+  answeredAt?: (turn?: Target) => number;
   /** Leaves out what One Brain never reads, by client. */
   slim: (client: string, bytes: Uint8Array) => Uint8Array;
   /** Takes the secrets out. */
@@ -175,6 +186,8 @@ type Run = Omit<Required<Options>, 'target'> & {
   /** The state files as they were at the last look. */
   seen: SeenFiles;
   held: Connection | null;
+  /** Whether another sign-in may hold a session file, as of this look. */
+  isShared: (path: string) => boolean;
   /** The server took the sign-in just now, and when it last answered with the settings. */
   isGood: boolean;
   goodAt: number;
@@ -194,7 +207,8 @@ type Run = Omit<Required<Options>, 'target'> & {
 
 /**
  * Runs until nothing is left to send. A second sender of the same target ends at once. It rejects only
- * when its own files cannot be written, as on a full disk: then nothing more is sent.
+ * when its own files cannot be written, as on a full disk, or when a person has to name the workspace
+ * (WorkspaceNeeded): then nothing more is sent.
  */
 export async function syncSessions(
   options: Options,
@@ -211,9 +225,11 @@ export async function syncSessions(
     anew: options.anew ?? (() => {}),
     refusedBy: options.refusedBy ?? (async () => null),
     answeredAt: options.answeredAt ?? (() => 0),
+    others: options.others ?? (() => () => false),
     held: null,
+    isShared: () => false,
     isGood: false,
-    goodAt: options.answeredAt?.() ?? 0,
+    goodAt: options.answeredAt?.(target) ?? 0,
     chosen: DEFAULTS,
     copies: new Map(),
     alike: new Map(),
@@ -261,15 +277,27 @@ async function sendAll(
   target: () => Target,
   beside: Beside,
 ): Promise<string | null> {
-  const goesOn = () => lock.mine() && target().id === run.target.id && !isOff(run.home);
+  /** The target of this environment, read now, while it is still this sender's to send to. Else null. */
+  const ours = (): Target | null => {
+    if (!lock.mine()) return null;
+    const now = target();
+    return now.id === run.target.id && !isOff(run.home) ? now : null;
+  };
+  const goesOn = () => ours() !== null;
   for (;;) {
-    if (!goesOn()) return null;
-    run.chosen = await run.settings();
-    const refused = await run.refusedBy();
+    // Reading the target opens the sign-in's files, about 40 file calls. Each question of a turn read it
+    // for itself, nine times a look, which was most of what a look costs (DEV-35565). Now it is read once
+    // before the questions that wait for nothing, and once more after those that may wait for the server.
+    let turn = ours();
+    if (!turn) return null;
+    run.chosen = await run.settings(turn);
+    const refused = await run.refusedBy(turn);
     if (refused !== null) return refused;
-    if (!goesOn()) return null; // the server just said whose the sign-in is
-    run.held = run.connection();
-    const answeredAt = run.answeredAt();
+    turn = ours(); // the server just said whose the sign-in is, or somebody signed in while it was asked
+    if (!turn) return null;
+    run.target = turn; // the same id, and whose it is as far as this machine knows now: the look goes by it
+    run.held = run.connection(turn);
+    const answeredAt = run.answeredAt(turn);
     run.isGood ||= answeredAt !== run.goodAt;
     run.goodAt = answeredAt;
     const seenAt = notedAt(run.home);
@@ -299,6 +327,10 @@ async function sendAll(
     if (moved) continue; // there may be more of it
     const next = [run.pausedUntil, ...unsent.map(({ dueAt }) => dueAt)].filter((at) => at > now);
     await run.sleep(Math.max(0, Math.min(now + LOOK_MS, ...next) - run.now()));
+    // A hook that this look was the first to see: once more now, for what its client wrote right after it. A
+    // subagent's folder may be gone within the minute, and then nobody can say any more whose it was. That
+    // look came before only as this one's own note had a later time than the hook's (DEV-35565).
+    if (now - run.hookSeenAt < LOOK_MS) continue;
     // With quiet minutes a part may be due in an hour, and nothing a client writes makes that sooner:
     // it rests until then. A hook wakes it, and once more it looks for what a client wrote just after one.
     if (run.chosen.quietMinutes === null || unsent.some(({ dueAt }) => dueAt <= now)) continue;
@@ -350,6 +382,7 @@ function look(run: Run): Unsent[] {
     run.changedAt = run.now();
   }
   const all = run.held ? readSessions(run.home, run.seen) : [];
+  run.isShared = run.others(all, run.target);
   run.copies = copiesIn(all);
   return all
     .map((state) => lookAt(run, state))
@@ -391,6 +424,9 @@ function lookAt(run: Run, known: SessionState): Unsent | null {
   if (!file) {
     const moved = follow(run, state);
     if (moved) return lookAt(run, moved);
+    // Claude Code writes the file of a fork with its first prompt: only what is in it when it is first seen
+    // is from the other session, so it is looked for until then.
+    if (state.isFork && isOurs(run, state) && now - registeredAt < HOLD_MS) run.changedAt = now;
     if (!state.goneSince) note({ goneSince: isoOf(now) });
     else if (now - Date.parse(state.goneSince) >= GONE_MS) forget(run, state, 'transcript gone');
     return null;
@@ -458,16 +494,27 @@ function pastHeld(
 ): { state: SessionState; open: Open | null } {
   const { path, offset, parts } = state;
   const connection = run.held ?? { files: {} };
+  // A session that went on elsewhere before its first hook here, in a file this connection did not see at its
+  // beginning: it was put on this machine since, and what it held then was said somewhere else.
+  const cameLater = state.before !== undefined && !(sessionIn(path) in connection.files);
+  if (cameLater && offset === 0 && state.firstLine === null) {
+    holdUpTo(connection, path, state.before ?? 0);
+    run.anew(path, state.before ?? 0);
+  }
   const held: Held = heldIn(connection, path);
   const isNew = offset === 0 && state.firstLine === null && held.closed.length === 0;
   const isCopied = isNew && Object.keys(connection.files).length > 0 && isFork(state);
-  const open = isCopied
+  let open = isCopied
     ? { at: endOfLines(path, size), to: Number.POSITIVE_INFINITY }
     : openFrom(path, offset, size, state.ended, held);
   if (open?.isAnew) {
     holdUpTo(connection, path, open.at);
     run.anew(path, open.at);
   }
+  // Under which key a session said what came after its last hook, nobody can say where a shell may hold
+  // another one: it waits for the next hook of ours, and so does one we took up again for what was left.
+  const { upTo = Number.POSITIVE_INFINITY } = state.taken || run.isShared(path) ? state : {};
+  if (open && upTo < open.to) open = open.at < upTo ? { ...open, to: upTo } : null;
   if (!open || open.at <= offset) return { state, open };
   const passed = {
     ...NOTHING_SENT,
@@ -781,7 +828,9 @@ async function sendNext(run: Run, path: string): Promise<boolean> {
       private: own,
       occurredAt,
     }));
-  } catch {}
+  } catch (error) {
+    if (error instanceof WorkspaceNeeded) throw error;
+  }
   if (kept === 'never') {
     updateSession(run.home, path, { never: true });
     log(run, `${refOf(state)}: not sent, its folder is marked --never`);

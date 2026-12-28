@@ -70,6 +70,10 @@
         "source": "\\bA3-[A-Z0-9]{6}-(?:(?:[A-Z0-9]{11})|(?:[A-Z0-9]{6}-[A-Z0-9]{5}))-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}\\b",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(A3-[A-Z0-9]{6}-(?:(?:[A-Z0-9]{11})|(?:[A-Z0-9]{6}-[A-Z0-9]{5}))-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["a3-"],
       "entropy": 3.8,
       "secretGroup": null,
@@ -118,6 +122,10 @@
         "source": "\\b(p8e-[a-zA-Z0-9]{32})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(p8e-[a-zA-Z0-9]{32})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["p8e-"],
       "entropy": 2,
       "secretGroup": null,
@@ -154,6 +162,10 @@
         "source": "\\b(pat[a-zA-Z0-9]{14}\\.[a-f0-9]{64})\\b",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(pat[a-zA-Z0-9]{14}\\.[a-f0-9]{64})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["airtable"],
       "entropy": null,
       "secretGroup": null,
@@ -176,6 +188,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(LTAI[a-zA-Z0-9]{20})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(LTAI[a-zA-Z0-9]{20})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["ltai"],
@@ -202,6 +218,10 @@
         "source": "\\b(sk-ant-admin01-[a-zA-Z0-9_\\-]{93}AA)(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(sk-ant-admin01-[a-zA-Z0-9_\\-]{93}AA)(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sk-ant-admin01"],
       "entropy": null,
       "secretGroup": null,
@@ -212,6 +232,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(sk-ant-api03-[a-zA-Z0-9_\\-]{93}AA)(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(sk-ant-api03-[a-zA-Z0-9_\\-]{93}AA)(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["sk-ant-api03"],
@@ -226,6 +250,10 @@
         "source": "\\bAKCp[A-Za-z0-9]{69}\\b",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(AKCp[A-Za-z0-9]{69})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["akcp"],
       "entropy": 4.5,
       "secretGroup": null,
@@ -236,6 +264,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\bcmVmd[A-Za-z0-9]{59}\\b",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(cmVmd[A-Za-z0-9]{59})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["cmvmd"],
@@ -286,6 +318,10 @@
         "source": "\\b((?:sc|ext|scauth|authress)_[a-zA-Z0-9]{5,30}\\.[a-zA-Z0-9]{4,6}\\.(?:acc)[_-][a-zA-Z0-9-]{10,32}\\.[a-zA-Z0-9+/_=-]{30,120})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)((?:sc|ext|scauth|authress)_[a-zA-Z0-9]{5,30}\\.[a-zA-Z0-9]{4,6}\\.(?:acc)[_-][a-zA-Z0-9-]{10,32}\\.[a-zA-Z0-9+/_=-]{30,120})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sc_", "ext_", "scauth_", "authress_"],
       "entropy": 2,
       "secretGroup": null,
@@ -296,6 +332,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\\b",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["a3t", "akia", "asia", "abia", "acca"],
@@ -319,6 +359,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(ABSK[A-Za-z0-9+/]{109,269}={0,2})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(ABSK[A-Za-z0-9+/]{109,269}={0,2})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["absk"],
@@ -429,6 +473,10 @@
         "source": "\\b(4b1d[A-Za-z0-9]{38})\\b",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(4b1d[A-Za-z0-9]{38})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["4b1d"],
       "entropy": 3,
       "secretGroup": null,
@@ -475,6 +523,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(v1\\.0-[a-f0-9]{24}-[a-f0-9]{146})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(v1\\.0-[a-f0-9]{24}-[a-f0-9]{146})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["cloudflare", "v1.0-"],
@@ -616,6 +668,10 @@
         "source": "\\b(dapi[a-f0-9]{32}(?:-\\d)?)(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(dapi[a-f0-9]{32}(?:-\\d)?)(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["dapi"],
       "entropy": 3,
       "secretGroup": null,
@@ -652,6 +708,10 @@
         "source": "\\b(doo_v1_[a-f0-9]{64})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(doo_v1_[a-f0-9]{64})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["doo_v1_"],
       "entropy": 3,
       "secretGroup": null,
@@ -664,6 +724,10 @@
         "source": "\\b(dop_v1_[a-f0-9]{64})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(dop_v1_[a-f0-9]{64})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["dop_v1_"],
       "entropy": 3,
       "secretGroup": null,
@@ -674,6 +738,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(dor_v1_[a-f0-9]{64})(?:[^\\w-]|$)",
+        "flags": "i"
+      },
+      "glued": {
+        "source": "(?:\\b|_)(dor_v1_[a-f0-9]{64})(?:[^A-Za-z0-9]|$)",
         "flags": "i"
       },
       "keywords": ["dor_v1_"],
@@ -808,6 +876,10 @@
         "source": "\\bEZAK[a-zA-Z0-9]{54}\\b",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(EZAK[a-zA-Z0-9]{54})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["ezak"],
       "entropy": 2,
       "secretGroup": null,
@@ -818,6 +890,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\bEZTK[a-zA-Z0-9]{54}\\b",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(EZTK[a-zA-Z0-9]{54})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["eztk"],
@@ -844,6 +920,10 @@
         "source": "\\b(\\d{15,16}(\\||%)[0-9a-z\\-_]{27,40})(?:[^\\w-]|$)",
         "flags": "i"
       },
+      "glued": {
+        "source": "(?:\\b|_)(\\d{15,16}(\\||%)[0-9a-z\\-_]{27,40})(?:[^A-Za-z0-9]|$)",
+        "flags": "i"
+      },
       "keywords": ["facebook"],
       "entropy": 3,
       "secretGroup": null,
@@ -854,6 +934,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(EAA[MC][a-zA-Z0-9]{100,})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(EAA[MC][a-zA-Z0-9]{100,})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["eaam", "eaac"],
@@ -976,6 +1060,10 @@
         "source": "\\b((?:fo1_[\\w-]{43}|fm1[ar]_[a-zA-Z0-9+\\/]{100,}={0,3}|fm2_[a-zA-Z0-9+\\/]{100,}={0,3}))(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)((?:fo1_[\\w-]{43}|fm1[ar]_[a-zA-Z0-9+\\/]{100,}={0,3}|fm2_[a-zA-Z0-9+\\/]{100,}={0,3}))(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["fo1_", "fm1", "fm2_"],
       "entropy": 4,
       "secretGroup": null,
@@ -1010,6 +1098,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(AIza[\\w-]{35})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(AIza[\\w-]{35})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["aiza"],
@@ -2756,6 +2848,10 @@
         "source": "\\bglpat-[0-9a-zA-Z_-]{27,300}\\.[0-9a-z]{2}[0-9a-z]{7}\\b",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(glpat-[0-9a-zA-Z_-]{27,300}\\.[0-9a-z]{2}[0-9a-z]{7})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["glpat-"],
       "entropy": 4,
       "secretGroup": null,
@@ -2802,6 +2898,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\bglrt-t\\d_[0-9a-zA-Z_\\-]{27,300}\\.[0-9a-z]{2}[0-9a-z]{7}\\b",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(glrt-t\\d_[0-9a-zA-Z_\\-]{27,300}\\.[0-9a-z]{2}[0-9a-z]{7})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["glrt-"],
@@ -2864,6 +2964,10 @@
         "source": "\\b(eyJrIjoi[A-Za-z0-9]{70,400}={0,3})(?:[^\\w-]|$)",
         "flags": "i"
       },
+      "glued": {
+        "source": "(?:\\b|_)(eyJrIjoi[A-Za-z0-9]{70,400}={0,3})(?:[^A-Za-z0-9]|$)",
+        "flags": "i"
+      },
       "keywords": ["eyjrijoi"],
       "entropy": 3,
       "secretGroup": null,
@@ -2876,6 +2980,10 @@
         "source": "\\b(glc_[A-Za-z0-9+/]{32,400}={0,3})(?:[^\\w-]|$)",
         "flags": "i"
       },
+      "glued": {
+        "source": "(?:\\b|_)(glc_[A-Za-z0-9+/]{32,400}={0,3})(?:[^A-Za-z0-9]|$)",
+        "flags": "i"
+      },
       "keywords": ["glc_"],
       "entropy": 3,
       "secretGroup": null,
@@ -2886,6 +2994,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8})(?:[^\\w-]|$)",
+        "flags": "i"
+      },
+      "glued": {
+        "source": "(?:\\b|_)(glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8})(?:[^A-Za-z0-9]|$)",
         "flags": "i"
       },
       "keywords": ["glsa_"],
@@ -2936,6 +3048,10 @@
         "source": "\\b((HRKU-AA[0-9a-zA-Z_-]{58}))(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)((HRKU-AA[0-9a-zA-Z_-]{58}))(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["hrku-aa"],
       "entropy": 4,
       "secretGroup": null,
@@ -2960,6 +3076,10 @@
         "source": "\\b(hf_(?:[a-zA-Z]{34}))(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(hf_(?:[a-zA-Z]{34}))(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["hf_"],
       "entropy": 2,
       "secretGroup": null,
@@ -2972,6 +3092,10 @@
         "source": "\\b(api_org_(?:[a-zA-Z]{34}))(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(api_org_(?:[a-zA-Z]{34}))(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["api_org_"],
       "entropy": 2,
       "secretGroup": null,
@@ -2982,6 +3106,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(ico-[a-zA-Z0-9]{32})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(ico-[a-zA-Z0-9]{32})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["ico-"],
@@ -3006,6 +3134,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(s-s4t2(?:ud|af)-[aAbBcCdDeEfF0123456789]{64})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(s-s4t2(?:ud|af)-[aAbBcCdDeEfF0123456789]{64})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["intra", "s-s4t2ud-", "s-s4t2af-"],
@@ -3044,6 +3176,10 @@
         "source": "\\b(ey[a-zA-Z0-9]{17,}\\.ey[a-zA-Z0-9\\/\\\\_-]{17,}\\.(?:[a-zA-Z0-9\\/\\\\_-]{10,}={0,2})?)(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(ey[a-zA-Z0-9]{17,}\\.ey[a-zA-Z0-9\\/\\\\_-]{17,}\\.(?:[a-zA-Z0-9\\/\\\\_-]{10,}={0,2})?)(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["ey"],
       "entropy": 3,
       "secretGroup": null,
@@ -3054,6 +3190,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\bZXlK(?:(?:aGJHY2lPaU)|(?:aGNIVWlPaU)|(?:aGNIWWlPaU)|(?:aGRXUWlPaU)|(?:aU5qUWlP)|(?:amNtbDBJanBi)|(?:amRIa2lPaU)|(?:bGNHc2lPbn)|(?:bGJtTWlPaU)|(?:cWEzVWlPaU)|(?:cWQyc2lPb)|(?:cGMzTWlPaU)|(?:cGRpSTZJ)|(?:cmFXUWlP)|(?:clpYbGZiM0J6SWpwY)|(?:cmRIa2lPaUp)|(?:dWIyNWpaU0k2)|(?:d01tTWlP)|(?:d01uTWlPaU)|(?:d2NIUWlPaU)|(?:emRXSWlPaU)|(?:emRuUWlP)|(?:MFlXY2lPaU)|(?:MGVYQWlPaUp)|(?:MWNtd2l)|(?:MWMyVWlPaUp)|(?:MlpYSWlPaU)|(?:MlpYSnphVzl1SWpv)|(?:NElqb2)|(?:NE5XTWlP)|(?:NE5YUWlPaU)|(?:NE5YUWpVekkxTmlJNkl)|(?:NE5YVWlPaU)|(?:NmFYQWlPaU))[a-zA-Z0-9\\/\\\\_+\\-\\r\\n]{40,}={0,2}",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(ZXlK(?:(?:aGJHY2lPaU)|(?:aGNIVWlPaU)|(?:aGNIWWlPaU)|(?:aGRXUWlPaU)|(?:aU5qUWlP)|(?:amNtbDBJanBi)|(?:amRIa2lPaU)|(?:bGNHc2lPbn)|(?:bGJtTWlPaU)|(?:cWEzVWlPaU)|(?:cWQyc2lPb)|(?:cGMzTWlPaU)|(?:cGRpSTZJ)|(?:cmFXUWlP)|(?:clpYbGZiM0J6SWpwY)|(?:cmRIa2lPaUp)|(?:dWIyNWpaU0k2)|(?:d01tTWlP)|(?:d01uTWlPaU)|(?:d2NIUWlPaU)|(?:emRXSWlPaU)|(?:emRuUWlP)|(?:MFlXY2lPaU)|(?:MGVYQWlPaUp)|(?:MWNtd2l)|(?:MWMyVWlPaUp)|(?:MlpYSWlPaU)|(?:MlpYSnphVzl1SWpv)|(?:NElqb2)|(?:NE5XTWlP)|(?:NE5YUWlPaU)|(?:NE5YUWpVekkxTmlJNkl)|(?:NE5YVWlPaU)|(?:NmFYQWlPaU))[a-zA-Z0-9\\/\\\\_+\\-\\r\\n]{40,}={0,2})",
         "flags": ""
       },
       "keywords": ["zxlk"],
@@ -3306,6 +3446,10 @@
         "source": "\\b([A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk)(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)([A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk)(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["_mmk"],
       "entropy": 4,
       "secretGroup": null,
@@ -3414,6 +3558,10 @@
         "source": "\\b(ntn_[0-9]{11}[A-Za-z0-9]{32}[A-Za-z0-9]{3})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(ntn_[0-9]{11}[A-Za-z0-9]{32}[A-Za-z0-9]{3})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["ntn_"],
       "entropy": 4,
       "secretGroup": null,
@@ -3424,6 +3572,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(npm_[a-z0-9]{36})(?:[^\\w-]|$)",
+        "flags": "i"
+      },
+      "glued": {
+        "source": "(?:\\b|_)(npm_[a-z0-9]{36})(?:[^A-Za-z0-9]|$)",
         "flags": "i"
       },
       "keywords": ["npm_"],
@@ -3450,6 +3602,10 @@
         "source": "\\b(API-[A-Z0-9]{26})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(API-[A-Z0-9]{26})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["api-"],
       "entropy": 3,
       "secretGroup": null,
@@ -3474,6 +3630,10 @@
         "source": "\\b(sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})\\b|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["t3blbkfj"],
       "entropy": 3,
       "secretGroup": null,
@@ -3486,6 +3646,10 @@
         "source": "\\b(sha256~[\\w-]{43})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(sha256~[\\w-]{43})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sha256~"],
       "entropy": 3.5,
       "secretGroup": null,
@@ -3496,6 +3660,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(pplx-[a-zA-Z0-9]{48})(?:[\\x60'\"\\s;]|\\\\[nr]|$|\\b)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(pplx-[a-zA-Z0-9]{48})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["pplx-"],
@@ -3546,6 +3714,10 @@
         "source": "\\b(pscale_tkn_[\\w=\\.-]{32,64})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(pscale_tkn_[\\w=\\.-]{32,64})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["pscale_tkn_"],
       "entropy": 3,
       "secretGroup": null,
@@ -3556,6 +3728,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(pscale_oauth_[\\w=\\.-]{32,64})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(pscale_oauth_[\\w=\\.-]{32,64})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["pscale_oauth_"],
@@ -3570,6 +3746,10 @@
         "source": "\\b([pP][sS][cC][aA][lL][eE]_[pP][wW]_[\\w=\\.-]{32,64})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)([pP][sS][cC][aA][lL][eE]_[pP][wW]_[\\w=\\.-]{32,64})(?:[^A-Za-za-zA-Z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["pscale_pw_"],
       "entropy": 3,
       "secretGroup": null,
@@ -3582,6 +3762,10 @@
         "source": "\\b(PMAK-[a-fA-F0-9]{24}\\-[a-fA-F0-9]{34})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(PMAK-[a-fA-F0-9]{24}\\-[a-fA-F0-9]{34})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["pmak-"],
       "entropy": 3,
       "secretGroup": null,
@@ -3592,6 +3776,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(pnu_[a-zA-Z0-9]{36})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(pnu_[a-zA-Z0-9]{36})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["pnu_"],
@@ -3630,6 +3818,10 @@
         "source": "\\b(pul-[a-f0-9]{40})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(pul-[a-f0-9]{40})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["pul-"],
       "entropy": 2,
       "secretGroup": null,
@@ -3666,6 +3858,10 @@
         "source": "\\b(rdme_[a-z0-9]{70})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(rdme_[a-z0-9]{70})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["rdme_"],
       "entropy": 2,
       "secretGroup": null,
@@ -3678,6 +3874,10 @@
         "source": "\\b(rubygems_[a-f0-9]{48})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(rubygems_[a-f0-9]{48})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["rubygems_"],
       "entropy": 2,
       "secretGroup": null,
@@ -3688,6 +3888,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(tk-us-[\\w-]{48})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(tk-us-[\\w-]{48})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["tk-us-"],
@@ -3726,6 +3930,10 @@
         "source": "\\b(SG\\.[a-zA-Z0-9=_\\-\\.]{66})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(SG\\.[a-zA-Z0-9=_\\-\\.]{66})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sg."],
       "entropy": 2,
       "secretGroup": null,
@@ -3736,6 +3944,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(xkeysib-[a-f0-9]{64}\\-[a-zA-Z0-9]{16})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(xkeysib-[a-f0-9]{64}\\-[a-zA-Z0-9]{16})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["xkeysib-"],
@@ -3762,6 +3974,10 @@
         "source": "\\bsntrys_eyJpYXQiO[a-zA-Z0-9+/]{10,200}(?:LCJyZWdpb25fdXJs|InJlZ2lvbl91cmwi|cmVnaW9uX3VybCI6)[a-zA-Z0-9+/]{10,200}={0,2}_[a-zA-Z0-9+/]{43}(?:[^a-zA-Z0-9+/]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(sntrys_eyJpYXQiO[a-zA-Z0-9+/]{10,200}(?:LCJyZWdpb25fdXJs|InJlZ2lvbl91cmwi|cmVnaW9uX3VybCI6)[a-zA-Z0-9+/]{10,200}={0,2}_[a-zA-Z0-9+/]{43})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sntrys_eyjpyxqio"],
       "entropy": 4.5,
       "secretGroup": null,
@@ -3772,6 +3988,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(sntryu_[a-f0-9]{64})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(sntryu_[a-f0-9]{64})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["sntryu_"],
@@ -3786,6 +4006,10 @@
         "source": "\\b(sm_aat_[a-zA-Z0-9]{16})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(sm_aat_[a-zA-Z0-9]{16})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sm_aat"],
       "entropy": 3,
       "secretGroup": null,
@@ -3796,6 +4020,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(sm_pat_[a-zA-Z0-9]{16})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(sm_pat_[a-zA-Z0-9]{16})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["sm_pat"],
@@ -3810,6 +4038,10 @@
         "source": "\\b(sm_sat_[a-zA-Z0-9]{16})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(sm_sat_[a-zA-Z0-9]{16})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sm_sat"],
       "entropy": 3,
       "secretGroup": null,
@@ -3820,6 +4052,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b(shippo_(?:live|test)_[a-fA-F0-9]{40})(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)(shippo_(?:live|test)_[a-fA-F0-9]{40})(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["shippo_"],
@@ -4074,6 +4310,10 @@
         "source": "\\b((?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)((?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["sk_test", "sk_live", "sk_prod", "rk_test", "rk_live", "rk_prod"],
       "entropy": 2,
       "secretGroup": null,
@@ -4230,6 +4470,10 @@
         "source": "\\b(hvb\\.[\\w-]{138,300})(?:[^\\w-]|$)",
         "flags": ""
       },
+      "glued": {
+        "source": "(?:\\b|_)(hvb\\.[\\w-]{138,300})(?:[^A-Za-z0-9]|$)",
+        "flags": ""
+      },
       "keywords": ["hvb."],
       "entropy": 4,
       "secretGroup": null,
@@ -4240,6 +4484,10 @@
       "kind": "secret",
       "pattern": {
         "source": "\\b((?:hvs\\.[\\w-]{90,120}|s\\.(?:[a-zA-Z0-9]{24})))(?:[^\\w-]|$)",
+        "flags": ""
+      },
+      "glued": {
+        "source": "(?:\\b|_)((?:hvs\\.[\\w-]{90,120}|s\\.(?:[a-zA-Z0-9]{24})))(?:[^A-Za-z0-9]|$)",
         "flags": ""
       },
       "keywords": ["hvs.", "s."],

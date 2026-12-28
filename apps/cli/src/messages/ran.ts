@@ -104,6 +104,8 @@ type Part = { words: string[]; text: string; folder: string | undefined };
  *   wrote (BUILDS). Names behind such a program do not count, and where one is a part of the command
  *   only names do;
  * - a command that ran in the background: it goes on after the hook, so nobody knows its time;
+ * - a file whose name does not stand in the command while git brings files to the repository (`brings`
+ *   of gitParts): a checkout or a merge that runs beside the command, or that a script started;
  * - a file that no commit has yet and whose name does not stand in the command, and files that are
  *   gone.
  */
@@ -210,6 +212,9 @@ export function ranCommands(options: { dir: () => string; cwd: string }): {
     const parts = gitParts(root);
     const commit = parts?.commit;
     if (!parts || !commit) return found; // one without a commit has nothing to compare with
+    // A checkout in the background is not at its commit yet, and what an open merge brought is in
+    // another one.
+    if (parts.brings) return found;
     const { objects } = parts;
     const files = await filesOf(objects, commit);
     /** Those with a time inside the command's. Where there is none, git has nothing more to say. */

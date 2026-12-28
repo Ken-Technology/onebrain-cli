@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { realOf, setMark } from '../src/capture/private.ts';
 import { keepLine, type Line } from '../src/messages/line.ts';
 import {
+  dropMail,
   type Mail,
   peekMail,
   putMail,
@@ -947,7 +948,7 @@ describe.skipIf(process.platform === 'win32')('the end of a sub-agent', () => {
     expect(await orphan.ended).toEqual(nothing);
     expect([other.isOver(), runs()]).toEqual([false, true]);
     await close(); // else it makes the folder again
-    rmSync(dir, { recursive: true });
+    dropMail(dir); // as disconnect does: the hook that waits there still looks at it meanwhile
     expect(await other.ended).toEqual(nothing);
   });
 

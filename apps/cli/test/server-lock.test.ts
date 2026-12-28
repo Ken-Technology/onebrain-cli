@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Answer } from './support/fake-docker.ts';
+import { type Answer, endStandIns } from './support/fake-docker.ts';
 import {
   answers,
   bin,
@@ -60,6 +60,16 @@ describe.skipIf(process.platform === 'win32')('a machine has one server', () => 
     expect(await go('restore', '--dir', other), err).toBe(0);
     expect(locks()).toEqual([]);
     expect(await command('up'), err).toBe(0);
+  });
+
+  it('leaves no docker behind that never came to its first line', async () => {
+    answers(['^stuck', { hangs: true }]);
+    const stuck = spawn(join(bin, 'docker'), ['stuck'], { stdio: 'ignore' });
+    const ended = new Promise((done) => stuck.once('exit', (_, signal) => done(signal)));
+    // It is there and does nothing, so it does not end by itself either.
+    stuck.kill('SIGSTOP');
+    expect(endStandIns()).toEqual([stuck.pid]);
+    expect(await ended).toBe('SIGKILL');
   });
 
   it('looks again once an up is alone: a person may take long to answer', async () => {

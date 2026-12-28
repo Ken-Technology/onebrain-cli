@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   type Backup,
+  besides,
   damageIn,
   type Line,
   lastChangeIn,
@@ -155,6 +156,30 @@ describe('the line of the newest state there is', () => {
     // A copy that was made on it says that it was in use.
     const copied = { ...backup, copies: [copy(23), copy(24, 2, 5)] };
     expect(lastUsed(copied, undefined, [first, lost])).toBe(2);
+  });
+
+  it('names beside a moment the line of a server that wrote at the same time, and no other', () => {
+    const names = (moment: number, lines: typeof since, ...found: Line[]) =>
+      besides(lineAt(moment, backup, lines).line, moment, backup, lines, found).map(
+        ({ line }) => line,
+      );
+    // The server of line 1 went on after 04:00, when line 2 began elsewhere.
+    const wentOn = line(1, hour(24, 9), '0000000040000150');
+    expect(names(hour(24, 10), since, wentOn, tried)).toEqual([1]);
+    expect(names(hour(24, 5), since, wentOn, tried)).toEqual([1]);
+    // At 03:00 it was the only one, and what line 2 holds is of later.
+    expect(names(hour(24, 3), since, wentOn, tried)).toEqual([]);
+    // It had stopped before line 2 began. What it saved after the moment that one went back to was
+    // left out by a person.
+    expect(names(hour(24, 5), since, first, tried)).toEqual([]);
+    // `restore --back` at 06:00: the one or the other, never both. But line 2's server may go on too.
+    const back = [...since, { line: 1, since: hour(24, 6) }];
+    expect(names(hour(24, 5), back, wentOn, tried)).toEqual([]);
+    expect(names(hour(24, 8), back, wentOn, tried)).toEqual([]);
+    const both = line(2, hour(24, 7), '0000000033000150', { 1: '0000000025000100' });
+    expect(names(hour(24, 8), back, wentOn, both)).toEqual([2]);
+    // Nothing says when a line was written that cannot be read.
+    expect(names(hour(24, 5), since, line(1, null, ''), tried)).toEqual([]);
   });
 
   it('says of each line which part is missing, and whether it was only tried', () => {
@@ -347,6 +372,32 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     expect(err).toMatch(/There is no line 3 in the folder .* It holds 1, 2\./);
     expect(await run('--replace', '--line', 'two')).toBe(2);
     expect(err).toContain('--line is a number');
+  });
+
+  it('names the other server with --to when two wrote into the backup at the same time', async () => {
+    // The first restore begins line 2. The old server runs on elsewhere, and saves until 12:00.
+    expect(await run(), err).toBe(0);
+    keepBundle();
+    const [{ since = 0 } = {}] = JSON.parse(contents(restored())['settings.json'] as string).lines;
+    const later = around.now() + 3_600_000;
+    around.now = () => later;
+    const moment = new Date(since + 60_000).toISOString();
+    const wrote = (time: string): [string, Answer][] => [
+      ends(time, '10:20:00'),
+      ['repo-ls', two],
+      ['pg_is_in_recovery', reached('000000030000000000000030')],
+    ];
+    answers(...wrote('12:00:00'));
+    expect(await run('--replace', '--to', moment), err).toBe(0);
+    expect(out).toMatch(
+      /More than one server wrote into this backup at the same time\. This takes line 2, of the one that began last before the time of --to\. Not in it:\n {4}line 1: what was saved from .* to 2026-12-25 12:00:00 UTC\. To take that one: --line 1\n/,
+    );
+    const again = /restore again with (--replace --line 1 --to "[^"]+")/.exec(out)?.[1];
+    expect(again).toContain(moment.slice(0, 10));
+    // It had stopped before: nothing to name.
+    answers(...wrote('10:00:00'));
+    expect(await run('--replace', '--to', moment), err).toBe(0);
+    expect(out).not.toContain('at the same time');
   });
 
   it('says of a line that was only tried that it was, however new its last change is', async () => {
@@ -575,19 +626,19 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
   });
 
   it('looks for another server until it must have sent a piece, and says why it waits', async () => {
-    // It sends once a minute: the first look comes just after one piece, and the steps take 36 s.
+    // Its next piece takes up to two minutes, and the first look comes just after one.
     let passed = 0;
     around.now = () => NOW + passed;
     around.sleep = async (ms) => {
       passed += ms;
-      if (passed < 60_000) return;
+      if (passed < 120_000) return;
       answers(['repo-ls', stream(...FIRST_LINE, '00000001000000000000002B')]);
     };
     expect(await run()).toBe(1);
     expect(err).toMatch(/Another server still writes into/);
-    expect(passed).toBeGreaterThanOrEqual(70_000);
+    expect(passed).toBeGreaterThanOrEqual(150_000);
     expect(out).toContain(
-      'A server sends its changes once a minute, so this waits 70 seconds before it looks again.',
+      'A server sends something every two minutes at the latest, so this waits 150 seconds before it looks again.',
     );
     // One on an older line shows as well.
     const two = [...FIRST_LINE, '00000002', '000000020000000000000030'];

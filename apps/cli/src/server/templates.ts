@@ -30,9 +30,11 @@ export type ServerSettings = {
   images?: { server: string; postgres: string };
   /** The folder of the data in its volume, for a server that a restore made. */
   data?: string;
-  /** Null: this machine only. */
+  /** What Docker has in all, in bytes, as this run found it. Without it Postgres gets the least. */
+  memory?: number;
+  /** Null: this machine only. A name on a tailnet: that tailnet only (onTailnet). */
   domain: string | null;
-  /** On 127.0.0.1 when domain is null. */
+  /** On 127.0.0.1, unless the domain is one the world reaches. */
   port: number;
   backup: BackupTarget;
   /**
@@ -72,6 +74,23 @@ export const imagesOf = ({ images, version }: Pick<ServerSettings, 'images' | 'v
 
 type Files = Record<string, { content: string; secret: boolean }>;
 
+/** What each service may take beside Postgres, in MB: the same on every machine. */
+const LIMITS = { api: 512, backup: 256, caddy: 128, worker: { local: 2560, hosted: 768 } };
+
+/**
+ * What Postgres may take, in MB: all that the other services and 1 GB for the system leave, never more
+ * than half of the machine, and 1 GB at least. The others need no more on a larger machine. Postgres
+ * does: it answers from memory what it finds there, and the search index for over 300,000 memories
+ * takes 0.7 to 2.2 GB to build beside what it holds (deploy/selfhost/onebrain-search-index). In steps of
+ * 64 MB, as a machine shows a little more or less after an update, and a new number restarts Postgres.
+ */
+export function postgresMemory(machine: number | undefined, hosted: boolean): number {
+  const all = (machine ?? 0) / 1024 ** 2;
+  const { api, backup, caddy, worker } = LIMITS;
+  const others = api + backup + caddy + worker[hosted ? 'hosted' : 'local'];
+  return Math.max(1024, Math.floor(Math.min(all - others - 1024, all / 2) / 64) * 64);
+}
+
 // Caddy's own image, by version and digest: 2.11.9, for amd64 and arm64.
 const CADDY =
   'caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0';
@@ -109,6 +128,12 @@ const REGION = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/;
 const KEY = /^[\w!#$%&()*+,./:;<=>?@[\]^`{|}~-]{1,4096}$/;
 /** The names the server itself takes (its MODEL_NAME). */
 const EMBEDDING_MODEL = /^(?=.{1,200}$)@?[\w.:/-]+$/;
+
+/**
+ * Whether a domain is a machine's name on a tailnet. Tailscale is then in front of the server: it has the
+ * certificate, and nobody outside the tailnet gets here.
+ */
+export const onTailnet = (domain: string | null): boolean => /\.ts\.net$/.test(domain ?? '');
 
 /** The message names the value and its rule, never the value: it may be a key in the wrong place. */
 function checked(name: string, value: string, pattern: RegExp, rule: string): string {
@@ -258,6 +283,35 @@ ${domain} {
 }
 `;
 
+/**
+ * On a tailnet Caddy only has the port of this machine that Tailscale hands requests on to. Every request
+ * comes from Docker's own address then, and Tailscale writes who asked over whatever a caller sent.
+ */
+const renderBehindTailscale = (
+  domain: string,
+) => `# Made by onebrain server up, which writes it again each time.
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+http://${domain} {
+	# Who asked, for the API's counts. Tailscale always names an address of a tailnet. Anything else
+	# comes from a program on this machine, which counts as Docker's own address, as on a server
+	# with a public domain. The API counts an IPv6 address by its first half, and that is the same
+	# for a whole tailnet: such a caller gets a name of its own, so that nobody uses up another's tries.
+	map {client_ip} {caller} {
+		~^(100[.](?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.].*)$ "\${1}"
+		~^(fd7a:115c:a1e0:.*)$ "tailnet-\${1}"
+		default {remote_host}
+	}
+	reverse_proxy api:8787 {
+		header_up CF-Connecting-IP {caller}
+		header_up X-Forwarded-For {caller}
+	}
+}
+`;
+
 /** Compose starts a container again when compose.yml changed, not a file it mounts: this shows it. */
 const label = (content: string) =>
   `labels: { onebrain.config: "${createHash('sha256').update(content).digest('hex').slice(0, 16)}" }`;
@@ -290,7 +344,8 @@ function prepareScript(backup: BackupTarget): string {
 
 /**
  * The files of a server's folder: what to write, and which of them hold a secret. SECRETS_FILE is
- * the first. Sized for 20 people on one VM with 6 GB of memory, or 4 GB when a hosted model embeds.
+ * the first. Sized for 20 people on one VM with 6 GB of memory, or 4 GB when a hosted model embeds: on a
+ * larger one Postgres gets more (postgresMemory).
  * Throws a CliError for a value that is not in its shape.
  */
 export function renderServer(settings: ServerSettings, secrets: ServerSecrets): Files {
@@ -310,7 +365,10 @@ export function renderServer(settings: ServerSettings, secrets: ServerSecrets): 
   const data = checked('The data', settings.data ?? 'pgdata', DATA, 'a name a restore gives.');
   const pgdata = `${PGVOLUME}/${data}`;
   const backup = renderBackup(settings.backup, pgdata);
-  const caddyfile = domain === null ? null : renderCaddyfile(domain);
+  const render = onTailnet(domain) ? renderBehindTailscale : renderCaddyfile;
+  const caddyfile = domain === null ? null : render(domain);
+  const open = onTailnet(domain) ? [`127.0.0.1:${port}:80`] : ['80:80', '443:443', '443:443/udp'];
+  const memory = postgresMemory(settings.memory, embeddings.key !== null);
   const { rolePasswords } = secrets;
   const url = (user: string, password: string) =>
     `postgres://${user}:${password}@postgres:5432/onebrain`;
@@ -358,7 +416,7 @@ services:
     <<: *service
     image: ${images.postgres}
     user: postgres
-    mem_limit: 1024m
+    mem_limit: ${memory}m
     shm_size: 256m
     # The shutdown checkpoint writes what the buffers hold; 10 s, the default, could cut it off.
     stop_grace_period: 120s
@@ -376,8 +434,8 @@ services:
     command:
       - postgres
       - --shared_preload_libraries=pg_stat_statements
-      - --shared_buffers=512MB
-      - --effective_cache_size=1GB
+      - --shared_buffers=${Math.max(512, memory / 4)}MB
+      - --effective_cache_size=${memory}MB
       - --maintenance_work_mem=128MB
       - --random_page_cost=1.1
       - --jit=off
@@ -418,7 +476,7 @@ services:
     <<: *service
     image: ${images.server}
     user: node
-    mem_limit: 512m
+    mem_limit: ${LIMITS.api}m
     ${envFiles(...modelEnv, 'server.env', 'keys.env', 'api.env')}
     environment:
       PORT: "8787"
@@ -450,7 +508,7 @@ services:
     <<: *service
     image: ${images.server}
     user: node
-    mem_limit: ${embeddings.key ? 768 : 2560}m
+    mem_limit: ${LIMITS.worker[embeddings.key ? 'hosted' : 'local']}m
     # A running job has 30 s to end; 10 s, the default, would cut it off.
     stop_grace_period: 40s
     ${envFiles(...modelEnv, ...embeddingsEnv, 'server.env', 'keys.env', 'worker.env')}
@@ -470,8 +528,9 @@ services:
     <<: *service
     image: ${images.postgres}
     user: postgres
-    mem_limit: 256m
-    ${label(backup.conf)}
+    mem_limit: ${LIMITS.backup}m
+    # It looks after the search index when it starts, so it starts again when Postgres gets more memory.
+    ${label(`${backup.conf}${memory}`)}
     ${backupEnv}
     volumes:
       - pgdata:${PGVOLUME}:ro
@@ -487,18 +546,19 @@ ${
   caddyfile === null
     ? ''
     : `
-  # The only service the world reaches. It gets the certificate and renews it.
+  # ${
+    onTailnet(domain)
+      ? 'Tailscale hands every request on to it, and has the certificate. Nothing else is reached.'
+      : 'The only service the world reaches. It gets the certificate and renews it.'
+  }
   caddy:
     <<: *service
     image: ${CADDY}
     cap_add: [NET_BIND_SERVICE]
-    mem_limit: 128m
+    mem_limit: ${LIMITS.caddy}m
     ${label(caddyfile)}
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
+${open.map((one) => `      - "${one}"\n`).join('')}    volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config

@@ -1,10 +1,10 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Command, Io } from '../client.ts';
-import type { HookAnswer } from '../messages/hooks.ts';
+import { aboveIn, type HookAnswer, startWords, TOLD } from '../messages/hooks.ts';
 import { dropShown, mailDir } from '../messages/mail.ts';
 import { moved } from '../messages/moved.ts';
-import { showMail } from '../messages/show.ts';
+import { putBefore, showMail } from '../messages/show.ts';
 import { subAgents, taskLine } from '../messages/sub-agents.ts';
 import { TASK, wake } from '../messages/wake.ts';
 
@@ -13,7 +13,28 @@ export async function noteTask(dir: string, prompt: unknown): Promise<void> {
   const text = typeof prompt === 'string' ? prompt.trimStart() : '';
   // Not a person's words: Claude Code tells the agent of a command that ended.
   if (text === '' || text.startsWith('<task-notification>') || existsSync(join(dir, TASK))) return;
-  writeFileSync(join(dir, TASK), `${await taskLine(text)}\n`, { mode: 0o600 });
+  const line = await taskLine(text);
+  // Nothing a person would read, as a paste of tags alone: the next prompt sets it.
+  if (line !== '') writeFileSync(join(dir, TASK), `${line}\n`, { mode: 0o600 });
+}
+
+/**
+ * The start words of a session that did not have them, with its first prompt (startWords in
+ * hooks.ts), and the note that it has them now. Only `onebrain mcp` makes the folder this hook runs
+ * in, so a session without one is told nothing (DEV-35730). Null: it was told before.
+ */
+function startOf(dir: string, env: Record<string, string | undefined>): string | null {
+  if (existsSync(join(dir, TOLD))) return null;
+  const above = aboveIn(env);
+  writeFileSync(join(dir, TOLD), `${above ?? ''}\n`, { mode: 0o600 });
+  return startWords(above);
+}
+
+/** An answer with these words in front of what it shows. */
+function after(words: string, event: string, answer: HookAnswer): HookAnswer {
+  if (!answer.stdout) return { ...answer, ...putBefore(event, words) };
+  const shown = JSON.parse(answer.stdout).hookSpecificOutput.additionalContext;
+  return { ...answer, ...putBefore(event, `${words}\n${shown}`) };
 }
 
 /**
@@ -65,7 +86,10 @@ export default {
           answer = moved(call, io.home, io.env.CLAUDE_PID);
         } else {
           if (event === 'UserPromptSubmit') await noteTask(dir, call.input.prompt);
+          // Before what waits is shown: an introduction among it then leaves these words out.
+          const words = event === 'UserPromptSubmit' ? startOf(dir, io.env) : null;
           answer = (await subAgents(call)) ?? showMail(call);
+          if (words !== null) answer = after(words, event, answer);
         }
       }
       if (answer.stdout) io.stdout(answer.stdout);

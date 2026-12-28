@@ -1,5 +1,12 @@
 import { findAddressSecrets } from './addresses.ts';
-import { findSecrets, keywordsIn, type RedactionKind, type Span, type View } from './detector.ts';
+import {
+  findSecrets,
+  keywordsIn,
+  type RedactionKind,
+  type Search,
+  type Span,
+  type View,
+} from './detector.ts';
 import { findOwnKeys } from './own-keys.ts';
 import { findPersonalData } from './pii.ts';
 import { findStatedSecrets } from './statements.ts';
@@ -100,24 +107,69 @@ const ROUNDS = 4;
  * where one search finds everything gets what it got from one search.
  */
 export function redact(text: string, rules: RedactRules = {}): Redacted {
+  const { masked } = maskAll(text, rules);
+  return { text: masked.text, found: masked.found };
+}
+
+/**
+ * redact's spans and the text masked. Two searches, each with its rounds. The first reads only what
+ * was read before DEV-32571 and runs to its end, so what it masked then it masks now, whatever the
+ * second one finds. The second reads the rest (find's `search`), first in the text itself, and adds
+ * to the first one's masks: a round of it can find less once a mask stands where a rule of the
+ * first search would have read on, as in `sk_live_<another key>`.
+ */
+function maskAll(text: string, rules: RedactRules) {
   // Looking for every keyword is a large part of a search's time, so a later search looks only for
   // those in the text and those in a mask: no keyword holds a bracket or a colon, so one in the
   // masked text stands in a part of the text or in a mask.
   const keywords = keywordsIn(text);
-  let spans = find(text, keywords, rules);
+  let spans: Span[] = [];
   let masked = mask(text, spans);
-  for (let round = 1; round < ROUNDS && spans.length > 0; round++) {
+  const again = (search: Search) => {
     const inMasks = keywordsIn(
       Object.keys(masked.found)
         .map((kind) => `[redacted:${kind}]`)
         .join('\n'),
     );
-    const more = find(masked.text, keywordsIn(masked.text, [...keywords, ...inMasks]), rules);
-    if (more.length === 0) break;
-    spans = merge([...spans, ...more.map(masked.back)]);
+    const among = keywordsIn(masked.text, [...keywords, ...inMasks]);
+    return find(masked.text, among, rules, search).map(masked.back);
+  };
+  let more = find(text, keywords, rules, 'first');
+  for (let round = 1; more.length > 0; round++) {
+    spans = merge([...spans, ...more]);
     masked = mask(text, spans);
+    more = round < ROUNDS ? again('first') : [];
   }
-  return { text: masked.text, found: masked.found };
+  // The second search looks in the masked text only for what it adds, until it has added something.
+  let search: Search = 'second';
+  more = find(text, keywords, rules, 'second');
+  for (let round = 1; ; round++) {
+    const fresh = unmasked(more, spans);
+    if (fresh.length > 0) {
+      spans = merge([...spans, ...fresh]);
+      masked = mask(text, spans);
+      search = 'both';
+    } else if (round > 1) break;
+    more = round < ROUNDS && spans.length > 0 ? again(search) : [];
+    if (more.length === 0) break;
+  }
+  return { spans, masked };
+}
+
+/**
+ * Those of `more` that hold a character no span of `spans` holds (both in order, each apart). A
+ * span over masked text only changes nothing: two masks that touch stay two.
+ */
+function unmasked(more: Span[], spans: Span[]): Span[] {
+  let i = 0;
+  return more.filter((span) => {
+    while ((spans[i]?.end ?? Infinity) <= span.start) i += 1;
+    let at = span.start;
+    for (let j = i; at < span.end && (spans[j]?.start ?? Infinity) <= at; j++) {
+      at = spans[j]?.end ?? at;
+    }
+    return at < span.end;
+  });
 }
 
 /**
@@ -130,7 +182,8 @@ export function maskSecrets(text: string): { text: string; masked: number } {
 }
 
 /** The spans to mask in the text, in order, overlapping ones merged. */
-function find(text: string, keywords: Set<string>, rules: RedactRules): Span[] {
+function find(text: string, keywords: Set<string>, rules: RedactRules, search: Search): Span[] {
+  const isFirst = search !== 'second';
   const escapes = escapesIn(text);
   const holds = (isIt: (start: number) => boolean) => escapes.starts.some(isIt);
   const views = escapes.starts.length === 0 ? [] : [squeeze(text, escapes, 'tab')];
@@ -147,14 +200,23 @@ function find(text: string, keywords: Set<string>, rules: RedactRules): Span[] {
   const all: View[] = [itself, ...views, ...inner, ...joints];
   // An address with a character of no width in it is the loop's to refuse whole (loop/extract.ts).
   const addressed = rules.toolOutput ? all : [itself, ...views];
-  views.push(...inner, ...joints);
+  // The second search reads the rules' glued patterns, and every key also behind the escapes other
+  // than JSON's (written). A colour code written `\x1b[31m` is a joint there, for a source.
+  const plain = search === 'first' ? undefined : written(views[0] ?? itself);
+  const joinedToo = plain && rules.toolOutput ? joined(plain, JOINT) : [];
+  const behind = (plain ? [plain, ...joinedToo] : []).map(
+    (view): View => ({ ...view, search: 'both' }),
+  );
+  views.push(...inner, ...joints, ...behind);
   const inAddresses = rules.personal === false ? findAddressSecrets : findPersonalData;
   // Secrets come first, and sort is stable, so a secret wins a tie with personal data.
   const spans = [
-    ...findSecrets(text, views, keywords),
-    ...all.flatMap((view) => findOwnKeys(view.text).map(view.back)),
-    ...addressed.flatMap((view) => inAddresses(view.text).map(view.back)),
-    ...(rules.toolOutput
+    ...findSecrets(text, views, keywords, search),
+    ...[...(isFirst ? all : []), ...behind].flatMap((view) =>
+      findOwnKeys(view.text).map(view.back),
+    ),
+    ...(isFirst ? addressed : []).flatMap((view) => inAddresses(view.text).map(view.back)),
+    ...(isFirst && rules.toolOutput
       ? [
           ...all.flatMap((view) => findToolOutputSecrets(view.text).map(view.back)),
           ...[...read, ...joints].flatMap((view) => findStatedSecrets(view.text).map(view.back)),
@@ -440,6 +502,72 @@ function squeeze(
     text: view,
     lines: decoded ? withBreaks(view, breaks) : undefined,
     back: (span) => ({ ...span, start: toText(span.start), end: toText(span.end - 1) + 1 }),
+  };
+}
+
+/**
+ * An escape that is not JSON's: a percent escape, `\x3d`, an octal `\075`, `\U0000003d`, and the
+ * `\e` of a colour code. Each alternative has a fixed length, so a search is one pass.
+ */
+const WRITTEN = /%[0-9A-Fa-f]{2}|\\(?:x[0-9A-Fa-f]{2}|[0-3][0-7]{2}|U[0-9A-Fa-f]{8}|e(?=\[))/g;
+const HEX_PAIR = /[0-9A-Fa-f]{2}/y;
+
+/**
+ * A reading of a view with each escape that is not JSON's read as the character it names, or
+ * undefined when it holds none. A URL in a URL writes `?token=<key>&` as `%3Ftoken%3D<key>%26`, a
+ * shell's `$'...'` and Python's `repr` write `\x3d`, `printf` writes `\075` and `\033[31m`: the last
+ * character of each is a letter or a digit, and a rule that knows a key by its shape wants none
+ * right before it. So 62 of 106 kinds of key stayed readable behind one (DEV-32571).
+ *
+ * Any character but a printable ASCII one reads as a tab, which parts words as a blank does. A
+ * percent sign encoded again (`%253D`, `%25253D`) reads as what it stands for at last. A mask
+ * that starts or ends on such a character takes the whole escape. Only the gitleaks rules and One
+ * Brain's own keys are looked for here: an address behind `%40` is read in the text itself
+ * (pii.ts), and the letter after an escaped backslash (`\\n`) stays a letter, as in plain text.
+ */
+function written(view: View): View | undefined {
+  const { text } = view;
+  const at: number[] = []; // where each escape's reading stands in the new view
+  const starts: number[] = []; // the escape in the view it was read from
+  const ends: number[] = [];
+  let out = '';
+  let from = 0;
+  WRITTEN.lastIndex = 0;
+  for (let m = WRITTEN.exec(text); m !== null; m = WRITTEN.exec(text)) {
+    const kind = m[0][1] ?? '';
+    let end = m.index + m[0].length;
+    let code = 0x1b;
+    if (m[0][0] === '%') {
+      code = Number.parseInt(m[0].slice(1), 16);
+      for (
+        HEX_PAIR.lastIndex = end;
+        code === 0x25 && HEX_PAIR.test(text);
+        HEX_PAIR.lastIndex = end
+      ) {
+        code = Number.parseInt(text.slice(end, end + 2), 16);
+        end += 2;
+      }
+    } else if (kind === 'x' || kind === 'U') code = Number.parseInt(m[0].slice(2), 16);
+    else if (kind !== 'e') code = Number.parseInt(m[0].slice(1), 8);
+    out += text.slice(from, m.index);
+    at.push(out.length);
+    starts.push(m.index);
+    ends.push(end);
+    out += code >= 0x20 && code < 0x7f ? String.fromCharCode(code) : '\t';
+    from = end;
+    WRITTEN.lastIndex = end;
+  }
+  if (at.length === 0) return undefined;
+  // By the last escape whose reading stands at the offset or before it: on it, the escape's edge.
+  const toBase = (offset: number, isEnd: boolean) => {
+    const i = lastUnder(at, offset + 1);
+    if (i >= 0 && at[i] === offset) return (isEnd ? ends[i] : starts[i]) ?? offset;
+    return offset + (i < 0 ? 0 : (ends[i] ?? 0) - (at[i] ?? 0) - 1) + (isEnd ? 1 : 0);
+  };
+  return {
+    text: out + text.slice(from),
+    back: (span) =>
+      view.back({ ...span, start: toBase(span.start, false), end: toBase(span.end - 1, true) }),
   };
 }
 

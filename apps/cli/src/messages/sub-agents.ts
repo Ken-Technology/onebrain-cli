@@ -25,7 +25,16 @@ import {
 } from './mail.ts';
 import { folderWith } from './moved.ts';
 import { fitting, INTRO, leftBy, shown, takeFitting } from './show.ts';
-import { ANSWER_MS, askedBy, isAlone, leftFor, NO_ANSWER, questionsOf } from './wake.ts';
+import {
+  ANSWER_MS,
+  askedBy,
+  giveUp,
+  isAlone,
+  leftFor,
+  NO_ANSWER,
+  questionsOf,
+  wordsIn,
+} from './wake.ts';
 
 /**
  * The sub-agents inside a session of Claude Code (DEV-33727). Each has an address of its own, such
@@ -65,14 +74,36 @@ export type PutSubAgent = (sub: {
   state: 'working' | 'ended';
 }) => Promise<{ address: string }>;
 
+/** A line that is only tags, as Claude Code puts one around what a person pasted. */
+const ONLY_TAGS = /^(\s*<\/?[A-Za-z][\w-]*(\s[^<>]*)?>)+\s*$/;
+/** Such tags in front of the words of a line. */
+const TAGS_FIRST = /^(\s*<\/?[A-Za-z][\w-]*(\s[^<>]*)?>)+/;
+
 /**
- * One line on what an agent does: the first of a text, with what the server masks in a session
- * masked, so no secret leaves the machine.
+ * The first line of a text that a person would read: not an empty one, and not one that is only a
+ * tag. A prompt that is all pasted starts with `<pasted_content id="f6ce">`, and that was the task
+ * the other agents read of a real session. It looks at the first 50 lines: a prompt can be long.
+ */
+function readable(text: string): string {
+  let from = 0;
+  for (let n = 0; n < 50 && from < text.length; n += 1) {
+    const end = text.indexOf('\n', from);
+    const line = text.slice(from, end === -1 ? text.length : end).slice(0, 10_000);
+    if (line.trim() !== '' && !ONLY_TAGS.test(line)) return line.replace(TAGS_FIRST, '').trim();
+    if (end === -1) break;
+    from = end + 1;
+  }
+  return '';
+}
+
+/**
+ * One line on what an agent does: the first of a text that a person would read, with what the server
+ * masks in a session masked, so no secret leaves the machine.
  */
 export async function taskLine(text: string): Promise<string> {
   // Imported only here: it is most of what a hook loads.
   const { redact } = await import('@useonebrain/sdk/redaction');
-  const line = (text.trimStart().split('\n', 1)[0] as string).slice(0, 10 * TASK_MOST);
+  const line = readable(text).slice(0, 10 * TASK_MOST);
   const masked = redact(line, { toolOutput: true }).text.trim();
   return masked.slice(0, TASK_MOST).replace(/[\ud800-\udbff]$/, ''); // never half an emoji
 }
@@ -394,7 +425,8 @@ export async function subAgents(
     }
     const left = leftFor(asked, since, answerMs);
     if (left <= 0) {
-      rmSync(join(dir, askedBy(id)), { force: true });
+      // `onebrain mcp` took them away in this moment: its word is in the folder (noAnswer in wake.ts).
+      if (!giveUp(dir, id) && wordsIn(dir, askedBy(id)) === null) continue;
       return goOn(NO_ANSWER);
     }
     if (isAlone()) return {};

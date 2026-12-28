@@ -24,7 +24,7 @@ The names may carry a prefix in your client, such as `mcp__onebrain__search`. Th
 ## Before non-trivial work, search
 
 1. Search with the words of the task: the client, the project, the system, the person. Run a second search with other words when the first finds nothing useful.
-2. Read the files the results point to before you rely on them. A snippet is a pointer, not the whole answer.
+2. Read the files the results point to before you rely on them. A snippet is a pointer, not the whole answer. A file hit's path ends in the parts that matched (`notes/plan.md:3+6-7`): `read` with that returns those parts, and the path alone the whole file when you need it. A file hit has no id: read it, and give the search tool's `feedback` on it, by its path.
 3. Check the skills (`list` with `skills: true`). When one fits the task, read its `SKILL.md` with `read` and follow it.
 4. If One Brain has nothing on it, say so and go on. Never invent what the team "usually" does.
 

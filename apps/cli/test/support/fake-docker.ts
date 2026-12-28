@@ -1,8 +1,11 @@
 // A `docker` for the tests of `onebrain server` that only writes down how it was called. Volumes it does
 // keep, in `volumes`: the lock's (server/lock.ts) as a file with its label, and the data's as a folder,
 // in which the scripts of server/servers.ts really run. None of that is written down.
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { afterAll } from 'vitest';
 
 export const GB = 1024 ** 3;
 export const PAGE = 'http://localhost:8787/admin/enter/page-secret';
@@ -244,6 +247,10 @@ if ($answer->{code} && !$answer->{late} && ($own || $network || $first eq 'image
       exit 1;
     }
     $silent = $compose =~ /archive_command=false$/m ? 1 : 0;
+    # Caddy has the port of this machine that compose.yml gives it, unless a test answers otherwise.
+    if (!$found && $line =~ / port caddy 80$/ && $compose =~ /- "(127\.0\.0\.1:\d+):80"/) {
+      $answer = { out => "$1\n" };
+    }
   }
   spend(); # first: a test that waits for this call then puts other answers there
   spill("$dir/calls.jsonl", '{"args":[' . join(',', map { quoted($_) } @args) . '],"env":[' . join(',', map { quoted($_) } @env)
@@ -290,6 +297,33 @@ function perl(): string {
   return found ?? 'perl';
 }
 export const FAKE = `#!${perl()}${SCRIPT}`;
+
+/**
+ * Ends every stand-in of this test file that still runs, by its PID. One that hangs ends by itself, but only
+ * while it runs its own lines: those in Node stopped for good before the first one where a machine was out of
+ * threads, and stayed (DEV-32571). So `ps` is asked, and not what they wrote down. No other run's is meant:
+ * each file has a temp folder of its own (temp.ts), and its stand-ins lie in there.
+ */
+export function endStandIns(): number[] {
+  const { stdout } = spawnSync('ps', ['-e', '-ww', '-o', 'pid=', '-o', 'args='], {
+    encoding: 'utf8',
+    maxBuffer: 1024 ** 3,
+  });
+  const pids: number[] = [];
+  for (const [, pid, args = ''] of (stdout ?? '').matchAll(/^ *(\d+) (.*)$/gm)) {
+    const [, script = ''] = args.split(' ');
+    if (!script.startsWith(`${tmpdir()}/`) || !script.endsWith('/bin/docker')) continue;
+    try {
+      process.kill(Number(pid), 'SIGKILL');
+      pids.push(Number(pid));
+    } catch {} // it ended in between
+  }
+  return pids;
+}
+afterAll(() => {
+  endStandIns();
+});
+
 /**
  * The `pg_controldata` of the Postgres image, for data that a test made: it prints the file `control`.
  */

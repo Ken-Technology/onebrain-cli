@@ -1,13 +1,16 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { CliError, type Command, type Io } from '../client.ts';
-import { composeIn, docker, must } from '../server/docker.ts';
+import { composeIn, docker, must, type Run } from '../server/docker.ts';
 import { mustBeAlone, takeLock } from '../server/lock.ts';
 import { restore } from '../server/restore.ts';
 import { commandFor, findServer, stopRestoring, unfinishedHere } from '../server/servers.ts';
-import { type Ask, readSettings } from '../server/settings.ts';
+import { type Ask, readSettings, type Saved } from '../server/settings.ts';
+import { leaveTailnet } from '../server/tailnet.ts';
+import { postgresMemory } from '../server/templates.ts';
 import { addressOf, makeLink, servicesOf, thisMachine, up } from '../server/up.ts';
 
 const USAGE = `Run your team's own One Brain server on this machine, with Docker
@@ -20,8 +23,9 @@ Usage: onebrain server up [flags]     make the server, or change what the flags 
 
 The first up asks for what it does not know. Without a terminal it needs --email and --team.
   --email <you>  --team <name>        the first admin and the team
-  --domain <name>                     a team needs one, pointed at this machine. Without: this machine only
-  --port <number>                     without a domain: the port on this machine (8787)
+  --domain <name>                     a team needs one, pointed at this machine. Without: this machine only.
+                                      This machine's full name on your tailnet: that tailnet only
+  --port <number>                     without a domain or on a tailnet: the port on this machine (8787)
   --backup <folder | s3://bucket>     default: a folder beside the server's files
   --s3-endpoint, --s3-region, --s3-key-id, --s3-secret <file | ->   default: AWS_* of this shell
   --model <openai | anthropic | melious | https URL>   learn from sessions with it. Default: none
@@ -95,8 +99,35 @@ const readServices = (text: string): Service[] =>
         .filter((line) => line.trim())
         .map((line) => JSON.parse(line) as Service);
 
+/** What a person can do for the search index, by what the server says that it lacks. */
+async function forIndex(
+  lacks: string,
+  saved: Saved,
+  run: Run,
+  dir: string,
+  command: (name: string) => string,
+): Promise<string> {
+  const now = 'docker exec -u postgres onebrain-backup-1 onebrain-backup --index-now';
+  if (/ of free disk /.test(lacks)) {
+    return `Make room on the disk where Docker keeps its volumes. The server then builds it within a day, or at once with: ${now}`;
+  }
+  if (!/ of memory /.test(lacks)) return 'Its log: docker logs onebrain-backup-1';
+  // 0 when a person wrote it another way: `server up` puts it right.
+  const has = Number(
+    /^ {2}postgres:\n(?: {4}.*\n)*? {4}mem_limit: (\d+)m$/m.exec(
+      readFileSync(join(dir, 'compose.yml'), 'utf8'),
+    )?.[1] ?? 0,
+  );
+  const { stdout } = await run('info', '--format', '{{.MemTotal}}');
+  const could = postgresMemory(Number.parseInt(stdout, 10) || 0, saved.embeddings !== undefined);
+  const inGB = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
+  return could > has
+    ? `This machine has room for it: ${command('up')} gives Postgres ${inGB(could)}${has ? ` in place of ${inGB(has)}` : ''}, and the server then builds it.`
+    : `Postgres has all that this machine can spare, ${inGB(has)}. Give the machine more memory (8 GB is enough up to 9 million memories), then run ${command('up')}: it gives Postgres its share, and the server builds the index.`;
+}
+
 async function status(args: string[], io: Io): Promise<number> {
-  const { saved, run, left, command, compose } = await open(args, io);
+  const { saved, run, dir, left, command, compose } = await open(args, io);
   const found = readServices(await must(compose('ps', '--all', '--format', 'json')));
   io.stdout(`One Brain ${saved.version} at ${addressOf(saved)}\n`);
   let well = true;
@@ -122,7 +153,8 @@ async function status(args: string[], io: Io): Promise<number> {
         : `The last full backup: ${lastFullAt ?? 'none yet'}\n`,
     );
     // Only when something is missing: the server builds and renews that index by itself.
-    if (searchIndex) io.stdout(`${searchIndex}\n`);
+    if (searchIndex)
+      io.stdout(`${searchIndex}\n${await forIndex(searchIndex, saved, run, dir, command)}\n`);
   }
   if (well) return 0;
   await mustBeAlone(run); // a restore has it stopped for a while
@@ -152,15 +184,29 @@ export default {
       return 0;
     }
     if (action === 'down') {
-      const { run, dir, compose, command } = await open(args, io);
+      const { saved, run, dir, compose, command } = await open(args, io);
       const lock = await takeLock(run, dir); // not under the hands of a restore
+      let off: string | null = null;
       try {
         if (lock.cutOff) await stopRestoring(run);
+        // First: once Caddy has stopped, the address would lead to whatever takes its port next.
+        // What the server has there is the folder's to say, also after a change that was cut off.
+        const left = (line: string) => io.stderr(`${line}\n`);
+        off = await leaveTailnet(io.env, dir, left).catch((error: Error) => {
+          io.stderr(
+            `The server's address may still be on your tailnet, and nothing answers there now:\n${error.message}\nThis takes it off: tailscale serve --https=443 --set-path=/ off\n`,
+          );
+          return null;
+        });
         await must(compose('down'));
       } finally {
         await lock.release();
       }
-      io.stdout(`One Brain is stopped. Its data stays. Start it again: ${command('up')}\n`);
+      // `up` puts it back only when the settings still name it: a change that was cut off may not.
+      const gone = off
+        ? ` https://${off} is off your tailnet${off === saved.domain ? ' until then' : ''}.`
+        : '';
+      io.stdout(`One Brain is stopped. Its data stays.${gone} Start it again: ${command('up')}\n`);
       return 0;
     }
     io.stderr(`${USAGE}\n`);

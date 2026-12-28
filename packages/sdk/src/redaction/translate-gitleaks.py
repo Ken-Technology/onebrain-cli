@@ -28,6 +28,14 @@ WIDE_TERMINATOR = r'''(?:[\x60'"\s;.,)]|\\[nr]|$)'''
 # `**X**`, `<code>X</code>`, `curl -u X:`, `https://X:@host`. A rule that knows a value by the name
 # before it (GENERIC) does not: after `key=` an address has paths and ids.
 KEY_TERMINATOR = r'(?:[^\w-]|$)'
+# Such a rule is also searched with `_` and `-` read as an end, and one `_` as a start (`glued`
+# in rules.json, DEV-32571): `X-backup.txt`, `X_old` and Markdown's `_X_` left the key readable. It
+# is a second search and never the only one: with two keys in one word, the wider end can take the
+# start of the second into the first, and the search above still finds the second. A letter or a
+# digit glued to a key makes a longer word of the key's own characters, which is an id or a hash as
+# often as a key, and stays.
+GLUED_TERMINATOR = r'(?:[^A-Za-z0-9]|$)'
+GLUED_START = r'(?:\b|_)'
 # Nor do these two, whose shape ordinary text has too: any 40 hex digits where the text says
 # "sourcegraph" (a commit's SHA in a web address), and base64 after `EAAA`.
 PLAIN_SHAPE = {'sourcegraph-access-token', 'square-access-token'}
@@ -51,6 +59,28 @@ QUANTIFIER = re.compile(r'\{\d+(?:,\d*)?\}')
 
 class Unsupported(Exception):
     pass
+
+
+# The end a rule writes itself: gitleaks' terminator, one of the rule's own (`(?:[^\w-]|\z)`,
+# `(?:[^a-zA-Z0-9+/]|\z)`, `...|$|\b)`) or a bare `\b`.
+OWN_END = re.compile(r'(?:\(\?:\[[^()]*\|(?:\$|\\z)(?:\|\\b)?\)|\\b)$')
+
+
+def glued(go: str) -> str | None:
+    """The Go pattern of a rule that knows a key by its shape, with the glued ends, or None when the
+    key does not start the match (`curl -u <login>`). The key is a group, so that the `_` before it
+    and the character behind it stay out of the mask. A rule with no end of its own gets none."""
+    case, word, body = re.match(r'((?:\(\?i\))?)((?:\\b)?)(.*)$', go, re.S).groups()
+    grouped = re.search(r'(?<!\\)\((?!\?)', body)
+    if not word or (grouped and grouped.start() > 0):
+        wide = go.replace(TERMINATOR, GLUED_TERMINATOR)
+        return None if wide == go else wide
+    body, ended = OWN_END.subn('', body)
+    if ended:
+        # An alternative of the key that ends in `\b` (OpenAI's project keys) ends as the others.
+        body = body.replace(r'\b|', '|')
+    end = GLUED_TERMINATOR if ended else ''
+    return f'{case}{GLUED_START}{body if grouped else f"({body})"}{end}'
 
 
 def pattern(go: str, rule: bool = False) -> dict:
@@ -213,10 +243,13 @@ def main(source: str, target: str) -> None:
             continue
         lists = rule.get('allowlists', []) + EXTRA_ALLOWLISTS.get(rule['id'], [])
         try:
+            shaped = rule['id'] not in PLAIN_SHAPE and GENERIC not in rule['regex']
+            other = glued(rule['regex']) if shaped else None
             rules.append({
                 'id': rule['id'],
                 'kind': 'secret',
                 'pattern': pattern(rule['regex'], rule=rule['id'] not in PLAIN_SHAPE),
+                **({'glued': pattern(other)} if other else {}),
                 'keywords': [k.lower() for k in rule.get('keywords', [])],
                 'entropy': rule.get('entropy'),
                 'secretGroup': rule.get('secretGroup'),

@@ -882,6 +882,9 @@ describe('memories that are not all in', () => {
     vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
       const { url, signal } = new Request(input, init);
       if (!url.endsWith('/memories')) return answer(input, init);
+      // As fetch does: a request that begins after the time is up is refused at once. Without this
+      // a request that begins in that moment waits for an abort that already happened, for ever.
+      if (signal.aborted) return Promise.reject(signal.reason);
       return new Promise((_, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason)),
       );

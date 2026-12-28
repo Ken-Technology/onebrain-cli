@@ -312,9 +312,14 @@ describe('the remembered workspace of ONEBRAIN_API_KEY', () => {
     const dir = home();
     expect(await read(dir)).toEqual(['GET /v1/me', TREE]);
     expect(await read(dir)).toEqual([TREE]);
-    // Another server, or another key, is another entry.
-    expect(await read(dir, { env: { ...env, ONEBRAIN_URL: 'https://b.test' } })).toHaveLength(2);
+    // Another server with its own key, or another key, is another entry.
+    const other = { ONEBRAIN_API_KEY: 'ob_theirs', ONEBRAIN_URL: 'https://b.test' };
+    expect(await read(dir, { env: other })).toHaveLength(2);
     expect(await read(dir, { env: { ...env, ONEBRAIN_API_KEY: 'ob_other' } })).toHaveLength(2);
+    // The same key is never sent to another server than its first (DEV-32571, key-server.test.ts).
+    await expect(read(dir, { env: { ...env, ONEBRAIN_URL: 'https://b.test' } })).rejects.toThrow(
+      /ONEBRAIN_API_KEY was first used with https:\/\/brain\.test on this machine/,
+    );
     expect(await read(dir)).toEqual([TREE]);
 
     const text = readFileSync(file(dir), 'utf8');

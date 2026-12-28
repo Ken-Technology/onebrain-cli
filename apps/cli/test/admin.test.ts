@@ -501,6 +501,130 @@ describe('admin agents and keys', () => {
     expect(calls).toHaveLength(before);
   });
 
+  it('sets, shows, switches off and removes the wake webhook of an agent (DEV-34829)', async () => {
+    const named = { ...agent, address: 'grok-bot' };
+    const hook = {
+      address: 'grok-bot',
+      url: 'https://hooks.example.com/routines/7/fire',
+      on: true,
+      oneAtATime: true,
+      taskMinutes: 120,
+      sendText: false,
+      setAt: '2026-12-27T10:00:00.000Z',
+      open: 1,
+      waiting: 2,
+      calls: [
+        {
+          id: 'w2',
+          kind: 'question',
+          state: 'failed',
+          at: '2026-12-27T10:05:00.000Z',
+          calledAt: '2026-12-27T10:18:00.000Z',
+          tries: 5,
+          status: 500,
+          fault: 'status',
+        },
+        {
+          id: 'w1',
+          kind: 'answer',
+          state: 'called',
+          at: '2026-12-27T10:01:00.000Z',
+          calledAt: '2026-12-27T10:01:00.000Z',
+          tries: 1,
+          status: 200,
+          fault: null,
+        },
+      ],
+    };
+    const { api, calls } = fakeApi({
+      [`GET ${W}/agents`]: () => ({ body: { data: [named] } }),
+      [`PUT ${W}/agents/ag1/webhook`]: () => ({ body: hook }),
+      [`GET ${W}/agents/ag1/webhook`]: () => ({
+        body: { ...hook, on: false, offWhy: 'failed', oneAtATime: false },
+      }),
+      [`DELETE ${W}/agents/ag1/webhook`]: () => ({ status: 204, body: null }),
+    });
+    const set = testIo({ api, stdin: '  the-routine-key\n' });
+    // By its name, its id or its fixed address. The key comes from standard input, trimmed.
+    expect(
+      await admin.run(
+        ['agents', 'webhook', 'set', 'grok-bot', '--url', hook.url, '--task-minutes', '30'],
+        set.io,
+      ),
+    ).toBe(0);
+    expect(set.stdout()).toBe(
+      [
+        'address           grok-bot',
+        'url               https://hooks.example.com/routines/7/fire',
+        'webhook           on',
+        'one at a time     on (120 minutes for a task)',
+        'text in the call  off',
+        'questions         1 open, 2 waiting',
+        '',
+        '2026-12-27T10:05:00.000Z  question  failed  500  status  5 tries',
+        '2026-12-27T10:01:00.000Z  answer    called  200  -       1 try',
+        '',
+      ].join('\n'),
+    );
+    // What it prints has no key: none comes back.
+    expect(set.stdout()).not.toContain('the-routine-key');
+    // Without --url the address and the key stay, and nothing is read from standard input.
+    const change = testIo({ api });
+    expect(
+      await admin.run(
+        ['agents', 'webhook', 'set', 'a-claude', '--one-at-a-time', 'off', '--send-text', 'on'],
+        change.io,
+      ),
+    ).toBe(0);
+    const show = testIo({ api });
+    expect(await admin.run(['agents', 'webhook', 'show', 'ag1'], show.io)).toBe(0);
+    expect(show.stdout()).toContain('webhook           off (every call failed for a day)\n');
+    expect(show.stdout()).toContain('one at a time     off\n');
+    const json = testIo({ api });
+    expect(await admin.run(['agents', 'webhook', 'show', 'grok-bot', '--json'], json.io)).toBe(0);
+    expect(JSON.parse(json.stdout())).toMatchObject({ address: 'grok-bot', offWhy: 'failed' });
+    const off = testIo({ api });
+    expect(await admin.run(['agents', 'webhook', 'off', 'grok-bot'], off.io)).toBe(0);
+    expect(await admin.run(['agents', 'webhook', 'off', 'grok-bot', '--remove'], off.io)).toBe(0);
+    expect(off.stdout()).toBe('off\nremoved\n');
+    expect(
+      calls
+        .filter((c) => c.path.endsWith('/webhook'))
+        .map((c) => [`${c.method} ${c.path}`, c.body]),
+    ).toEqual([
+      [`PUT ${W}/agents/ag1/webhook`, { url: hook.url, key: 'the-routine-key', taskMinutes: 30 }],
+      [`PUT ${W}/agents/ag1/webhook`, { oneAtATime: false, sendText: true }],
+      [`GET ${W}/agents/ag1/webhook`, null],
+      [`GET ${W}/agents/ag1/webhook`, null],
+      [`PUT ${W}/agents/ag1/webhook`, { on: false }],
+      [`DELETE ${W}/agents/ag1/webhook`, null],
+    ]);
+  });
+
+  it('asks for the key of a new webhook address on standard input, and sends nothing without it', async () => {
+    const { api, calls } = fakeApi({});
+    const url = 'https://hooks.example.com/fire';
+    for (const [args, stdin, word] of [
+      [['set', 'grok-bot', '--url', url], null, 'give the key on stdin'],
+      [['set', 'grok-bot', '--url', url], '  \n', 'give the key on stdin'],
+      [['set', 'grok-bot', '--url', url], 'k'.repeat(4097), 'longer than 4096'],
+      [['set', 'grok-bot', '--task-minutes', '0'], null, '--task-minutes is a whole number'],
+      [['set', 'grok-bot', '--task-minutes', 'soon'], null, '--task-minutes is a whole number'],
+      [['set', 'grok-bot', '--one-at-a-time', 'maybe'], null, '--one-at-a-time must be one of'],
+      [['set', 'grok-bot', '--send-text', 'yes'], null, '--send-text must be one of'],
+    ] as const) {
+      const t = testIo({ api, stdin });
+      expect(await admin.run(['agents', 'webhook', ...args], t.io)).toBe(2);
+      expect(t.stderr()).toContain(word);
+    }
+    for (const args of [[], ['set'], ['show'], ['off'], ['nope', 'grok-bot'], ['show', 'a', 'b']]) {
+      const t = testIo({ api });
+      expect(await admin.run(['agents', 'webhook', ...args], t.io)).toBe(2);
+      expect(t.stderr()).toContain('onebrain admin agents webhook set');
+    }
+    expect(calls).toEqual([]);
+  });
+
   it('refuses --owner: a person creates their own agents, and nothing is sent', async () => {
     const { api, calls } = fakeApi({});
     const t = testIo({ api });

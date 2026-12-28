@@ -121,12 +121,12 @@ function machine(answer: (call: FakeCall) => FakeReply = stored) {
           started += 1;
         },
       ),
-    /** The sender to its end, on a clock of its own. */
-    sync: () =>
+    /** The sender to its end, on a clock of its own. `atLeast`: how long each of its rests takes, in ms. */
+    sync: (atLeast = 0) =>
       syncCaptures(t.io, {
         now: () => clock,
         sleep: async (ms) => {
-          clock += ms;
+          clock += Math.max(ms, atLeast);
         },
       }),
     state: (id: string) => readSessions(t.home).find((one) => one.sessionId === id),
@@ -212,7 +212,11 @@ describe('hooks and the sender', () => {
     });
     m.write('s1', said('one'));
     await m.hook('claude-code', 's1', {}, '--shared');
-    expect(await m.sync()).toBe(1);
+    // It gives up after an hour of its clock, and tries once a minute by then. It also looks at its
+    // files every 5 seconds: 720 looks took this test 2 minutes on a busy machine, so each rest here
+    // takes a minute.
+    expect(await m.sync(60_000)).toBe(1);
+    expect(m.calls.length).toBeGreaterThan(50);
     expect(captureStatus(m.home)).toMatchObject({ waiting: 1, lastSentAt: null });
     online = true;
     m.calls.length = 0;
@@ -928,7 +932,7 @@ describe('the processes', () => {
       JSON.stringify({ pid: process.pid, started: null, id: 'x' }),
     );
 
-  it('a hook reads nothing of the transcript: 50 MB cost it under 100 ms of work', () => {
+  it('a hook reads nothing of the transcript: 50 MB cost it under 100 ms of work', async () => {
     const home = mkdtempSync(join(tmpdir(), 'onebrain-hook-'));
     const transcript = join(home, 's1.jsonl');
     writeFileSync(transcript, said('one'));
@@ -944,29 +948,35 @@ describe('the processes', () => {
         const io = process.platform === 'linux' ? readFileSync('/proc/self/io', 'utf8') : 'rchar: 0';
         writeFileSync(process.env.TELL, JSON.stringify([(user + system) / 1000, Number(/rchar: (\\d+)/.exec(io)[1])]));
       });`;
-    const work = (client: string) => {
-      const told = join(home, 'told.json');
+    const work = async (client: string) => {
+      const told = join(home, `told-${client}.json`);
       const load = `data:text/javascript,${encodeURIComponent(tell)}`;
       const args = ['--no-warnings', '--import', load, CLI, 'init', 'hook', client, '--shared'];
-      const ran = spawnSync(process.execPath, args, { input, env: { ...env, TELL: told } });
-      expect(ran.status).toBe(0);
+      const ran = spawn(process.execPath, args, {
+        env: { ...env, TELL: told },
+        stdio: ['pipe', 'ignore', 'ignore'],
+      });
+      const ended = new Promise((resolve) => ran.on('close', resolve));
+      ran.stdin.end(input);
+      expect(await ended).toBe(0);
       return JSON.parse(readFileSync(told, 'utf8')) as [number, number];
     };
-    // The least of some runs. A client nobody knows ends the hook as soon as Node and the CLI have
-    // started.
-    const least = (client: string) => {
-      const runs = Array.from({ length: 7 }, () => work(client));
-      return [0, 1].map((n) => Math.min(...runs.map((run) => run[n] as number))) as [
-        number,
-        number,
-      ];
-    };
-    const [start, hook] = [least('nobody'), least('claude-code')];
+    // The least of seven runs. A client nobody knows ends the hook as soon as Node and the CLI have
+    // started. The two run side by side: the machine is as busy for the one as for the other, and 14
+    // starts one after the other took most of a minute on a busy one.
+    const runs: { start: [number, number]; hook: [number, number] }[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const [start, hook] = await Promise.all([work('nobody'), work('claude-code')]);
+      runs.push({ start, hook });
+    }
+    const least = (what: 'start' | 'hook') =>
+      [0, 1].map((n) => Math.min(...runs.map((run) => run[what][n] as number))) as [number, number];
+    const [start, hook] = [least('start'), least('hook')];
     expect(readSessions(home)).toHaveLength(1);
     expect(existsSync(join(home, '.config/onebrain/capture.log'))).toBe(false); // none was started
     expect(hook[0] - start[0]).toBeLessThan(100);
     expect(hook[1] - start[1]).toBeLessThan(1024 * 1024);
-  });
+  }, 120_000);
 
   it.skipIf(process.platform === 'win32')('never opens it at all', async () => {
     const home = mkdtempSync(join(tmpdir(), 'onebrain-hook-'));

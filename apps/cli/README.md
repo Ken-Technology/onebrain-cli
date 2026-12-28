@@ -68,7 +68,7 @@ npx @useonebrain/cli server down      # stop; the data stays
 onebrain login
 ```
 
-`login` signs you in with the browser to the server `ONEBRAIN_URL` names, such as `https://brain.example.com`, and saves that address for later commands. An agent signs in with a key instead: set `ONEBRAIN_API_KEY` and `ONEBRAIN_URL`. `--workspace <slug>`, or `ONEBRAIN_WORKSPACE`, picks the workspace when you belong to more than one.
+`login` signs you in with the browser to the server `ONEBRAIN_URL` names, such as `https://brain.example.com`, and saves that address for later commands. An agent signs in with a key instead: set `ONEBRAIN_API_KEY` and `ONEBRAIN_URL`. Such a key, or an `ONEBRAIN_TOKEN`, goes only to the server it was first used with on this machine: with another `ONEBRAIN_URL` nothing is sent, and the command names the first one (delete `key-server.json` and `key-workspace.json` in `~/.config/onebrain` when your server has moved). `--workspace <slug>`, or `ONEBRAIN_WORKSPACE`, picks the workspace when you belong to more than one.
 
 ## Use it
 
@@ -76,6 +76,7 @@ onebrain login
 onebrain search "Acme renewal"
 onebrain search "Acme renewal" --also "Acme invoices" --also "who runs Acme"   # several questions, one run
 onebrain read clients/acme/notes.md   # or several paths and memory ids
+onebrain read clients/acme/notes.md:3+6-7   # a file's line in a search ends in the parts that matched: this prints those, [...] where text is left out, and first a line on the whole file
 onebrain remember "Acme moved its renewal to April" --folder clients/acme
 onebrain forget <id> --reason "It moved again" --correction "Acme renews in May"
 onebrain memories move ids.jsonl --to clients/acme   # one memory id a line; a run that stopped goes on where it was
@@ -111,9 +112,11 @@ onebrain capture off      # no hooks, and nothing more is sent, also not from se
 onebrain capture status   # on or off, the team's choice, what waits and what was left out, and why
 ```
 
-`on` adds no One Brain tools, no brief and no recall, and brings in no memories. Where the `onebrain-capture` script ran before, it goes on where that one stopped and says how many sessions still had something to send; while the script still runs it changes no hook and says what to stop. A script that sent to another server or workspace leaves nothing for this one. What your sessions teach is shared with your team, as with `connect`; `--no-share-captures` keeps it private to you.
+`on` adds no One Brain tools, no brief and no recall, and brings in no memories. Where the `onebrain-capture` script ran before, it goes on where that one stopped and says how many sessions still had something to send; while the script still runs it changes no hook and says what to stop. A script that sent to another server or workspace leaves nothing for this one. What your sessions teach is shared with your team, as with `connect`; `--no-share-captures` keeps it private to you. When the server would refuse the sessions of the key here, as it may only read or is limited to another folder, `on` says so.
 
 Sessions go to the workspace's folder for shared sessions. `ONEBRAIN_CAPTURE_FOLDER`, in the environment the hooks run in, names another folder: for the key of a team agent, which has nothing private, where the workspace has no such folder or the key may write only to its own. The folder has to be there already. A private session does not go to it.
+
+A shared box can send with a key that may only `remember`: beside `ONEBRAIN_API_KEY` and `ONEBRAIN_URL`, set `ONEBRAIN_WORKSPACE` to the key's workspace, as such a key may not ask which one that is. `onebrain status` then shows this machine's side alone and exits 1, since it cannot tell whether all is fine on the server.
 
 After `off`, `onebrain connect` leaves capture off, until `onebrain capture on`. A session that goes on then is sent from where it stopped, with what was said meanwhile. To keep a folder out for good, use `onebrain private --never`.
 

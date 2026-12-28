@@ -40,7 +40,7 @@ import longRecall from '../src/commands/recall.ts';
 import { configDir } from '../src/config.ts';
 import { saveDevice } from '../src/device.ts';
 import { clock } from '../src/hook.ts';
-import { linePath, postSearch, recallTo } from '../src/recall-line.ts';
+import { linePath, NOTHING_ASKED, postSearch, recallTo } from '../src/recall-line.ts';
 import { patience, quickRecall } from '../src/recall-quick.ts';
 import { keyId, rememberKeyWorkspace } from '../src/sign-in.ts';
 import { homeVars, testIo } from './helpers.ts';
@@ -53,6 +53,8 @@ const TOKEN = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
 const BY_ID = `notion/${'9b2c1f0e7d6a5b4c3d2e1f0a9b8c7d6e'}`;
 const hook = JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: PROMPT });
 const CLI = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+/** Started in front of CLI: the same hook, with a minute more than its own time. */
+const PATIENT = fileURLToPath(new URL('./support/patient-hook.ts', import.meta.url));
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** What a test opened, closed after it, the last first. */
@@ -65,7 +67,7 @@ beforeAll(() => {
 afterAll(() => {
   process.execArgv = execArgv;
 });
-const { takes: TAKES } = patience;
+const REAL = { ...patience };
 beforeEach(() => {
   // Both ends run in this one process, and its own connection to a server here is open at once.
   patience.takes = 1_000;
@@ -74,7 +76,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const close of opened.reverse()) await close();
   opened = [];
-  patience.takes = TAKES;
+  Object.assign(patience, REAL);
   clock.startedAt = 0;
 });
 
@@ -150,14 +152,23 @@ const pathOf = (io: Io): string => {
   if (!path) throw new Error('no line here');
   return path;
 };
-/** Whether a sender on the line says that it takes a question. */
+/**
+ * Whether a sender on the line takes a question, and is free for the next one again. It is asked
+ * one of which nothing is left, so the server hears nothing, and it is free before it answers. This
+ * hung up on it before, and went on 20 ms later: on a busy machine the sender had not heard of that
+ * yet, and turned the recall of the test away as the second at once.
+ */
 const takes = (path: string) =>
   new Promise<boolean>((resolve) => {
-    const socket = connect(path);
-    socket.on('error', () => {});
-    socket.once('data', () => resolve(true)).once('close', () => resolve(false));
-    socket.once('data', () => socket.destroy());
+    const socket = connect(path).setEncoding('utf8');
+    let said = '';
+    socket.on('error', () => {}).on('close', () => resolve(said === `\n${NOTHING}`));
+    socket.once('data', () => socket.write('{"query":""}\n'));
+    socket.on('data', (chunk) => {
+      said += chunk;
+    });
   });
+const NOTHING = JSON.stringify(NOTHING_ASKED);
 async function until(what: () => unknown, ms = 10_000) {
   for (const end = Date.now() + ms; !(await what()); await pause(10)) {
     if (Date.now() > end) throw new Error('it did not come to that');
@@ -168,12 +179,21 @@ async function held(io: Io, options: Parameters<typeof holdLine>[1] = {}) {
   const line = holdLine(io, options);
   opened.push(line.end);
   await until(() => takes(pathOf(io)));
-  await pause(20); // that look is over
   return line;
 }
 /** One recall, with the whole 1.5 seconds of a new process. */
 function recall(io: Io, args = ARGS) {
   clock.startedAt = performance.now();
+  return quickRecall(args, io);
+}
+/**
+ * One that no time ends, for a test of the way a question goes and not of how long it waits for that.
+ * On a busy runner this process, which is the sender and the server too, stands still for longer than
+ * a recall waits for its answer: it then asked by itself as well, as it should.
+ */
+function unhurried(io: Io, args = ARGS) {
+  patience.takes = patience.answer = 60_000;
+  clock.startedAt = performance.now() + 60_000;
   return quickRecall(args, io);
 }
 /** Starts a program of its own, which is gone after the test. */
@@ -186,9 +206,16 @@ function program(args: string[], env: Record<string, string>) {
   });
   return child;
 }
-/** What a prompt's hook prints, as a client starts it. */
-async function hookPrints(env: Record<string, string>) {
-  const child = program([CLI, 'recall', ...ARGS], env);
+/** What a prompt's hook prints within its own 1.5 seconds, as a client starts it. */
+const hookInTime = (env: Record<string, string>) => hookPrints(env, [CLI]);
+/**
+ * What it prints when it has the time to find it: with a minute more (support/patient-hook.ts). The
+ * 1.5 seconds start when Node is up, and on a machine at work they are over before the answer is
+ * back: on one busy core the short way began 0.4 to 3.2 seconds into them, and a hook whose question
+ * had gone over the line printed nothing, in 2 of 5 runs (DEV-35565). hook-limit.test.ts has the limit.
+ */
+async function hookPrints(env: Record<string, string>, started = [PATIENT, CLI]) {
+  const child = program([...started, 'recall', ...ARGS], env);
   let out = '';
   child.stdout.setEncoding('utf8').on('data', (chunk) => {
     out += chunk;
@@ -239,11 +266,11 @@ describe.skipIf(process.platform === 'win32')('recall over the sender’s connec
       server.health.length = 0;
       const forms = [ARGS, ['--scope', `/${BY_ID}/`, ...ARGS], ['what', 'is', 'Acme?', '--json']];
       const alone = [];
-      for (const args of forms) alone.push(await recall(io, args));
+      for (const args of forms) alone.push(await unhurried(io, args));
       expect(alone[0]).toContain('here, for Bearer');
       await held(io);
       const over = [];
-      for (const args of forms) over.push(await recall(io, args));
+      for (const args of forms) over.push(await unhurried(io, args));
       expect(over).toEqual(alone);
       expect(overLine(server)).toEqual([false, false, false, true, true, true]);
       expect(server.health).toHaveLength(1);
@@ -255,7 +282,7 @@ describe.skipIf(process.platform === 'win32')('recall over the sender’s connec
       expect(what.slice(3)).toEqual(what.slice(0, 3));
       expect(JSON.parse(what[1]?.body ?? '')).toMatchObject({ scope: [BY_ID] });
       // With a key in a scope path the sender asks nothing either, and leaves the line to the long way.
-      expect(await recall(io, ['--scope', `clients/${TOKEN}`, ...ARGS])).toBeNull();
+      expect(await unhurried(io, ['--scope', `clients/${TOKEN}`, ...ARGS])).toBeNull();
       expect(server.searches).toHaveLength(6);
     }
   });
@@ -268,7 +295,7 @@ describe.skipIf(process.platform === 'win32')('recall over the sender’s connec
       connections += 1;
     });
     await held(io);
-    expect(await recall(io)).toContain('here, for Bearer ob_device');
+    expect(await unhurried(io)).toContain('here, for Bearer ob_device');
     await pause(50);
     expect(connections).toBe(1); // the sender's
   });
@@ -454,7 +481,7 @@ describe.skipIf(process.platform === 'win32')('recall over the sender’s connec
       ['a sender that is busy', (io) => listens(io, (socket) => socket.destroy())],
       ['a sender that hangs', (io) => listens(io, () => {})],
     ];
-    patience.takes = TAKES;
+    patience.takes = REAL.takes;
     for (const [what, make] of cases) {
       const io = machine(server);
       await make(io);
@@ -919,7 +946,7 @@ describe.skipIf(process.platform === 'win32')('the sender that holds the line', 
     const sender = program([file], env);
     await until(() => existsSync(pathOf({ ...io, env })));
     await until(() => takes(pathOf({ ...io, env })));
-    for (let n = 0; n < 10; n++) expect(await hookPrints(env)).toBe('');
+    for (let n = 0; n < 10; n++) expect(await hookInTime(env)).toBe('');
     // Those that the sender took and gave up again.
     expect(overLine(server).filter(Boolean).length).toBeGreaterThan(0);
     await pause(7_000); // two of its minutes
@@ -1069,10 +1096,10 @@ describe.skipIf(process.platform === 'win32')('the sender that holds the line', 
           expect(await printsOverLine(server, env)).toContain('here, for Bearer ob_device');
           // A command that does not trust that certificate gets nothing by way of a sender that does.
           server.searches.length = 0;
-          expect(await hookPrints({ ...homeVars(io.home), PATH: '' })).toBe('');
+          expect(await hookInTime({ ...homeVars(io.home), PATH: '' })).toBe('');
           expect(server.searches).toEqual([]);
         } else {
-          expect(await hookPrints(env)).toBe('');
+          expect(await hookInTime(env)).toBe('');
           expect(server.searches).toEqual([]);
         }
       }

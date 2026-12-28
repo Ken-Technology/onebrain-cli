@@ -1,10 +1,17 @@
 import { spawn } from 'node:child_process';
-import { existsSync, openSync } from 'node:fs';
+import { existsSync, openSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseHookEvent } from '../agents/files.ts';
 import { type ClientName, clients, type McpServer } from '../agents/index.ts';
-import { holdBack, isOlder, noteSetUp } from '../capture/connection.ts';
+import {
+  holdBack,
+  holdSince,
+  isOlder,
+  notedAs,
+  noteSetUp,
+  sharedWith,
+} from '../capture/connection.ts';
 import { desktopCaptures, processStart, type StartOf } from '../capture/desktop.ts';
 import { bothNames, identifyMarked, neverOf, whyPrivate } from '../capture/private.ts';
 import { noteStart } from '../capture/start.ts';
@@ -12,6 +19,7 @@ import {
   namedFolders,
   noteHook,
   readSession,
+  readSessions,
   registerSession,
   takeLock,
 } from '../capture/state.ts';
@@ -112,9 +120,11 @@ export async function handleHook(
       identifyMarked(io.home);
       const shared = (flags.includes(SHARED) || flags.includes(SHARE)) && !flags.includes(PRIVATE);
       const cwd = session.cwd ?? io.cwd;
+      // By the name it is noted under: another config folder may share the folder of sessions by a link.
+      const path = notedAs(io, target, name, session.transcriptPath);
       // Those it was noted with before count too: Cursor may close a folder of the window.
-      const known = readSession(io.home, session.transcriptPath);
-      const { transcriptPath: path } = session;
+      const known = readSession(io.home, path);
+      const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
       // Before this session is noted: what it said by now may be from before, or was said to another. In this
       // order: a sender may save the beginning between the two, and then the second one finds it and holds.
       if (early === undefined)
@@ -122,6 +132,15 @@ export async function handleHook(
       // At a start of the session: a hook that only prints, or the client says that it goes on.
       const start = early === undefined ? (goesOn ? known?.path : undefined) : path;
       holdBack(io.home, known, target, start);
+      // At a start of a session of this sign-in: what its file gained since the last hook of ours, or since
+      // we took up what was left of it, was said before this start. Under which key, nobody can say where a
+      // shell may hold another one.
+      const since = start !== undefined && known?.target === target.id ? known.upTo : undefined;
+      // Rare: its client was ended in a turn. Only then are the other sessions read.
+      if (since !== undefined && since < size && target.connection) {
+        const isShared = () => sharedWith(io.home, target, readSessions(io.home))(path);
+        if (known?.taken || isShared()) holdSince(io.home, target.connection, path, since);
+      }
       const before = known ? [known.cwd, ...namedFolders(known)] : [];
       const whys = [...new Set([cwd, ...folders, ...before])]
         .filter((folder) => folder !== null)
@@ -146,6 +165,8 @@ export async function handleHook(
         connection:
           !isBegun && known && isOlder(known, target) ? undefined : (target.connection ?? null),
         isFork,
+        size,
+        goesOn,
         private: !shared || whys.some((why) => why !== null),
         ...neverOf(whys),
         ended,

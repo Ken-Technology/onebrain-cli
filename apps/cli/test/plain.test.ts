@@ -142,7 +142,7 @@ describe('what is printed of a memory', () => {
       return { out: stdout(), err: stderr() };
     };
     expect((await run('search', 'acme')).out).toBe(
-      `memory  m1  active  0.500  confidence 0.80  folder f ${LINE}\n  ${LINE}\n`,
+      `memory  m1  active  confidence 0.80  folder f ${LINE}\n  ${LINE}\n`,
     );
     expect((await run('read', ID)).out).toBe(`${kept}\n`);
     const read = await run('read', 'a.md');

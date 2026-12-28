@@ -56,10 +56,13 @@ export const isOffTeam = (refusal: Refusal | null): boolean =>
 
 type Here = Pick<Io, 'env' | 'home' | 'workspace'>;
 
-/** The refusal that is noted of this sign-in. None where this machine's random text cannot be read. */
-export function refusalOf(io: Here): (Refusal & { target: string }) | null {
+/**
+ * The refusal that is noted of this sign-in. None where this machine's random text cannot be read. `target`:
+ * the id of the sign-in's target, from a caller that read it just now.
+ */
+export function refusalOf(io: Here, target?: string): (Refusal & { target: string }) | null {
   try {
-    const { id } = targetOf(io);
+    const id = target ?? targetOf(io).id;
     const refusal = readRefusal(io.home, id);
     return refusal && { ...refusal, target: id };
   } catch {
@@ -84,10 +87,14 @@ export async function refusedBy(
   io: Here,
   client: () => Promise<CliClient>,
   now = Date.now(),
+  target?: string,
 ): Promise<string | null> {
   const { home } = io;
-  const noted = refusalOf(io);
+  const noted = refusalOf(io, target);
   if (!noted) return null;
+  // The caller may have waited for the server since it read the target. Of somebody else who signed in
+  // meanwhile this refusal says nothing, and the server would answer for them (DEV-35565).
+  if (target !== undefined && targetOf(io).id !== target) return null;
   const { target: id, ...refusal } = noted;
   const { stopped, askedAt = 0 } = refusal;
   if (Math.abs(now - askedAt) < ASK_EVERY_MS) return stopped;
@@ -102,9 +109,11 @@ export async function refusedBy(
     isTaken = Boolean(data?.agent) && (used === null || data?.workspace === used);
     if (isOwn(response.status, error)) saveStopped(home, id, stopped, true);
     // A key that may only save cannot ask that. What the team chose it can, or has the same word for an
-    // answer from an older server: either comes only once the workspace is known to be the key's.
-    if (used !== null && error?.error?.code === 'insufficient_scope') {
-      const params = { path: { workspace: used } };
+    // answer from an older server: either comes only once the workspace is known to be the key's. A 401
+    // made this machine forget which one that is (client.ts), so the one that is named is asked then.
+    const at = used ?? (io.workspace || io.env.ONEBRAIN_WORKSPACE);
+    if (at && error?.error?.code === 'insufficient_scope') {
+      const params = { path: { workspace: at } };
       const chose = await api.GET('/v1/workspaces/{workspace}/capture/config', { params });
       isTaken = Boolean(chose.data) || chose.error?.error?.code === 'insufficient_scope';
     }

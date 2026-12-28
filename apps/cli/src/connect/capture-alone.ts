@@ -90,14 +90,39 @@ export function takeHooksOut(home: string, folders: HarnessFolder[]) {
   return { changed, failed };
 }
 
+/** What the server says of the key here: an older one only the folder, and then nothing more is known. */
+type KeyLimits = { captureFolder: string | null; takesSessions?: boolean; onlyIn?: string | null };
+
+/**
+ * Why the server refuses the sessions this key sends, the shared ones or the private ones, or null.
+ * Where the team's folder lies outside the key's, it says the same as where the team has none.
+ * `named`: the folder that ONEBRAIN_CAPTURE_FOLDER gives the shared ones in place of the team's, or ''.
+ */
+function whyRefused(limits: KeyLimits, share: boolean, named = '') {
+  const { captureFolder, takesSessions, onlyIn } = limits;
+  if (takesSessions === false) return 'it may not save memories and sessions';
+  if (!onlyIn) return null;
+  if (share && named) {
+    const isInside = named === onlyIn || named.startsWith(`${onlyIn}/`);
+    return isInside
+      ? null
+      : `it is limited to ${onlyIn}, and ONEBRAIN_CAPTURE_FOLDER names ${named}`;
+  }
+  if (share && captureFolder !== null) return null;
+  return share
+    ? `it is limited to ${onlyIn}, where there is no folder for shared sessions that it may write in`
+    : `it is limited to ${onlyIn}, and private sessions have no place there`;
+}
+
 export async function captureOn(io: Io, said: boolean | undefined): Promise<number> {
   const { home, env } = io;
   // Asked before anything changes: with a key that does not work, nothing would ever go up.
-  const { folder, workspace } = await (async () => {
+  const { limits, workspace } = await (async () => {
     const { api, workspace } = await io.client();
     const params = { path: { workspace } };
     const answer = await api.GET('/v1/workspaces/{workspace}/capture/config', { params });
-    return { folder: unwrap(answer).captureFolder, workspace };
+    const limits: KeyLimits = unwrap(answer);
+    return { limits, workspace };
   })().catch((error) => {
     throw new CliError(`Nothing was changed. ${explain(error)}`);
   });
@@ -135,25 +160,41 @@ export async function captureOn(io: Io, said: boolean | undefined): Promise<numb
   setOff(home, false);
 
   const lines = [`Session capture is on: ${namesOf(done)}.`];
+  const { captureFolder: folder } = limits;
+  // As the server reads a path: without the slashes around it.
+  const named = (env.ONEBRAIN_CAPTURE_FOLDER ?? '').replace(/^[\s/]+|[\s/]+$/g, '');
+  const [noShared, noPrivate] = [whyRefused(limits, true, named), whyRefused(limits, false)];
   if (done.some(isTeams)) {
     lines.push(
-      folder === null
-        ? `${NO_FOLDER} Those of a team agent are not taken until there is one.`
-        : `What your sessions teach is shared with your team, in ${folder}. ${KEEP_TO_YOURSELF}`,
+      noShared
+        ? `But the server refuses every session sent with this key: ${noShared}.`
+        : named
+          ? `What your sessions teach is shared in ${named}, the folder that ONEBRAIN_CAPTURE_FOLDER names. It has to be there already, and this key has to be able to write in it. ${KEEP_TO_YOURSELF}`
+          : folder === null
+            ? `${NO_FOLDER} Those of a team agent are not taken until there is one.`
+            : `What your sessions teach is shared with your team, in ${folder}. ${KEEP_TO_YOURSELF}`,
     );
   }
-  if (!done.every(isTeams)) {
+  if (!done.every(isTeams) && !(noShared && done.some(isTeams))) {
     const which = done.some(isTeams)
       ? 'In the folders that were private before, sessions'
       : 'Sessions';
     lines.push(
-      `${which} stay private to you. To share them with your team: onebrain capture on --share-captures`,
+      noPrivate
+        ? `${which} are kept private, and the server refuses those sent with this key: ${noPrivate}.`
+        : `${which} stay private to you. To share them with your team: onebrain capture on --share-captures`,
     );
   }
   if (leftOut.dirs.length > 0) lines.push(saidLeftOut(home, leftOut.dirs));
   lines.push(...saidWaiting(begun, script));
+  const refused = done.some((one) => (isTeams(one) ? noShared : noPrivate));
   const todo = [
     ...failed,
+    ...(refused
+      ? [
+          'Use a key that may send them: onebrain connect gets one for your own machine, and an admin makes one for a team agent, or resumes one that is paused.',
+        ]
+      : []),
     ...(done.some(({ client }) => client === 'codex')
       ? ['Codex: open /hooks once and trust the new hooks.']
       : []),
@@ -162,6 +203,9 @@ export async function captureOn(io: Io, said: boolean | undefined): Promise<numb
       .filter((name) => env[name] && !chosenSignIn(io).device)
       .slice(0, 1)
       .map((name) => `The key comes from ${name}: set it where your AI clients start, too.`),
+    ...(named && !noShared && done.some(isTeams)
+      ? ['Set ONEBRAIN_CAPTURE_FOLDER where your AI clients start, too.']
+      : []),
   ];
   lines.push('', 'Left for you:', ...todo.map((one) => `  - ${one}`));
   lines.push('', 'To switch it off: onebrain capture off.');

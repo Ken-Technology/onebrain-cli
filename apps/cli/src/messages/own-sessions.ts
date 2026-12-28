@@ -140,7 +140,7 @@ export function keepSessions(options: {
       cwd: owner[3] || options.cwd,
       signal: AbortSignal.any([signal, stop.signal]),
       waits: { look: looks },
-      as: { client, session, parent: parentOf(owner) },
+      as: { client, session, parent: parentOf(owner), headless: owner[4] === 'headless' },
     });
     const waits = client !== 'cursor' || owner[4] !== 'headless';
     kept.set(session, { line, stop, many: isMany(found), waits });

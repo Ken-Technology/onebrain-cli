@@ -137,7 +137,7 @@ describe.skipIf(!here || (noDocker && !process.env.CI))(
         ...here,
         freeMemory: () => Infinity,
         freeDisk: () => Infinity,
-        // The restore waits 70 s to see another server's changes come in. There is none here. And it
+        // The restore waits 150 s to see another server's changes come in. There is none here. And it
         // asks a service every 3 s whether it is ready, 16 times in this test: here four times a second
         // (DEV-35565).
         sleep: (ms: number) => here.sleep(ms > 3000 ? 3000 : Math.min(ms, 250)),
@@ -244,6 +244,13 @@ describe.skipIf(!here || (noDocker && !process.env.CI))(
       const open =
         "insert into invites (workspace_id, principal_id, kind, secret_hash, expires_at) select workspace_id, principal_id, 'connect', 'unused', now() + interval '1 day' from workspace_members";
       first.sql(open);
+      // A board's sign-in and a yes no board has fetched yet: neither comes back either.
+      first.sql(
+        "insert into board_sign_ins (principal_id, expires_at) select principal_id, now() + interval '1 day' from workspace_members",
+      );
+      first.sql(
+        "insert into board_codes (device_hash, user_hash, principal_id, expires_at, decided_at) select 'device', 'user', principal_id, now() + interval '1 day', now() from workspace_members limit 1",
+      );
       first.inside('backup', 'onebrain-backup', '--check-now'); // returns once the stream has arrived
       destroy('one');
 
@@ -266,8 +273,9 @@ describe.skipIf(!here || (noDocker && !process.env.CI))(
       expect(await signedIn(cookie)).toBe(false);
       const live = `select (select count(*) from web_sessions where revoked_at is null),
         (select count(*) from web_session_credentials),
-        (select count(*) from invites where used_at is null and revoked_at is null)`;
-      expect(second.sql(live)).toBe('0|0|0');
+        (select count(*) from invites where used_at is null and revoked_at is null),
+        (select count(*) from board_sign_ins), (select count(*) from board_codes)`;
+      expect(second.sql(live)).toBe('0|0|0|0|0');
 
       // It goes on in the same place, on a line of its own, with a full copy that begins it. The
       // restore that was undone left no line there: this one is the second.

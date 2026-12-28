@@ -4,6 +4,7 @@ import {
   closeSync,
   constants,
   existsSync,
+  type FSWatcher,
   openSync,
   readdirSync,
   readFileSync,
@@ -11,14 +12,26 @@ import {
   rmSync,
   statSync,
   unlinkSync,
+  watch,
   writeFileSync,
   writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import type { HookAnswer, HookCall } from './hooks.ts';
-import { heldBy, lives, type Mail, namesIn, peekMail, putMail, readCard, wakes } from './mail.ts';
+import { processStart } from '../capture/desktop.ts';
+import { type HookAnswer, type HookCall, OPEN } from './hooks.ts';
+import {
+  heldBy,
+  lives,
+  type Mail,
+  namesIn,
+  peekMail,
+  putMail,
+  readCard,
+  takeMail,
+  wakes,
+} from './mail.ts';
 import { fitting, INTRO, shown, takeFitting } from './show.ts';
 
 /**
@@ -33,6 +46,8 @@ import { fitting, INTRO, shown, takeFitting } from './show.ts';
  *   wait-<process id of a Claude Code>   the id of the shell that waits for this window of the
  *           session. Empty while nobody does: a prompt came, or the session ended there
  *   unconfirmed   the ids of messages the server was not told of yet that they are here, one a line
+ *   open-<process id of a Claude Code>   the transcript of a headless run that waits there while
+ *           something of its own runs in the background, and under it the last sign of `onebrain mcp`
  */
 export const STATE = 'state';
 export const TASK = 'task';
@@ -53,6 +68,10 @@ const REST_MS = 1_000;
 const LOOK_MS = 250;
 /** How soon we look again whether a second window of the session was killed: nobody tells us. */
 const WINDOWS_MS = 3_000;
+/** How often `onebrain mcp` leaves a new sign for a headless run that waits: its shell asks for one every 30 seconds. */
+const SIGN_MS = 5_000;
+/** How much of the end of a transcript is read for what Claude Code has for its run, the first time. */
+const QUEUE_TAIL = 4 * 1024 * 1024;
 
 /** A small file of the folder, without the space around its text; null when it is not there or empty. */
 export function wordsIn(dir: string, name: string): string | null {
@@ -63,9 +82,9 @@ export function wordsIn(dir: string, name: string): string | null {
   }
 }
 
-/** Null too while a hook is writing it. */
+/** Null too while a hook is writing it. The first line: a shell that found none adds its `idle` (hooks.ts). */
 export function stateOf(dir: string): State | null {
-  const word = wordsIn(dir, STATE) ?? '';
+  const [word = ''] = wordsIn(dir, STATE)?.split('\n') ?? [];
   return STATES.includes(word) ? (word as State) : null;
 }
 
@@ -109,6 +128,49 @@ export function noteAnswered(dir: string, ref: string, agent = ''): void {
   const open = lines.filter((line) => line.split(' ', 1)[0] !== ref);
   if (open.length === 0) rmSync(join(dir, askedBy(agent)), { force: true });
   else writeFileSync(join(dir, askedBy(agent)), `${open.join('\n')}\n`, { mode: 0o600 });
+}
+
+/**
+ * Takes the open questions of an agent away, for whoever then tells it that no answer came. True for
+ * one caller alone: the hook at the end of its turn and `onebrain mcp` (noAnswer) can both find the
+ * time over, and the agent hears it once.
+ */
+export function giveUp(dir: string, agent = ''): boolean {
+  try {
+    unlinkSync(join(dir, askedBy(agent)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Tells an agent that stays in its turn that no answer came (DEV-35730). Only the hook at the end of
+ * a turn said so, so an asker that worked on heard nothing: one that asked at 06:58:52 was not told
+ * by 07:10:40. `onebrain mcp` calls this at each look, for a run that ends when it stops and for
+ * every sub-agent: when the time is over it puts the words in the folder as a message, which the
+ * hook after the next tool call shows, or the one at the end of the turn where no call came first.
+ * The message first, so that no hook finds neither a question nor its end: where a hook then was
+ * faster to take the questions away (`taken`), it has told the agent, and the message goes again.
+ */
+export function noAnswer(dir: string, agent: string, answerMs: number, taken = giveUp): void {
+  const asked = questionsOf(dir, agent);
+  const now = Date.now();
+  // One without a time counts from now, so the hook at the end of the turn waits for it, not this.
+  if (asked.length === 0 || leftFor(asked, now, answerMs) > 0) return;
+  const card = readCard(dir);
+  const mail: Mail = {
+    id: `no-answer-${now}`,
+    to: (agent === '' ? card?.address : card?.agents[agent]) ?? '',
+    agent,
+    // What a sub-agent did not read of it before it ended is nothing for its session (leftBy).
+    kind: 'answer',
+    wake: true,
+    show: NO_ANSWER,
+    sentAt: new Date(now).toISOString(),
+  };
+  putMail(dir, mail);
+  if (!taken(dir, agent)) takeMail(dir, agent, ({ id }) => id === mail.id);
 }
 
 /**
@@ -181,6 +243,7 @@ export function keepWake(dir: string): void {
     const names = namesIn(dir);
     const isOurs = heldBy(dir) === process.pid;
     if (isOurs) lookAtWindows(dir, names);
+    lookAtRuns(dir, isOurs ? names : []);
     const there = names.includes(WAKE);
     const end = ends.get(dir);
     if (end && (!there || end.folder !== folderOf(dir))) release(dir);
@@ -218,6 +281,83 @@ function lookAtWindows(dir: string, names: string[]): void {
   if (isShared) looking.set(dir, setTimeout(() => keepWake(dir), WINDOWS_MS).unref());
 }
 const hasEmpty = (now: Map<string, string>) => [...now.values()].includes('');
+
+/** A headless run that waits in a folder, by the path of its file there. */
+type Run = {
+  transcript: string;
+  hasWord: () => boolean;
+  watcher: FSWatcher | undefined;
+  signedAt: number;
+};
+const runs = new Map<string, Run>();
+
+function endRun(file: string): void {
+  runs.get(file)?.watcher?.close();
+  runs.delete(file);
+}
+
+/**
+ * A headless run with something of its own in the background stays open after its turn, and its
+ * StopWake waits there for a message as an idle window does (hooks.ts). `claude -p` takes what
+ * Claude Code has for it only once that hook is over: so this ends the wait as soon as the
+ * transcript says that something is there, by taking the run's file away and saying a word. It
+ * looks when the transcript changes, and at every look of the line where nobody tells of that.
+ * Until then it leaves a new sign under the path every few seconds: a shell that finds none for 30
+ * seconds waits no more, so an `onebrain mcp` that hangs holds no run. A wait is over too when its
+ * shell is gone, when a later one of the same Claude Code waits, and when the session works again.
+ */
+function lookAtRuns(dir: string, names: string[]): void {
+  const here = new Set<string>();
+  const isIdle = !['working', 'ended'].includes(stateOf(dir) ?? '');
+  for (const name of names) {
+    if (!name.startsWith(OPEN)) continue;
+    const claude = name.slice(OPEN.length);
+    const file = join(dir, name);
+    const [transcript = '', sign] = wordsIn(dir, name)?.split('\n') ?? [];
+    const shell = Number(wordsIn(dir, waitOf(claude)));
+    // A shell empties a file before it writes it. A look in between took a wait that just began for
+    // one without a transcript, or one that takes over from an earlier one for nobody's, and by the
+    // time it took the file away the shell had written it (DEV-32571). The look after that tells. A
+    // prompt and the end of the session, which leave the file of the window empty, set `state` first.
+    if (isIdle && (transcript === '' || shell === 0) && lives(Number(claude))) continue;
+    // Without a sign the shell wrote it just now: a wait that begins.
+    if (runs.get(file)?.transcript !== transcript || sign === undefined) endRun(file);
+    if (isIdle && transcript !== '' && shell > 0 && lives(shell) && lives(Number(claude))) {
+      const run = runs.get(file) ?? startRun(dir, file, transcript, Number(claude));
+      if (!run.hasWord()) {
+        here.add(file);
+        if (Date.now() - run.signedAt < SIGN_MS) continue;
+        run.signedAt = Date.now();
+        writeFileSync(file, `${transcript}\n${run.signedAt}\n`, { mode: 0o600 });
+        continue;
+      }
+    }
+    endRun(file);
+    rmSync(file, { force: true });
+    knock(dir, () => 'q');
+  }
+  for (const file of runs.keys()) {
+    if (file.startsWith(join(dir, OPEN)) && !here.has(file)) endRun(file);
+  }
+}
+
+function startRun(dir: string, file: string, transcript: string, claude: number): Run {
+  const look = () => {
+    try {
+      if (runs.has(file) && heldBy(dir) === process.pid) lookAtRuns(dir, namesIn(dir));
+    } catch {} // the next look of the line tries again
+  };
+  let watcher: FSWatcher | undefined;
+  try {
+    watcher = watch(transcript, { persistent: false }, look).on('error', () => {});
+  } catch {} // no file, or no watch is left on this machine: the line looks every 10 seconds
+  const queue = queues.get(transcript) ?? queueOf(transcript, startOf(claude));
+  queues.set(transcript, queue);
+  queue.begin();
+  const run = { transcript, hasWord: queue.hasWord, watcher, signedAt: 0 };
+  runs.set(file, run);
+  return run;
+}
 
 /**
  * Says a word to whoever waits, and answers whether somebody did. It never waits. The word is asked
@@ -362,9 +502,106 @@ function commandsOf({ background_tasks: tasks, transcript_path: file }: HookCall
 }
 
 /**
+ * Tells whether Claude Code has something for a run that the run did not take yet: a command of its
+ * own in the background that is over, a prompt, a timer that fired. It notes each in the transcript
+ * when it comes (`enqueue`) and when the run takes it, a line each and one at a time: `dequeue`
+ * where a turn starts on it, `remove` where it is handed to a turn that runs (2.1.358, both seen),
+ * and `popAll` where the queue is emptied (not seen here). It takes none while a hook of the run's
+ * last stop still runs. So one that came in the
+ * moment before that hook started counts as well.
+ *
+ * It is read on from one wait to the next, so that a note that came in the middle of a long turn
+ * counts however much the run wrote after it. At the first wait the last 4 MB are read. What came
+ * before `since` is of a Claude Code that was stopped with it and is continued now (`--resume`):
+ * nobody takes that any more, and it must not keep the run from waiting.
+ *
+ * Not documented, as the note of `commandsOf`. So what the transcript gets while the run waits and
+ * this cannot place counts too: a line that is no JSON, a word of the queue it does not know, and a
+ * kind of line the transcript did not have before. A Claude Code that notes these another way then
+ * ends the wait with the first of them, and the run hears a message at its next turn, as before
+ * this. While a run waits Claude Code writes nothing else there, and what its hooks said, which it
+ * writes behind the note, is of a kind every transcript has.
+ */
+function queueOf(file: string, since: number) {
+  let from: number | undefined;
+  let rest = '';
+  /** What Claude Code has for the run and the run did not take. */
+  let waiting = 0;
+  /** What this wait got that cannot be placed. */
+  let strange = 0;
+  /** The kinds of line the transcript had so far. */
+  const kinds = new Set<unknown>();
+  /** Whether what is read next was there before the wait. */
+  let before = true;
+  const take = (line: string) => {
+    let note: { type?: unknown; operation?: unknown; timestamp?: unknown };
+    try {
+      note = JSON.parse(line);
+    } catch {
+      if (!before) strange += 1; // of before: the first one read can start in the middle of a line
+      return;
+    }
+    if (note?.type !== 'queue-operation') {
+      if (!before && !kinds.has(note?.type)) strange += 1;
+      kinds.add(note?.type);
+    } else if (note.operation === 'enqueue') {
+      // Of a Claude Code before this one, which was stopped with it and is continued: nobody takes it.
+      if (!(Date.parse(String(note.timestamp)) < since)) waiting += 1;
+    } else if (note.operation === 'dequeue' || note.operation === 'remove') {
+      waiting = Math.max(0, waiting - 1);
+    } else if (note.operation === 'popAll') waiting = 0;
+    else if (!before) strange += 1;
+  };
+  return {
+    /** A wait begins: what the run wrote since the last one is of before. */
+    begin: () => {
+      before = true;
+      strange = 0;
+    },
+    hasWord: (): boolean => {
+      try {
+        const { size } = statSync(file);
+        from ??= Math.max(0, size - QUEUE_TAIL);
+        if (size < from) return true; // another file by now
+        const fd = openSync(file, 'r');
+        try {
+          while (from < size) {
+            const bytes = Buffer.alloc(Math.min(size - from, TAIL));
+            const read = readSync(fd, bytes, 0, bytes.length, from);
+            if (read === 0) break;
+            from += read;
+            const lines = (rest + bytes.toString('latin1', 0, read)).split('\n');
+            rest = lines.pop() ?? '';
+            for (const line of lines) take(line);
+          }
+        } finally {
+          closeSync(fd);
+        }
+        before = false;
+        return waiting + strange > 0;
+      } catch {
+        return true; // no transcript to tell from: nothing holds the run
+      }
+    },
+  };
+}
+/**
+ * A time this Claude Code had not started at yet, and 0 where nobody can tell: `ps` counts whole
+ * seconds, and takes its time on a machine that is busy.
+ */
+function startOf(claude: number): number {
+  const asked = Date.now();
+  const start = processStart(claude);
+  return start === null ? 0 : start - (Date.now() - asked) - 1_000;
+}
+/** What each transcript had for its run, from one wait to the next. */
+const queues = new Map<string, ReturnType<typeof queueOf>>();
+
+/**
  * The Stop hook of a headless run, which ends for good when it stops: goes on with what woke it, and
  * waits for that while a question of its own is open. Another agent's question wakes it too: two
- * that ask each other would else both wait. It answers, stops again, and waits on.
+ * that ask each other would else both wait. It answers, stops again, and waits on. A run that stays
+ * open for a command of its own hears a question without one of its own too, in StopWake (hooks.ts).
  */
 async function stop({ dir, input }: HookCall, answerMs: number): Promise<HookAnswer> {
   const taken: string[] = [];
@@ -380,7 +617,8 @@ async function stop({ dir, input }: HookCall, answerMs: number): Promise<HookAns
     if (words !== null) return goOn(words);
     if (!asked) return {};
     if (Date.now() >= until) {
-      rmSync(join(dir, ASKED), { force: true });
+      // `onebrain mcp` took them away in this moment: its word is in the folder (noAnswer).
+      if (!giveUp(dir) && wordsIn(dir, ASKED) === null) continue;
       writeFileSync(join(dir, STATE), 'working\n');
       return goOn(NO_ANSWER);
     }

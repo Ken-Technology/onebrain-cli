@@ -52,6 +52,19 @@ export type SessionState = {
    * when a refusal comes next.
    */
   good?: number | undefined;
+  /**
+   * How long its file was at the last hook of its target, or where what a connection had left of it ends when
+   * that one took it up again (`taken`). In a home with more than one sign-in nothing after it is sent before
+   * the next such hook: nobody can say under which key it was said.
+   */
+  upTo?: number | undefined;
+  /** No hook of its target noted it since that one took it up again: `upTo` holds in any home. */
+  taken?: boolean | undefined;
+  /**
+   * Its first hook here said that it goes on, and its file was this long: it came to this machine with what
+   * it said elsewhere. That part does not go over a connection that began before the file was here.
+   */
+  before?: number | undefined;
   /** Claude Code made it as a fork: its file starts with another session's text. */
   isFork?: boolean | undefined;
   /** true: only its person may see what it teaches */
@@ -125,6 +138,9 @@ type Registration = Pick<
   target?: string;
   connection?: string | null | undefined;
   isFork?: boolean;
+  /** How long its file is now, and whether its client says that it goes on. */
+  size?: number;
+  goesOn?: boolean;
 };
 
 /**
@@ -145,6 +161,7 @@ const fileOf = sessionFile;
  * the time of the last hook tells of an older version (keepOlder in connection.ts).
  */
 export function registerSession(home: string, session: Registration, isBegun = true): void {
+  const { size, goesOn } = session;
   change(home, session.path, session, (known) => ({
     ...(known ?? {
       client: session.client,
@@ -159,7 +176,9 @@ export function registerSession(home: string, session: Registration, isBegun = t
       failures: 0,
       retryAt: null,
       lastCode: null,
+      ...(goesOn && size ? { before: size } : {}),
     }),
+    ...(size === undefined ? {} : { upTo: size, taken: undefined }),
     cwd: session.cwd,
     folders: [...new Set([...(known ? namedFolders(known) : []), ...namedFolders(session)])],
     never: session.never,
@@ -331,11 +350,14 @@ export function resumeSession(
   path: string,
   offset: number,
   { id, connection }: Target,
+  /** Where what was left ends, of a session that another sign-in noted since: no more of it is `target`'s. */
+  upTo?: number,
 ): boolean {
   const known = readJson(fileOf(home, path)) as Pick<SessionState, 'client' | 'sessionId'> | null;
   if (!known) return false;
   const again = { cut: null, refusedTo: null, lastLine: null, failures: 0, retryAt: null };
-  const to = { target: id, connection: connection ?? undefined, ended: true, offset };
+  const left = upTo === undefined ? {} : { upTo, taken: true };
+  const to = { target: id, connection: connection ?? undefined, ended: true, offset, ...left };
   return change(home, path, known, (state) => state && { ...state, ...again, ...to }) !== null;
 }
 
@@ -433,6 +455,7 @@ export function waitingOf(home: string, sessions: SessionState[]): SessionState[
 }
 
 function hasMore(state: SessionState, held: Held | null = null): boolean {
+  if (state.taken && state.offset >= (state.upTo ?? 0)) return false; // the rest is its next hook's
   try {
     if (!held || held.closed.length === 0) return hasUnsent(state);
     const { size } = statSync(state.path);

@@ -5,13 +5,19 @@ import { setTimeout } from 'node:timers/promises';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { CliError, type Io } from '../client.ts';
 import { mustBeFree, type Recovery, writeBundle } from './bundle.ts';
+import { mustNotShare } from './copies.ts';
 import { SELF } from './dir.ts';
 import { composeIn, docker, lastLines, must, noAnswer, type Run } from './docker.ts';
 import { type Lock, mustBeAlone, takeLock } from './lock.ts';
+import { program } from './program.ts';
 import { createSecrets, readSecrets } from './secrets.ts';
 import {
+  CONTROL,
   commandFor,
+  containersHere,
   findServer,
+  inVolume,
+  lineIn,
   notItsFolder,
   stopRestoring,
   stopServer,
@@ -27,7 +33,17 @@ import {
   type Saved,
   SETTINGS_FILE,
 } from './settings.ts';
-import { renderServer } from './templates.ts';
+import {
+  arrive,
+  caddyAnswers,
+  caddyHolds,
+  leadsToServer,
+  leave,
+  mayBeOnTailnet,
+  mayPublish,
+  takeOff,
+} from './tailnet.ts';
+import { onTailnet, renderServer } from './templates.ts';
 import { forgetKept, keepFiles, putBack } from './way-back.ts';
 import { type Files, writeServer } from './write.ts';
 
@@ -97,12 +113,15 @@ const HOSTED = `Or have a hosted model do the embedding: --embeddings openai --e
 const FREE_DISK = 10 * GB;
 export const inGB = (bytes: number) => `${(bytes / GB).toFixed(bytes < GB / 10 ? 3 : 1)} GB`;
 
-/** Docker, Compose, memory and disk: everything that would stop a run half way. */
+/**
+ * Docker, Compose, memory and disk: everything that would stop a run half way. Answers the memory that
+ * Docker has.
+ */
 export async function checkMachine(
   run: Run,
   { first, hosted }: { first: boolean; hosted: boolean },
   around: Around,
-): Promise<void> {
+): Promise<number> {
   const compose = await run('compose', 'version', '--short');
   const found = compose.stdout.trim();
   const [, major, minor] = /^v?(\d+)\.(\d+)/.exec(compose.code === 0 ? found : '') ?? [];
@@ -127,7 +146,7 @@ export async function checkMachine(
     );
   }
   // Later runs find the server's own memory and disk in use.
-  if (!first) return;
+  if (!first) return Number(memory);
   // A Mac counts only pages that hold nothing at all as free, which are always few.
   if (around.platform !== 'darwin' && around.freeMemory() < needs.free) {
     throw new CliError(
@@ -139,6 +158,7 @@ export async function checkMachine(
       `Only ${inGB(around.freeDisk(root))} is free on the disk of ${root}, and One Brain needs ${inGB(FREE_DISK)} to start.`,
     );
   }
+  return Number(memory);
 }
 
 const ABOUT_KEY = `
@@ -231,9 +251,12 @@ function pullProblem(stderr: string, { version, images }: Saved): string {
 }
 
 export type Step = <T>(line: string, services: string[], work: () => Promise<T>) => Promise<T>;
-/** Says each step. One that fails is named, with the last lines of its services and then `after`. */
+/**
+ * Says each step. One that fails is named, with the last lines of its services and then `after`.
+ * `also` is asked then, for what a failure at this point leaves and the person has to know.
+ */
 export const stepper =
-  (say: (line: string) => void, compose: Run, after: string): Step =>
+  (say: (line: string) => void, compose: Run, after: string, also?: () => Promise<string>): Step =>
   async (line, services, work) => {
     say(line);
     try {
@@ -246,7 +269,10 @@ export const stepper =
         ? await compose('logs', '--no-color', '--tail', '20', ...services)
         : null;
       const shown = log?.stdout.trim() ? `\n\nIts last lines:\n${log.stdout.trimEnd()}` : '';
-      throw new CliError(`this step failed: ${line}\n${(error as Error).message}${shown}${after}`);
+      const more = (await also?.().catch(() => '')) ?? '';
+      throw new CliError(
+        `this step failed: ${line}\n${(error as Error).message}${shown}${after}${more}`,
+      );
     }
   };
 
@@ -311,20 +337,45 @@ export const waitForModel = (step: Step, { embeddings }: Saved, machine: Machine
 const answersIn = async (compose: Run, service: string, script: string) =>
   (await compose('exec', '--no-TTY', service, 'node', '-e', script)).code === 0;
 
+/** Waits until Docker says that Caddy has its port of this machine, and Caddy answers for the name. */
+const caddyReady = ({ domain, port }: Saved, machine: Machine): Promise<void> =>
+  waitFor(
+    'caddy',
+    2,
+    machine,
+    async () =>
+      (await caddyHolds(machine.compose, port)) &&
+      (await caddyAnswers(machine.compose, domain as string)),
+  );
+
 export const AGAIN =
   '\n\nEverything is left as it is. Once that is mended, run the same command again.';
 
-/** onebrain server up: makes the server, or brings the one that is there to what the flags say. */
-export async function up(args: string[], io: Io, around: Around): Promise<number> {
+/**
+ * onebrain server up: makes the server, or brings the one that is there to what the flags say. `looked`:
+ * the caller has just looked whether another server writes into its backups.
+ */
+export async function up(
+  args: string[],
+  io: Io,
+  around: Around,
+  { looked } = { looked: false },
+): Promise<number> {
   const locks: Lock[] = [];
   try {
-    return await bring(args, io, around, locks);
+    return await bring(args, io, around, locks, looked);
   } finally {
     for (const lock of locks) await lock.release();
   }
 }
 
-async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Promise<number> {
+async function bring(
+  args: string[],
+  io: Io,
+  around: Around,
+  locks: Lock[],
+  looked: boolean,
+): Promise<number> {
   const flags: Flags = parseArgs({ args, options: FLAGS }).values;
   notOnWindows(around);
   const say = (line: string) => io.stdout(`${line}\n`);
@@ -335,7 +386,9 @@ async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Pro
   const command = (name: string) => commandFor(name, dir, io.home);
   const compose = composeIn(dir, run);
   const machine = { run, compose, around };
-  const step = stepper(say, compose, AGAIN);
+  /** Asked when a step fails, while Tailscale may lead to a port that Caddy does not have. */
+  let guard: (() => Promise<string>) | null = null;
+  const step = stepper(say, compose, AGAIN, async () => (await guard?.()) ?? '');
 
   /** Throws when this folder's keys do not open the data that is here. */
   const look = ({ held }: { held: boolean }) => {
@@ -344,9 +397,10 @@ async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Pro
     return found;
   };
   const old = readSettings(dir);
+  let memory = 0;
   const found = await step('Checking Docker, memory and disk', [], async () => {
     const hosted = embedsElsewhere(flags, old);
-    await checkMachine(run, { first: !old?.admin, hosted }, around);
+    memory = await checkMachine(run, { first: !old?.admin, hosted }, around);
     return look(here);
   });
   let { secrets } = found;
@@ -373,9 +427,16 @@ async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Pro
   const { saved } = plan;
   let recoveryKey: string | null = null;
   if (!secrets) ({ secrets, recoveryPrivateKey: recoveryKey } = createSecrets());
-  const all: Recovery = { settings: plan.settings, saved, secrets };
+  const all: Recovery = { settings: { ...plan.settings, memory }, saved, secrets };
   const files = () => filesOf(all);
   files(); // A value that is not valid stops here, before anything is shown or written.
+  // Whose the tailnet's https port is, the folder says: the settings in it, the ones that ran before an
+  // update that was cut off, and what an earlier run wrote down when it told Tailscale.
+  const checkTailnet = (tailscale: Run, to: Saved, written: Saved | null) =>
+    mayPublish(tailscale, to, dir, [written]);
+  const tailscale = program('tailscale', io.env);
+  const tailnet = onTailnet(saved.domain);
+  if (tailnet) await step('Looking at Tailscale', [], () => checkTailnet(tailscale, saved, old));
   if (plan.newBackup) {
     await step('Looking at the place for the backups', [], () =>
       mustBeFree(plan.settings.backup, all.secrets, around),
@@ -391,6 +452,17 @@ async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Pro
       mkdirSync(backup.path, { recursive: true, mode: 0o700 });
     });
   }
+  const { image } = now;
+  // A server that runs is at work in its backups already. One that is stopped may have lost them
+  // meanwhile to another machine, which was given its backups and its recovery key.
+  if (old && now.held && image && !plan.newBackup && !looked && !(await containersHere(run)).runs) {
+    await step('Looking whether another server writes into its backups', [], async () => {
+      const own = lineIn(await inVolume(run, image, CONTROL, old.data ?? 'pgdata'));
+      if (!own) return; // no data yet, or none that Postgres could start on: it says so itself
+      const newest = Math.max(own, ...(old.lines ?? []).map(({ line }) => line));
+      await mustNotShare(backup, compose, { newest }, io, around);
+    });
+  }
   // Shown before the folder is written: a run that stops in between then starts over with new keys.
   if (recoveryKey && recoveryFile) {
     const key = recoveryKey;
@@ -403,39 +475,110 @@ async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Pro
     say('The recovery key was made on the first run. It cannot be shown again.');
 
   const save = () => writeServer(dir, files());
+  /** The address that this run took off the tailnet, and has not put back. */
+  let off: string | null = null;
+  /** These settings, when Caddy does not have their port now: the address must not lead there. */
+  const behind = async (one: Saved) => ((await caddyHolds(compose, one.port)) ? null : one);
+  /** What may be the server's on the tailnet and stays, as no command can tell: the person reads it. */
+  const heard = new Set<string>();
+  const left = (line: string) => {
+    if (!heard.has(line)) say(`  ${line}`);
+    heard.add(line);
+  };
+  /** Whether Tailscale is asked at all, and whether `leave` has looked at what the server has there. */
+  let reads = false;
+  let ours = false;
+  guard = async () => {
+    // Before `leave` has looked, the address still leads to the Caddy that ran before this run.
+    if (!ours || !tailnet) return off ? `\nhttps://${off} is off your tailnet.` : '';
+    // The address must not lead to a port that Caddy lost, or never got.
+    if (await behind(saved)) off = (await takeOff(tailscale, dir)) ?? off;
+    return (await leadsToServer(tailscale, dir, saved))
+      ? `\n${addressOf(saved)} leads to the server on your tailnet, as before.`
+      : `\n${addressOf(saved)} is not on your tailnet until then.`;
+  };
   let before: Files | null = null;
+  let was = old; // What last ran. After a run that was cut off, `old` is what that one wrote.
   try {
     await step(`Writing the server's files to ${dir}`, [], async () => {
       // A server that worked: what an update that fails goes back to.
-      if (old?.admin) before = keepFiles(dir);
+      if (old?.admin) {
+        before = keepFiles(dir);
+        was = JSON.parse(before[SETTINGS_FILE]?.content ?? 'null') as Saved | null;
+      }
       const next = files();
       for (const name of plan.replaces) if (next[name]) rmSync(join(dir, name), { force: true });
       save();
     });
+    // Whether Tailscale may have something of this server. What it has is read from it, below.
+    reads = tailnet || mayBeOnTailnet(dir, [old, was]);
     const which = saved.images?.server ?? `version ${saved.version}`;
     await step(`Getting the images of ${which}`, [], () => pullImages(compose, saved));
     await step('Starting Postgres', ['prepare', 'postgres'], async () => {
       if (lock.cutOff) {
         // Docker may still be at what that run asked for, such as stopping this very server.
         await stopRestoring(run);
+        // Caddy stops with the server, so what the tailnet has of it goes first.
+        if (reads) off = await leave(tailscale, dir, saved, [old, was], async () => false, left);
+        ours = reads;
         await stopServer(run);
       }
       await must(compose('up', '--detach', '--wait', 'postgres'));
     });
+    // Before the migration, after which nothing goes back, and before Caddy leaves its port. Tailscale
+    // is told where the server is only at the end, once Caddy answers there.
+    if (reads) {
+      const taken = await step('Looking at what your tailnet has of this server', [], () =>
+        leave(tailscale, dir, saved, [old, was], (port) => caddyHolds(compose, port), left),
+      );
+      off = taken ?? off;
+      ours = true;
+      if (off)
+        say(`  Took https://${off} off it${tailnet ? ', until Caddy answers at its port' : ''}.`);
+    }
     await step('Preparing the database', [], () =>
       must(compose('run', '--rm', '--no-deps', '--no-TTY', 'migrate')),
     );
     forgetKept(dir);
   } catch (error) {
     if (!before || !(error instanceof CliError)) throw error;
-    const was = putBack(dir, before);
-    const back = await compose('up', '--detach', '--no-deps', ...servicesOf(was));
+    guard = null;
+    const good = putBack(dir, before);
+    const back = await compose('up', '--detach', '--no-deps', ...servicesOf(good));
+    let led = '';
+    /** Tailscale's own words when it does not take the address off: the person reads what is left. */
+    let refused = '';
+    const takeBack = async () => {
+      const taken = await takeOff(tailscale, dir).catch((problem: Error) => {
+        refused = `\n${problem.message}`;
+        return null;
+      });
+      off = taken ?? off;
+    };
+    if (onTailnet(good.domain)) {
+      try {
+        // Only to a Caddy that answers at its port again, and another program may have 443 by now.
+        if (back.code !== 0) throw new CliError('It does not run.');
+        await arrive(tailscale, dir, good, () => caddyReady(good, machine));
+        off = null;
+        led = `\nhttps://${good.domain} leads to it on your tailnet.`;
+      } catch {
+        if (await behind(good)) await takeBack();
+      }
+    } else {
+      // What is back has no Caddy at a port of the tailnet: nothing of this server may lead to one.
+      await takeBack();
+    }
+    if (off) {
+      const again = onTailnet(good.domain) ? ` This puts it back: ${command('up')}` : '';
+      led = `\nhttps://${off} is off your tailnet.${again}`;
+    }
     throw new CliError(
-      `${error.message.replace(AGAIN, '')}\n\n${
+      `${error.message.split(AGAIN)[0]}\n\n${
         back.code === 0
-          ? `Version ${was.version} is back, with the settings it had.`
-          : `Version ${was.version} did not start again:\n${lastLines(back.stderr)}`
-      }`,
+          ? `Version ${good.version} is back, with the settings it had.`
+          : `Version ${good.version} did not start again:\n${lastLines(back.stderr)}`
+      }${led}${refused}`,
     );
   }
 
@@ -496,10 +639,22 @@ async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Pro
     writeBundle(all, compose, around),
   );
   const address = addressOf(saved);
+  if (tailnet) {
+    await step(`Publishing ${address} on your tailnet`, ['caddy'], () =>
+      arrive(tailscale, dir, saved, () => caddyReady(saved, machine)),
+    );
+    off = null;
+  }
+  guard = null;
   await step(`Waiting for ${address}`, saved.domain ? ['caddy'] : ['api'], async () => {
     for (const end = around.now() + 120_000; around.now() < end; ) {
       if (await around.answers(`${address}/healthz`)) return;
       await around.sleep(3000);
+    }
+    if (tailnet) {
+      throw new CliError(
+        `The server runs, and ${address} does not answer on this machine. The first certificate can take some minutes: run this again then. If other machines of your tailnet do reach it, go on with: ${command('link')}`,
+      );
     }
     throw new CliError(
       saved.domain
@@ -514,6 +669,9 @@ async function bring(args: string[], io: Io, around: Around, locks: Lock[]): Pro
     say(
       `It answers on this machine alone: every agent here can use it. A team needs a domain, as sign-in links and keys must not travel over plain http: ${command('up')} --domain brain.example.com`,
     );
+  }
+  if (tailnet) {
+    say('It answers on your tailnet alone: every machine that connects needs Tailscale.');
   }
   if (saved.backup.kind === 'folder') {
     say(

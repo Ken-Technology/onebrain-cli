@@ -631,7 +631,7 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore --back', 
       `Another server still writes into the folder ${path}. Stop it and run this again, or restore from a copy of the backups: two servers must not share them.`,
     );
     expect(err).toContain('Nothing was changed.');
-    expect(out).toContain('so this waits 70 seconds before it looks again');
+    expect(out).toContain('so this waits 150 seconds before it looks again');
     // The server that is here was not even stopped.
     expect(calls().slice(1)).toEqual([...LOOK, ...LOOK]);
     expect({ named: named(), volume: volume(), files: contents() }).toEqual(before);
@@ -644,7 +644,7 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore --back', 
 
   it('waits for nothing when only the server that it stops can write there', async () => {
     const held = await both({ kind: 'folder', path: from });
-    const waits = 'so this waits 70 seconds';
+    const waits = 'so this waits 150 seconds';
     answers(...grows(two, [...two, '000000020000000000000031']), ...held);
     expect(await command('restore', '--back'), err).toBe(0);
     expect(out).not.toContain(waits);
@@ -669,6 +669,72 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore --back', 
     const { path } = settings(dir()).backup;
     expect(err).toContain(
       `Nobody can say whether another server writes into the folder ${path}: the disk is gone\nIf one does, stop it: two servers must not share them.\n`,
+    );
+  });
+
+  it('has up refuse a stopped server too whose backups another one took over', async () => {
+    holdServer();
+    const took = (now: string[], then: string[]) => answers(...grows(now, then));
+    const before = { volume: volume(), files: contents() };
+    // Restored on another machine since, onto line 2, and that server saves something.
+    took(two, [...two, '000000020000000000000031']);
+    expect(await command('up')).toBe(1);
+    const { path } = settings(dir()).backup;
+    expect(err).toContain(
+      `this step failed: Looking whether another server writes into its backups\nAnother server still writes into the folder ${path}. Stop it and run this again, or restore from a copy of the backups: two servers must not share them.`,
+    );
+    expect(out).toContain('so this waits 150 seconds before it looks again');
+    // Nothing was started, written or fetched.
+    expect(calls().slice(3)).toEqual([...LOOK, ...LOOK]);
+    expect({ volume: volume(), files: contents() }).toEqual(before);
+    expect(locks()).toEqual([]);
+    // That one is stopped by now.
+    took(two, two);
+    expect(await command('up'), err).toBe(0);
+    expect(err).toBe('');
+  });
+
+  it('has up start at once a server that no other can have taken over', async () => {
+    const held = holdServer();
+    const waits = 'so this waits 150 seconds';
+    // Nobody restored from there: the last line is its own.
+    answers();
+    expect(await command('up'), err).toBe(0);
+    expect(calls().filter((call) => LOOK.includes(call))).toEqual(LOOK);
+    expect(out).not.toContain(waits);
+    // It was stopped before its first full copy: nobody can have.
+    answers(['pgbackrest .* info$', { out: '[]' }]);
+    expect(await command('up'), err).toBe(0);
+    expect(`${out}${err}`).not.toMatch(/waits 150 seconds|Nobody can say/);
+    // One that runs is at work there already.
+    calls();
+    answers(...held);
+    expect(await command('up'), err).toBe(0);
+    expect(calls().filter((call) => LOOK.includes(call))).toEqual([]);
+  });
+
+  it('has up start at once a server whose own machine began the newer line', async () => {
+    const held = holdServer();
+    // A restore began line 2 here, and --back left it.
+    answers(...held);
+    writeFileSync(
+      join(dir(), 'settings.json'),
+      JSON.stringify({ ...settings(dir()), backup: { kind: 'folder', path: from } }),
+    );
+    expect(await run('--replace'), err).toBe(0);
+    answers(['repo-ls', stream(...two)], ...held);
+    expect(await command('restore', '--back'), err).toBe(0);
+    answers(['repo-ls', stream(...two)]);
+    expect(await command('up'), err).toBe(0);
+    expect(out).not.toContain('so this waits 150 seconds');
+  });
+
+  it('has up start a server also when its backups do not answer, and says so', async () => {
+    holdServer();
+    answers(['pgbackrest .* info$', { code: 1, err: 'the disk is gone' }]);
+    expect(await command('up'), err).toBe(0);
+    expect(err).toMatch(
+      /^Nobody can say whether another server writes into the folder .*: the disk is gone\nIf one does, stop it/,
     );
   });
 

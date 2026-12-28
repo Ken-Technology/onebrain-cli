@@ -5,6 +5,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -13,6 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -1200,6 +1202,31 @@ describe('what the hooks write', () => {
       { private: false, state: 'working' },
       { private: true, state: 'working' },
     ]);
+  });
+
+  // Neither is in a folder the line watches: only the look finds them.
+  it('is told at the next look of another branch and a private mark, in a git worktree', async () => {
+    const { root } = repository('main');
+    const tree = mkdtempSync(join(tmpdir(), 'onebrain-tree-'));
+    const entry = join(root, '.git', 'worktrees', 'side');
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(join(entry, 'commondir'), '../..\n');
+    writeFileSync(join(entry, 'gitdir'), `${join(tree, '.git')}\n`);
+    writeFileSync(join(tree, '.git'), `gitdir: ${entry}\n`);
+    const checkout = (name: string) =>
+      writeFileSync(join(entry, 'HEAD'), `ref: refs/heads/${name}\n`);
+    checkout('side');
+    start({ cwd: tree, waits: { look: 50 } });
+    await server.open();
+    const last = () => server.bodies(SESSIONS).at(-1);
+    expect(last()).toMatchObject({ repo: 'shop', branch: 'side', private: false });
+    checkout('feature/x');
+    await vi.waitFor(() => expect(last()).toMatchObject({ branch: 'feature/x', private: false }));
+    // Of the repository's own folder, which the worktree is a copy of.
+    setMark(home, realOf(root) as string, 'private');
+    await vi.waitFor(() => expect(last()).toMatchObject({ branch: 'feature/x', private: true }));
+    await pause(200);
+    expect(server.count(SESSIONS)).toBe(3);
   });
 
   it('closes the line at the next look when the folder was marked --never', async () => {

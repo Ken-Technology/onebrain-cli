@@ -19,9 +19,11 @@ import type { Io } from '../src/client.ts';
 import server from '../src/commands/server.ts';
 import { main } from '../src/main.ts';
 import { serverDir } from '../src/server/dir.ts';
+import { program } from '../src/server/program.ts';
 import type { Ask } from '../src/server/settings.ts';
 import { type Around, up } from '../src/server/up.ts';
 import { type Answer, CONNECT, cap, FAKE, GB, PAGE, WELL } from './support/fake-docker.ts';
+import { BOX, leads, onNet, SERVED, tailscaleCalls } from './support/fake-tailscale.ts';
 
 // `onebrain server up` against a `docker` that only writes down how it was called: the order of the
 // steps, what a second run keeps, and what each failure leaves behind.
@@ -767,9 +769,584 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     status(lines, { failing: null, searchIndex: lacks });
     expect(await other('status')).toBe(1);
     expect(out).toContain(`${lacks}\n`);
+    expect(out).toContain('The server then builds it within a day, or at once with: docker exec');
+    // What to do about its memory depends on the machine: here Docker has 8 GB, and later 2 more.
+    const short =
+      'The search index needs 0.7 GB of memory for 400,000 vectors, and a build may take 0.3 GB here.';
+    status(lines, { failing: null, searchIndex: short });
+    expect(await other('status')).toBe(1);
+    expect(out).toContain(
+      `${short}\nPostgres has all that this machine can spare, 3.6 GB. Give the machine more memory (8 GB is enough up to 9 million memories), then run npx @useonebrain/cli server up: it gives Postgres its share, and the server builds the index.\n`,
+    );
+    answers(
+      ['^info', { out: `${10 * GB} /var/lib/docker\n` }],
+      ['ps --all --format json', { out: lines }],
+      ['backup\\.json', { out: JSON.stringify({ failing: null, searchIndex: short }) }],
+    );
+    expect(await other('status')).toBe(1);
+    expect(out).toContain(
+      `${short}\nThis machine has room for it: npx @useonebrain/cli server up gives Postgres 5.0 GB in place of 3.6 GB, and the server then builds it.\n`,
+    );
+    // A person wrote the limit another way.
+    writeFileSync(
+      join(dir(), 'compose.yml'),
+      file('compose.yml').replace(/(?<=^ {2}postgres:\n[\s\S]*?mem_limit: )\d+m$/m, '2g'),
+    );
+    expect(await other('status')).toBe(1);
+    expect(out).toContain(
+      `${short}\nThis machine has room for it: npx @useonebrain/cli server up gives Postgres 5.0 GB, and the server then builds it.\n`,
+    );
+    const failed =
+      'The search index could not be built. The lines above this one in the log say why.';
+    status(lines, { failing: null, searchIndex: failed });
+    expect(await other('status')).toBe(1);
+    expect(out).toContain(`${failed}\nIts log: docker logs onebrain-backup-1\n`);
     status(JSON.stringify(all.slice(1)), { failing: null });
     expect(await other('status')).toBe(1);
     expect(out).toContain('postgres  not there');
+  });
+
+  const OFF = 'serve --https=443 --set-path=/ off';
+  const to = (port: number) => `serve --bg --https=443 http://127.0.0.1:${port}`;
+  const at = (port: number) => ({ 443: `http://127.0.0.1:${port}` });
+  /** What this run told Tailscale to change. */
+  const changes = () => tailscaleCalls(bin).filter((call) => call.startsWith('serve --'));
+  const CADDY_STARTS = 'up --detach --no-deps --remove-orphans backup caddy';
+  const CADDY_ANSWERS = `exec --no-TTY caddy wget -q -O /dev/null --header Host: ${BOX} http://127.0.0.1/healthz`;
+  /** What `up` wrote down of what it told Tailscale, or null when nothing of the server is there. */
+  const told = () =>
+    existsSync(join(dir(), 'tailnet.json')) ? JSON.parse(file('tailnet.json')) : null;
+  const note = (port: number) => ({ domain: BOX, port: 443, to: `http://127.0.0.1:${port}` });
+  /** A server's files without that note: it goes when the address does. */
+  const but = ({ 'tailnet.json': _, ...files }: Record<string, string>) => files;
+  /** Every call of the two as it was made: what ends a restore names no folder, as `calls` asks. */
+  const allCalls = () =>
+    readFileSync(join(bin, 'calls.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => (JSON.parse(line) as Call).args.join(' '));
+  /** `up` in a process of its own, killed while it waits for the images. */
+  const killedAtPull = async (...args: string[]) => {
+    answers(['pull', { hangs: true }]);
+    calls();
+    const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+    const cut = spawn(process.execPath, [entry, 'server', 'up', ...args], {
+      env,
+      detached: true,
+      stdio: 'ignore',
+    });
+    const ended = new Promise((done) => cut.once('exit', done));
+    await vi.waitFor(
+      () => expect(readFileSync(join(bin, 'calls.jsonl'), 'utf8')).toContain('"pull"'),
+      { timeout: 120_000, interval: 100 },
+    );
+    process.kill(-(cut.pid as number), 'SIGKILL');
+    await ended;
+    answers();
+    calls();
+  };
+  const NO_PORT: Answer = { code: 1, err: 'no container found for service "caddy"' };
+  const NO_MIGRATION: Answer = { code: 1, err: 'the migration did not run' };
+  /** The settings of a run that was cut off are on disk, and `kept` is what ran before it. */
+  const cutOff = (kept: Record<string, string>, written: Record<string, unknown>) => {
+    writeFileSync(join(dir(), 'settings.json'), JSON.stringify({ ...settings(), ...written }));
+    const files = { 'settings.json': { content: kept['settings.json'], secret: false } };
+    writeFileSync(join(dir(), 'before-update.json'), JSON.stringify(files));
+  };
+
+  it('tells Tailscale last: only once Caddy has its port of this machine and answers there', async () => {
+    // A server of this machine alone, whose API has port 8787 itself.
+    expect(await run(...ME), err).toBe(0);
+    calls();
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run('--domain', BOX), err).toBe(0);
+    const made = calls();
+    const where = (start: string) => made.findIndex((call) => call.startsWith(start));
+    expect(made.filter((call) => call.startsWith('tailscale serve --'))).toEqual([
+      `tailscale ${to(8787)}`,
+    ]);
+    for (const first of [
+      'run --rm --no-deps --no-TTY migrate',
+      'up --detach --no-deps --remove-orphans --force-recreate api worker',
+      CADDY_STARTS,
+      'port caddy 80',
+      CADDY_ANSWERS,
+    ]) {
+      expect(where(first), first).toBeGreaterThan(-1);
+      expect(where(first), first).toBeLessThan(where(`tailscale ${to(8787)}`));
+    }
+    expect(leads(bin)).toEqual(at(8787));
+    expect(file('compose.yml')).toContain('      - "127.0.0.1:8787:80"\n');
+    expect(file('compose.yml')).not.toContain(':8787:8787');
+    expect(out).toContain(
+      `Publishing https://${BOX} on your tailnet\nWaiting for https://${BOX}\n`,
+    );
+    expect(out).toContain(`runs at https://${BOX}.`);
+    expect(out).toContain('It answers on your tailnet alone');
+    expect(out).not.toContain('A team needs a domain');
+    // Again, as it is: the address stays where it is all the while.
+    tailscaleCalls(bin);
+    expect(await run(), err).toBe(0);
+    expect(changes()).toEqual([to(8787)]);
+
+    // Another port. The address is off before Caddy leaves the old one, and Docker never gives Caddy
+    // the new one: nothing is told to Tailscale, and the run says where that leaves the address.
+    answers(['port caddy 80$', NO_PORT]);
+    calls();
+    expect(await run('--port', '8790')).toBe(1);
+    expect(err).toContain('this step failed: Publishing');
+    expect(err).toContain('The caddy service was not ready after 2 minutes.');
+    expect(err).toContain(`\nhttps://${BOX} is not on your tailnet until then.`);
+    expect(out).toContain(`Took https://${BOX} off it, until Caddy answers at its port.`);
+    const stopped = calls();
+    expect(stopped.indexOf(`tailscale ${OFF}`)).toBeGreaterThan(-1);
+    expect(stopped.indexOf(`tailscale ${OFF}`)).toBeLessThan(
+      stopped.indexOf('run --rm --no-deps --no-TTY migrate'),
+    );
+    expect(changes()).toEqual([OFF]);
+    expect(leads(bin)).toEqual({});
+    // Nor when Caddy holds the port and does not answer for the name.
+    answers([' caddy wget ', { code: 1 }]);
+    expect(await run()).toBe(1);
+    expect(err).toContain(`\nhttps://${BOX} is not on your tailnet until then.`);
+    expect(changes()).toEqual([]);
+    answers();
+    expect(await run(), err).toBe(0);
+    expect(leads(bin)).toEqual(at(8790));
+
+    // The services do not start at the new port, which another program has.
+    answers(['--force-recreate', { code: 1, err: 'port is already allocated' }]);
+    expect(await run('--port', '8791')).toBe(1);
+    expect(err).toContain('Everything is left as it is.');
+    expect(err).toContain(`\nhttps://${BOX} is not on your tailnet until then.`);
+    expect(leads(bin)).toEqual({});
+    answers();
+    expect(await run(), err).toBe(0);
+    expect(leads(bin)).toEqual(at(8791));
+
+    // The API does not start, and Caddy stays at its port: the address stays too, and the run says so.
+    answers(['--force-recreate', { code: 1, err: 'no space left on device' }]);
+    expect(await run()).toBe(1);
+    expect(err).toContain(`\nhttps://${BOX} leads to the server on your tailnet, as before.`);
+    expect(leads(bin)).toEqual(at(8791));
+    answers();
+
+    // Nothing changes, and Caddy loses its port to another program as it starts again: the address
+    // that led there is taken back.
+    tailscaleCalls(bin);
+    answers(
+      ['port caddy 80$', { out: '127.0.0.1:8791\n', once: true }],
+      ['port caddy 80$', NO_PORT],
+      [CADDY_STARTS, { code: 1, err: 'port is already allocated' }],
+    );
+    expect(await run()).toBe(1);
+    expect(err).toContain(`\nhttps://${BOX} is not on your tailnet until then.`);
+    expect(changes()).toEqual([OFF]);
+    expect(leads(bin)).toEqual({});
+    answers();
+    expect(await run(), err).toBe(0);
+    expect(leads(bin)).toEqual(at(8791));
+  });
+
+  it('goes back to the address it had when an update fails, and says where it leads', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX, '--port', '8791'), err).toBe(0);
+    const before = contents();
+    // To another port: the old address is back once Caddy answers at the old port again.
+    tailscaleCalls(bin);
+    calls();
+    answers(['migrate$', NO_MIGRATION]);
+    expect(await run('--port', '8792')).toBe(1);
+    expect(err).toContain('is back, with the settings it had.');
+    expect(err).toContain(`\nhttps://${BOX} leads to it on your tailnet.`);
+    expect(err).not.toContain('is off your tailnet');
+    expect(changes()).toEqual([OFF, to(8791)]);
+    const back = calls();
+    expect(back.indexOf(`tailscale ${to(8791)}`)).toBeGreaterThan(
+      back.indexOf('up --detach --no-deps postgres api worker backup caddy'),
+    );
+    expect(back.indexOf(`tailscale ${to(8791)}`)).toBeGreaterThan(back.indexOf(CADDY_ANSWERS));
+    expect(leads(bin)).toEqual(at(8791));
+    expect(contents()).toEqual(before);
+    // The old Caddy does not get its port again: the address stays off, and the run says so.
+    answers(['migrate$', NO_MIGRATION], ['port caddy 80$', NO_PORT]);
+    expect(await run('--port', '8792')).toBe(1);
+    expect(err).toContain('is back, with the settings it had.');
+    expect(err).toContain(
+      `\nhttps://${BOX} is off your tailnet. This puts it back: npx @useonebrain/cli server up`,
+    );
+    expect(changes()).toEqual([OFF]);
+    expect(leads(bin)).toEqual({});
+    expect(contents()).toEqual(but(before));
+    answers();
+    expect(await run(), err).toBe(0);
+    expect(leads(bin)).toEqual(at(8791));
+    expect(contents()).toEqual(before);
+    // To this machine alone, where the API takes the port itself: off first, and back as above.
+    tailscaleCalls(bin);
+    answers(['migrate$', NO_MIGRATION]);
+    expect(await run('--domain', '')).toBe(1);
+    expect(err).toContain(`\nhttps://${BOX} leads to it on your tailnet.`);
+    expect(changes()).toEqual([OFF, to(8791)]);
+    expect(contents()).toEqual(before);
+    answers();
+    calls();
+    expect(await run('--domain', ''), err).toBe(0);
+    const moved = calls();
+    expect(moved.indexOf(`tailscale ${OFF}`)).toBeGreaterThan(-1);
+    expect(moved.indexOf(`tailscale ${OFF}`)).toBeLessThan(
+      moved.indexOf('up --detach --no-deps --remove-orphans --force-recreate api worker'),
+    );
+    expect(leads(bin)).toEqual({});
+    expect(file('compose.yml')).toContain('"127.0.0.1:8791:8787"');
+    // And from there to the tailnet: a migration that fails leaves Tailscale as it was, with nothing.
+    tailscaleCalls(bin);
+    answers(['migrate$', NO_MIGRATION]);
+    expect(await run('--domain', BOX)).toBe(1);
+    expect(err).toContain('is back, with the settings it had.');
+    expect(err).not.toContain('tailnet.');
+    expect(changes()).toEqual([]);
+    expect(leads(bin)).toEqual({});
+  });
+
+  it('reads from Tailscale what a change that was cut off left there, and repairs it', async () => {
+    expect(await run(...ME), err).toBe(0);
+    const alone = contents();
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run('--domain', BOX), err).toBe(0);
+    // The move to the tailnet was cut off: its settings are written, the address is there, and what
+    // ran last is the server of this machine alone, whose API has the port.
+    cutOff(alone, {});
+    tailscaleCalls(bin);
+    expect(await run('--domain', ''), err).toBe(0);
+    expect(tailscaleCalls(bin)).toEqual(['serve status --json', OFF]);
+    expect(leads(bin)).toEqual({});
+    expect(settings().domain).toBeNull();
+    expect(file('compose.yml')).toContain('"127.0.0.1:8787:8787"');
+    expect(await run(), err).toBe(0);
+    expect(tailscaleCalls(bin)).toEqual([]);
+
+    // The same, and the next run goes on to the tailnet. Docker says that Caddy is not at that port:
+    // the address is off until it is.
+    expect(await run('--domain', BOX), err).toBe(0);
+    cutOff(alone, {});
+    answers(['port caddy 80$', { ...NO_PORT, once: true }]);
+    tailscaleCalls(bin);
+    calls();
+    expect(await run(), err).toBe(0);
+    expect(changes()).toEqual([OFF, to(8787)]);
+    const made = calls();
+    expect(made.indexOf(`tailscale ${OFF}`)).toBeLessThan(
+      made.indexOf('run --rm --no-deps --no-TTY migrate'),
+    );
+    expect(made.indexOf(`tailscale ${to(8787)}`)).toBeGreaterThan(made.indexOf(CADDY_STARTS));
+    expect(leads(bin)).toEqual(at(8787));
+  });
+
+  it('goes back to the tailnet after a move away from it that was cut off', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    const net = contents();
+    // A move to a domain of its own was cut off before Tailscale heard of it: the address that still
+    // leads to the server is its own, and the way back to the tailnet is open.
+    cutOff(net, { domain: 'brain.acme.test' });
+    tailscaleCalls(bin);
+    expect(await run('--domain', BOX), err).toBe(0);
+    expect(changes()).toEqual([to(8787)]);
+    expect(leads(bin)).toEqual(at(8787));
+    // Another program has the address by now, at the port that the server is to move to: it is not
+    // the server's, and the run stops at its first look, before a file, an image or Postgres.
+    const theirs = { 443: 'http://127.0.0.1:9000' };
+    leads(bin, theirs);
+    tailscaleCalls(bin);
+    calls();
+    const there = contents();
+    expect(await run('--port', '9000')).toBe(1);
+    expect(err).toMatch(
+      /Looking at Tailscale\nPort 443 of .* leads to http:\/\/127\.0\.0\.1:9000 already/,
+    );
+    expect(calls().filter((call) => /^(pull|up|run --rm --no-deps) /.test(call))).toEqual([]);
+    expect(changes()).toEqual([]);
+    expect(leads(bin)).toEqual(theirs);
+    expect(contents()).toEqual(there);
+    // Nor is a port that only looks like the server's: nothing of this one ever was on the tailnet.
+    answers();
+    leads(bin, {});
+    expect(await run('--domain', 'brain.acme.test'), err).toBe(0);
+    onNet(bin, { 'serve status --json': { out: SERVED('http://127.0.0.1:8787') } });
+    tailscaleCalls(bin);
+    const apart = contents();
+    expect(await run('--domain', BOX)).toBe(1);
+    expect(err).toMatch(
+      /Looking at Tailscale\nPort 443 of .* leads to http:\/\/127\.0\.0\.1:8787 already/,
+    );
+    expect(changes()).toEqual([]);
+    expect(contents()).toEqual(apart);
+  });
+
+  it('takes the address off before it stops a server that a killed run left', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    await killedAtPull('--port', '8791');
+    // Killed before Tailscale heard of it: the address still leads to Caddy at the old port.
+    expect(leads(bin)).toEqual(at(8787));
+    expect(await run(), err).toBe(0);
+    const made = allCalls();
+    const where = (end: string) => made.findIndex((call) => call.endsWith(end));
+    const stops = made.indexOf('compose --project-name onebrain down --remove-orphans');
+    expect(stops).toBeGreaterThan(-1);
+    expect(where(`tailscale ${OFF}`)).toBeGreaterThan(-1);
+    expect(where(`tailscale ${OFF}`)).toBeLessThan(stops);
+    expect(where(`tailscale ${to(8791)}`)).toBeGreaterThan(where(CADDY_STARTS));
+    expect(leads(bin)).toEqual(at(8791));
+    expect(told()).toEqual(note(8791));
+  }, 300_000);
+
+  it.each([
+    ['another port', ['--port', '8791'], { domain: BOX, port: 8791 }],
+    ['a domain of its own', ['--domain', 'brain.acme.test'], { domain: 'brain.acme.test' }],
+    ['this machine alone', ['--domain', ''], { domain: null }],
+  ])(
+    'down takes the address off the tailnet after a change to %s that was cut off',
+    async (_, change, written) => {
+      onNet(bin, {}, { keeps: true, among: true });
+      expect(await run(...ME, '--domain', BOX), err).toBe(0);
+      const ran = settings();
+      await killedAtPull(...change);
+      // What it left: its own settings, the ones that ran before it, and the address as it was.
+      expect(settings()).toMatchObject(written);
+      const kept = JSON.parse(file('before-update.json'))['settings.json'].content;
+      expect(JSON.parse(kept)).toEqual(ran);
+      expect(told()).toEqual(note(8787));
+      expect(leads(bin)).toEqual(at(8787));
+      expect(await other('down'), err).toBe(0);
+      const made = allCalls();
+      const stops = made.findIndex((call) => call.endsWith('compose.yml down'));
+      expect(stops).toBeGreaterThan(-1);
+      expect(made.indexOf(`tailscale ${OFF}`)).toBeGreaterThan(-1);
+      expect(made.indexOf(`tailscale ${OFF}`)).toBeLessThan(stops);
+      expect(leads(bin)).toEqual({});
+      expect(told()).toBeNull();
+      // `up` puts it back only for the settings that still name it.
+      const again = written.domain === BOX ? ' until then' : '';
+      expect(out).toContain(` https://${BOX} is off your tailnet${again}. Start it again`);
+      // Once more: nothing of the server is there to take. And `up` ends where the change was to go.
+      tailscaleCalls(bin);
+      expect(await other('down'), err).toBe(0);
+      expect(changes()).toEqual([]);
+      expect(out).not.toContain('tailnet');
+      expect(await run(), err).toBe(0);
+      expect(leads(bin)).toEqual(written.domain === BOX ? at(8791) : {});
+    },
+    300_000,
+  );
+
+  it('leaves an address that another program was given at a port the server had', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    // A change of the port was cut off, and `down` took the server's address off. Since then another
+    // program is published at the port that the server had before.
+    cutOff(contents(), { port: 8791 });
+    expect(await other('down'), err).toBe(0);
+    expect(leads(bin)).toEqual({});
+    const theirs = at(8787);
+    leads(bin, theirs);
+    tailscaleCalls(bin);
+    const unsure =
+      /Port 443 of box\..* leads to http:\/\/127\.0\.0\.1:8787 on your tailnet, and nothing says that this server put it there: it is left as it is\./;
+    // The server cannot have the name while that is there, and takes nothing off to get it.
+    expect(await run()).toBe(1);
+    expect(err).toMatch(
+      /Looking at Tailscale\nPort 443 of .* leads to http:\/\/127\.0\.0\.1:8787 already/,
+    );
+    // Nor does a server that stops, or that moves to a domain of its own: each says what it left.
+    expect(await other('down'), err).toBe(0);
+    expect(err).toMatch(unsure);
+    expect(out).not.toContain('tailnet');
+    expect(await run('--domain', 'brain.acme.test'), err).toBe(0);
+    expect(out).toMatch(unsure);
+    expect(changes()).toEqual([]);
+    expect(leads(bin)).toEqual(theirs);
+    // From then on nothing of the server's was ever there, and Tailscale is not asked again.
+    tailscaleCalls(bin);
+    expect(await run(), err).toBe(0);
+    expect(tailscaleCalls(bin)).toEqual([]);
+  });
+
+  it('takes the address off the tailnet when the server stops, and up puts it back', async () => {
+    onNet(bin, {}, { keeps: true, among: true });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    calls();
+    expect(await other('down'), err).toBe(0);
+    expect(out).toBe(
+      `One Brain is stopped. Its data stays. https://${BOX} is off your tailnet until then. Start it again: npx @useonebrain/cli server up\n`,
+    );
+    const made = calls();
+    expect(made.indexOf(`tailscale ${OFF}`)).toBeGreaterThan(-1);
+    expect(made.indexOf(`tailscale ${OFF}`)).toBeLessThan(made.indexOf('down'));
+    expect(leads(bin)).toEqual({});
+    expect(await run(), err).toBe(0);
+    expect(leads(bin)).toEqual(at(8787));
+    // Tailscale refuses: the server stops all the same, and the person reads what is left.
+    onNet(bin, { [OFF]: { code: 1, err: 'serve config denied\n' } }, { keeps: true, among: true });
+    calls();
+    expect(await other('down'), err).toBe(0);
+    expect(err).toMatch(
+      /may still be on your tailnet[\s\S]*serve config denied[\s\S]*This takes it off: tailscale serve --https=443 --set-path=\/ off\n$/,
+    );
+    expect(err).toContain(
+      `Tailscale did not take https://${BOX} off your tailnet, where it leads to http://127.0.0.1:8787:\n`,
+    );
+    expect(out).not.toContain('tailnet');
+    expect(calls()).toContain('down');
+    // Another program's address on that port is not the server's to take.
+    onNet(bin, { 'serve status --json': { out: SERVED('http://127.0.0.1:3000') } });
+    tailscaleCalls(bin);
+    expect(await other('down'), err).toBe(0);
+    expect(tailscaleCalls(bin)).toEqual(['serve status --json']);
+    // The server wrote down that its address is there, and this user finds no tailscale to ask: the
+    // person reads that too, and what was written stays for the next command.
+    onNet(bin, {}, { keeps: true, among: true });
+    leads(bin, {});
+    expect(await run(), err).toBe(0);
+    rmSync(join(bin, 'tailscale'));
+    expect(await other('down'), err).toBe(0);
+    expect(err).toMatch(/may still be on your tailnet[\s\S]*Tailscale does not say what it serves/);
+    expect(told()).toEqual(note(8787));
+    expect(leads(bin)).toEqual(at(8787));
+  });
+
+  it('ends a program that gives no answer, and says so in the place of waiting for good', async () => {
+    // A busy machine takes its time to start a process: the limit here is far above that.
+    const waits = 'process.stderr.write("open this link\\n"); setTimeout(() => {}, 60_000)';
+    const waited = await program(process.execPath, process.env, 3000)('-e', waits);
+    expect(waited.code).toBe(124);
+    expect(waited.stderr).toMatch(/(^|\n).* gave no answer within 3 seconds\.$/);
+    const node = program(process.execPath, process.env);
+    expect(await node('-e', 'process.exit(3)')).toMatchObject({ code: 3 });
+    expect(await program(join(bin, 'not-here'), process.env)()).toMatchObject({ code: 127 });
+  }, 300_000);
+
+  it('takes the address off the tailnet for a domain of its own, and nothing else', async () => {
+    const off = 'serve --https=443 --set-path=/ off';
+    const served = { 'serve status --json': { out: SERVED('http://127.0.0.1:8787') } };
+    // Another program's path on that port, served for good, is in nobody's way.
+    const files = { Handlers: { '/files': { Proxy: 'http://127.0.0.1:3000' } } };
+    const beside = JSON.stringify({
+      TCP: { 443: { HTTPS: true } },
+      Web: { [`${BOX}:443`]: files },
+    });
+    onNet(bin, { 'serve status --json': { out: beside } });
+    expect(await run(...ME, '--domain', BOX), err).toBe(0);
+    const before = contents();
+    tailscaleCalls(bin);
+    // Caddy could not have the port then: the server stays as it was, with its address.
+    onNet(bin, { ...served, [off]: { code: 1, err: 'serve config denied\n' } });
+    expect(await run('--domain', 'brain.acme.test')).toBe(1);
+    expect(err).toMatch(/serve config denied\n.*sudo tailscale set --operator=\$USER/);
+    expect(err).toMatch(/Version .* is back, with the settings it had\./);
+    expect(contents()).toEqual(before);
+    tailscaleCalls(bin);
+    // Nor may it stay behind when Tailscale only does not run now: it would be back after a restart.
+    onNet(bin, { 'serve status --json': { code: 1, err: 'failed to connect\n' } });
+    expect(await run('--domain', 'brain.acme.test')).toBe(1);
+    expect(err).toMatch(
+      /Tailscale does not say what it serves\. Is it running\?\nfailed to connect/,
+    );
+    expect(contents()).toEqual(before);
+    tailscaleCalls(bin);
+    // Another program has the port by now.
+    onNet(bin, { 'serve status --json': { out: SERVED('http://127.0.0.1:3000') } });
+    answers(['migrate$', { code: 1, err: 'the migration did not run' }]);
+    expect(await run('--domain', 'brain.acme.test')).toBe(1);
+    expect(contents()).toEqual(but(before));
+    answers();
+    expect(await run('--domain', 'brain.acme.test'), err).toBe(0);
+    expect(tailscaleCalls(bin).filter((call) => call.startsWith('serve --'))).toEqual([]);
+    // A change that was cut off half way: the new domain is in the settings already.
+    writeFileSync(
+      join(dir(), 'before-update.json'),
+      JSON.stringify({ 'settings.json': { content: before['settings.json'], secret: false } }),
+    );
+    writeFileSync(join(dir(), 'tailnet.json'), before['tailnet.json'] as string);
+    onNet(bin, served);
+    expect(await run(), err).toBe(0);
+    expect(tailscaleCalls(bin)).toEqual(['serve status --json', off]);
+    expect(await run(), err).toBe(0);
+    expect(tailscaleCalls(bin)).toEqual([]);
+  });
+
+  it('stops before anything is made when the tailnet cannot have it', async () => {
+    const refused = async (says: RegExp) => {
+      expect(await run(...ME, '--domain', BOX)).toBe(1);
+      expect(err).toMatch(says);
+      expect(out).not.toMatch(PRIVATE_KEY);
+      expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+    };
+    await refused(/Tailscale does not run on this machine/); // there is none
+    onNet(bin, { 'status --json': { out: '{"BackendState":"NeedsLogin","Self":{}}' } });
+    await refused(/Tailscale does not run on this machine/);
+    const name = 'other.example-net.ts.net';
+    const other = { BackendState: 'Running', Self: { DNSName: `${name}.` }, CertDomains: [name] };
+    onNet(bin, { 'status --json': { out: JSON.stringify(other) } });
+    await refused(/This machine is other\.example-net\.ts\.net on its tailnet, and not box\./);
+    const without = { BackendState: 'Running', Self: { DNSName: `${BOX}.` }, CertDomains: null };
+    onNet(bin, { 'status --json': { out: JSON.stringify(without) } });
+    await refused(/HTTPS Certificates/);
+    const there = SERVED('http://127.0.0.1:3000');
+    // Served for good, by a `tailscale serve` that runs in a terminal, and as a raw forward.
+    for (const one of [there, `{"Foreground":{"a-session":${there}}}`]) {
+      onNet(bin, { 'serve status --json': { out: one } });
+      await refused(/Port 443 of .* leads to http:\/\/127\.0\.0\.1:3000 already/);
+    }
+    // Another program at the port that is to be the server's, and a path that Funnel opens.
+    onNet(bin, { 'serve status --json': { out: SERVED('http://127.0.0.1:8787') } });
+    await refused(/leads to http:\/\/127\.0\.0\.1:8787 already/);
+    const open = JSON.stringify({ AllowFunnel: { [`${BOX}:443`]: true } });
+    onNet(bin, { 'serve status --json': { out: open } });
+    await refused(/Tailscale Funnel opens port 443 of box\..* to the internet/);
+    const forward = JSON.stringify({ TCP: { 443: { TCPForward: '127.0.0.1:22' } } });
+    onNet(bin, { 'serve status --json': { out: forward } });
+    await refused(/leads to tcp:\/\/127\.0\.0\.1:22 already.* tailscale serve --tcp=443 off/);
+    // A `tailscale funnel` or `serve` that a terminal holds open on another path of the port.
+    const elsewhere = {
+      TCP: { 443: { HTTPS: true } },
+      Web: { [`${BOX}:443`]: { Handlers: { '/files': { Proxy: 'http://127.0.0.1:3000' } } } },
+    };
+    const session = (more: object) =>
+      JSON.stringify({ Foreground: { one: { ...elsewhere, ...more } } });
+    onNet(bin, {
+      'serve status --json': { out: session({ AllowFunnel: { [`${BOX}:443`]: true } }) },
+    });
+    await refused(/Tailscale Funnel opens port 443 of box\..* to the internet/);
+    onNet(bin, { 'serve status --json': { out: session({}) } });
+    await refused(
+      /A tailscale serve that runs in a terminal has port 443 of box\..*End it, then run this again\./,
+    );
+    expect(tailscaleCalls(bin).filter((call) => call.startsWith('serve --'))).toEqual([]);
+  });
+
+  it('says so when Tailscale answers something that is not what it serves', async () => {
+    for (const call of ['status --json', 'serve status --json']) {
+      onNet(bin, { [call]: { out: 'Warning: client version != tailscaled server version\n{' } });
+      expect(await run(...ME, '--domain', BOX)).toBe(1);
+      expect(err).toMatch(/Tailscale answers something that this command cannot read/);
+      expect(existsSync(join(dir(), 'secrets.json'))).toBe(false);
+    }
+  });
+
+  it('says how this user may publish, and leaves a server that the same command finishes', async () => {
+    onNet(bin, {
+      'serve status --json': { out: 'null' },
+      'serve --bg --https=443 http://127.0.0.1:8787': { code: 1, err: 'serve config denied\n' },
+    });
+    expect(await run(...ME, '--domain', BOX)).toBe(1);
+    expect(err).toMatch(/serve config denied\n.*sudo tailscale set --operator=\$USER/);
+    onNet(bin);
+    expect(await run(), err).toBe(0);
+    around.answers = async () => false;
+    expect(await run()).toBe(1);
+    expect(err).toContain('The first certificate can take some minutes');
   });
 
   it('starts from the npm command, and says what it can do', () => {

@@ -1,8 +1,9 @@
-import { CliError } from '../client.ts';
+import { CliError, type Io } from '../client.ts';
 import { placeOf } from './bundle.ts';
 import { must, type Run } from './docker.ts';
 import type { Saved } from './settings.ts';
 import type { BackupTarget } from './templates.ts';
+import type { Around } from './up.ts';
 
 // What pgBackRest holds: full copies of the database, and the stream of changes in pieces of 16 MB.
 //
@@ -44,6 +45,9 @@ export const newestLine = ({ pieces }: Backup) => lineOf(pieces.at(-1) ?? '00000
 export const endOf = ({ pieces }: Backup, line: number) =>
   pieces.findLast((piece) => lineOf(piece) === line) ?? '';
 
+/** A place without a finished copy: nobody can have restored a server from there. */
+export class NoCopy extends CliError {}
+
 /** How many pieces there are up to this one, on whatever line. '' is none. */
 export const piecesUpTo = (piece: string) =>
   Number.parseInt(piece.slice(8, 16) || '0', 16) * 256 +
@@ -76,7 +80,7 @@ export async function lookAt(
   }
   const copies = stanza?.backup ?? [];
   if (!copies.length) {
-    throw new CliError(`There is no finished copy of the database in ${placeOf(place)}.`);
+    throw new NoCopy(`There is no finished copy of the database in ${placeOf(place)}.`);
   }
   const files = await ask('--recurse', 'repo-ls', 'archive/onebrain');
   const pieces = files.match(/\b[0-9A-F]{24}(?=-)|\b[0-9A-F]{8}(?=\.history\b)/g) ?? [];
@@ -84,10 +88,69 @@ export async function lookAt(
 }
 
 /**
- * The line that was written at a moment, and whether another was after that. A line is in the list
- * twice when a server went on with it after `restore --back`.
+ * A server sends its changes once a minute (archive_timeout), and one that nobody uses a sign of life
+ * (deploy/selfhost/onebrain-backup). That one looks once a minute whether it is time, so just after
+ * another piece it takes up to two: looks this far apart see a server that runs.
  */
-export function lineAt(moment: number, backup: Backup, lines: Saved['lines']) {
+const QUIET = 150_000;
+
+/**
+ * Whether another server sends changes to a backup, by a second look. `seen` is the first one, from when
+ * the server of this machine did not write there any more. Or it may, on the line `own`.
+ */
+export async function isShared(
+  { at, pieces }: Backup,
+  look: () => Promise<Backup>,
+  say: (line: string) => void,
+  around: Around,
+  own?: number,
+): Promise<boolean> {
+  const wait = at + QUIET - around.now();
+  if (wait > 0) {
+    say(
+      `  A server sends something every two minutes at the latest, so this waits ${Math.ceil(wait / 1000)} seconds before it looks again.`,
+    );
+    await around.sleep(wait);
+  }
+  const known = new Set(pieces);
+  return (await look()).pieces.some((one) => !known.has(one) && lineOf(one) !== own);
+}
+export const shared = (place: Parameters<typeof placeOf>[0]) =>
+  new CliError(
+    `Another server still writes into ${placeOf(place)}. Stop it and run this again, or restore from a copy of the backups: two servers must not share them.`,
+  );
+
+/**
+ * Before a server that is stopped starts again: throws when another one took its backups over and
+ * writes there. Whoever restores from there begins a line after all others, so when there is none after
+ * `newest`, the last one that this server knows of, nobody did, and there is nothing to wait for.
+ */
+export async function mustNotShare(
+  place: Parameters<typeof placeOf>[0],
+  compose: Run,
+  { newest, own }: { newest: number; own?: number | undefined },
+  { stdout, stderr }: Pick<Io, 'stdout' | 'stderr'>,
+  around: Around,
+): Promise<void> {
+  const look = () => lookAt(place, compose, around.now);
+  let other: boolean;
+  try {
+    const seen = await look();
+    if (newestLine(seen) <= newest) return;
+    other = await isShared(seen, look, (line) => stdout(`${line}\n`), around, own);
+  } catch (error) {
+    if (!(error instanceof CliError)) throw error;
+    if (error instanceof NoCopy) return;
+    stderr(
+      `Nobody can say whether another server writes into ${placeOf(place)}: ${error.message}\nIf one does, stop it: two servers must not share them.\n`,
+    );
+    return;
+  }
+  if (other) throw shared(place);
+}
+
+/** When each line was in use, the first one first: all the backup's lines, also one no bundle knows of. */
+function usesOf(backup: Backup, lines: Saved['lines']) {
   const newest = newestLine(backup);
   const began = [{ line: 1, since: 0 }, ...(lines ?? []).filter(({ line }) => line <= newest)];
   for (let line = 2; line <= newest; line++) {
@@ -96,7 +159,15 @@ export function lineAt(moment: number, backup: Backup, lines: Saved['lines']) {
     const first = backup.copies.find(({ archive }) => lineOf(archive.start) === line);
     began.push({ line, since: first ? first.timestamp.start * 1000 : Number.MAX_VALUE });
   }
-  began.sort((one, other) => one.since - other.since);
+  return began.sort((one, other) => one.since - other.since);
+}
+
+/**
+ * The line that was written at a moment, and whether another was after that. A line is in the list
+ * twice when a server went on with it after `restore --back`.
+ */
+export function lineAt(moment: number, backup: Backup, lines: Saved['lines']) {
+  const began = usesOf(backup, lines);
   const at = began.findLastIndex(({ since }) => since <= moment);
   return { line: began[at]?.line ?? 1, ended: at < began.length - 1 };
 }
@@ -187,6 +258,25 @@ export function leftOut(line: number, found: Line[]): Line[] {
   return found.filter((one) => {
     if (one.line === line || one.end === 0) return false;
     return one.end === null || one.place >= (from?.get(one.line)?.place ?? '');
+  });
+}
+
+/**
+ * Of those, the lines whose server still saved something after another line had come into use before
+ * `moment`: two servers wrote into the backup at once, and `lineAt` takes the one that began later.
+ */
+export function besides(
+  taken: number,
+  moment: number,
+  backup: Backup,
+  lines: Saved['lines'],
+  found: Line[],
+): Line[] {
+  const uses = usesOf(backup, lines);
+  return leftOut(taken, found).filter(({ line, end }) => {
+    if (end === null) return false; // nothing says when that was
+    const next = uses[uses.findLastIndex((use) => use.line === line && use.since <= end) + 1];
+    return next !== undefined && next.since < end && next.since <= moment;
   });
 }
 

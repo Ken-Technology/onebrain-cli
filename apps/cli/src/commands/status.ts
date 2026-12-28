@@ -48,6 +48,10 @@ const sameServer = (a: string, b: string) =>
   URL.canParse(b) &&
   new URL(a).href.replace(/\/+$/, '') === new URL(b).href.replace(/\/+$/, '');
 
+/** Said in the place of what the server would tell a key that may read. */
+const NEEDS_READ =
+  'This key may not read, so what the server needs and your machines are not shown.';
+
 const minute = (at: string) => `${at.slice(0, 16).replace('T', ' ')} UTC`;
 const day = (at: string) => at.slice(0, 10);
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
@@ -75,6 +79,22 @@ function whyNot(error: unknown, keyed: boolean): string {
     return 'the server cannot be reached.';
   }
   return 'the server did not answer as One Brain does. Check the address, and that no wifi login page is in the way.';
+}
+
+/**
+ * That device.json names a workspace this machine's key is not for, as after a mistake by hand or by a setup
+ * script: the server knows the key and refuses the workspace. What is said meanwhile is said to no team, so
+ * it never goes, also once the name is right: the person has to know that now. Null: it is not that.
+ */
+async function wrongWorkspace(io: Io, named: string): Promise<string | null> {
+  try {
+    const { api } = await io.client({ needWorkspace: false, fetch: bounded });
+    const own = (await api.GET('/v1/device')).data?.workspace;
+    if (typeof own !== 'string' || own === named) return null;
+    return `~/.config/onebrain/device.json names the workspace ${named}, and this machine's key is for ${own}. What a session says until that is put right, and to the end of the turn it is in then, is never sent, also not afterwards: write ${own} there, or connect this machine again.`;
+  } catch {
+    return null; // the server does not say it now
+  }
 }
 
 /** Why the sender stopped for good, by the status code that stopped it (capture/sync.ts). */
@@ -189,7 +209,7 @@ function machineLines(machines: Machine[], thisOne: string | null): string[] {
 
 export default {
   name: 'status',
-  describe: `Show whether One Brain works here: what this machine is connected to, its last capture and what waits to be sent, what on the server needs a person, and the machines that act for you, new ones marked. Exit 0 when all is fine, 1 when something needs a person.\n\n${USAGE}`,
+  describe: `Show whether One Brain works here: what this machine is connected to, its last capture and what waits to be sent, what on the server needs a person, and the machines that act for you, new ones marked. Exit 0 when all is fine, 1 when something needs a person, or when the key may not read and nobody can tell.\n\n${USAGE}`,
   run: async (args, io) => {
     let json = false;
     try {
@@ -212,6 +232,8 @@ export default {
     let server: Status | null = null;
     let failure: string | null = null;
     let refused = false;
+    /** The server took the key, in this workspace, and does not tell it how the server is. */
+    let mayNotRead = false;
     let signedOut = '';
     try {
       const client = await io.client({ fetch: bounded });
@@ -220,8 +242,15 @@ export default {
     } catch (error) {
       // The command was called wrong, such as with another workspace's --workspace: its own exit 2.
       if (error instanceof CliError && error.exitCode === 2) throw error;
+      mayNotRead =
+        workspace !== null && error instanceof ApiError && error.code === 'insufficient_scope';
       if (error instanceof SignedOut) signedOut = error.message;
-      else failure = oneLine(whyNot(error, keyed));
+      else if (!mayNotRead) {
+        const isRefused =
+          keyed && error instanceof ApiError && error.status === 404 && isOwn(404, { error });
+        const wrong = isRefused ? await wrongWorkspace(io, device.workspace) : null;
+        failure = oneLine(wrong ?? whyNot(error, keyed));
+      }
       // Its word on the key now, or the last one the sender met: connect may need a new link then.
       refused =
         (error instanceof ApiError && error.status === 401 && isOwn(401, { error })) ||
@@ -231,15 +260,18 @@ export default {
     const name = (keyed && server?.machines.find((one) => one.id === device.agentId)?.name) || null;
     // Connected is what the server said just now, not what this machine has saved.
     const connected =
-      workspace === null || server === null
+      workspace === null || (server === null && !mayNotRead)
         ? null
         : { url, workspace, machine: keyed ? name : null, key: keyed };
     const ok = connected !== null && capture.stopped === null && server?.ok === true;
 
     if (json) {
       const notConnected = failure === null ? {} : { notConnected: { url, why: failure } };
+      const notShown = mayNotRead ? { serverNotShown: NEEDS_READ } : {};
       const captured = missing.length === 0 ? capture : { ...capture, notSetUp: missing };
-      io.stdout(`${printedJson({ ok, connected, ...notConnected, capture: captured, server })}\n`);
+      io.stdout(
+        `${printedJson({ ok, connected, ...notConnected, capture: captured, server, ...notShown })}\n`,
+      );
       return ok ? 0 : 1;
     }
     const lines: string[] = [];
@@ -267,6 +299,7 @@ export default {
     if (why && why.mark !== 'private') {
       lines.push(oneLine(refusal(why, 'In this folder the hooks ask One Brain nothing')));
     }
+    if (mayNotRead) lines.push(NEEDS_READ);
     if (server?.ok) lines.push('The server: all is fine.');
     else if (server) {
       lines.push(

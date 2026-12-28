@@ -1,14 +1,15 @@
+import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { parseHookEvent } from '../agents/files.ts';
 import { type ClientName, clients } from '../agents/index.ts';
 import { handleHook, isShared, PRIVATE, SHARED } from '../commands/init.ts';
-import { hasOthers } from './connection.ts';
+import { hasOthers, isOlder, notedAs } from './connection.ts';
 import { desktopCaptures } from './desktop.ts';
 import { whyPrivate } from './private.ts';
 import { isOf, noteStart, sessionStart } from './start.ts';
 import { readSession } from './state.ts';
 import { isOff } from './switch.ts';
-import type { Target } from './target.ts';
+import { liveFile, type Target } from './target.ts';
 
 /**
  * The hook that sends sessions runs at their end where `onebrain init` wrote it. So the two that print
@@ -25,13 +26,16 @@ export async function noteEarly(
   input: string,
   io: Parameters<typeof handleHook>[1],
   target: Target,
+  /** Starts the sender of a fork. A test gives its own. */
+  startSender?: Parameters<typeof handleHook>[2],
 ): Promise<void> {
   const options = { hook: { type: 'string' } } as const;
   const name = parseArgs({ args, options, strict: false }).values.hook as ClientName;
   const client = clients[name];
   const session = client?.readHook(input);
   if (!session) return;
-  const { transcriptPath: path, cwd = io.cwd } = session;
+  const { cwd = io.cwd } = session;
+  const path = notedAs(io, target, name, session.transcriptPath);
   if (isOf(sessionStart(io.home, path), target)) return; // at an earlier prompt
   const { inCursor, isFork, goesOn, folders } = parseHookEvent(input);
   // As in handleHook: Cursor runs Claude Code's hooks too, and the desktop app sends some sessions itself.
@@ -47,13 +51,25 @@ export async function noteEarly(
   // forked. Of Gemini CLI no such file is known, and Cursor has no hook at a prompt.
   const mayGoOn = goesOn || (name === 'claude-code' && args[0] === 'recall');
   const known = readSession(io.home, path);
+  // A build before 0.3.0 noted the key and no connection: by the key it is another sign-in's too.
   const isTheirs = known
-    ? Boolean(known.connection) && known.connection !== target.connection
+    ? known.connection === undefined
+      ? !isOlder(known, target)
+      : Boolean(known.connection) && known.connection !== target.connection
     : hasOthers(io.home, target);
   if (isTheirs || !isPrivate) {
     noteStart(io.home, target, { client: name, path, isCopy: isFork, goesOn: mayGoOn });
   }
-  if (!isTheirs) return;
+  // One that this sign-in took up again without a hook is noted as a start of it too, and so is a fork: its
+  // file will start with the text of another session. Before the connection has begun its start says so.
+  const isOurs = known?.target === target.id;
+  const isBegun =
+    Boolean(target.connection) && existsSync(liveFile(io.home, target.connection ?? ''));
+  const isNewFork = isFork && !known && isBegun;
+  if (!isTheirs && !(known?.taken && isOurs) && !isNewFork) return;
   const none = () => null;
-  await handleHook([name, isShared(sends) ? SHARED : PRIVATE], io, none, none, input);
+  // A fork's sender starts now: only what its file holds when a sender first sees it counts as the other
+  // session's, and after onebrain init alone the next hook that starts one is the session's end.
+  const flags = [name, isShared(sends) ? SHARED : PRIVATE];
+  await handleHook(flags, io, isNewFork ? startSender : none, none, input);
 }

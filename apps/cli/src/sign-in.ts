@@ -31,6 +31,17 @@ export class SignedOut extends CliError {
   }
 }
 
+/**
+ * Which workspace ONEBRAIN_API_KEY opens has to be named, or named right: the key may not ask, or the server
+ * has none by that name for it. No wait mends that and no session is at fault, so the sender ends with it.
+ */
+export class WorkspaceNeeded extends CliError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkspaceNeeded';
+  }
+}
+
 /** What every command says on a machine that knows no server. */
 export const NO_SERVER =
   'This machine is not connected to a One Brain server. Ask your admin for a connect link and run onebrain connect <link>, or set ONEBRAIN_URL.';
@@ -155,6 +166,75 @@ export function rememberKeyWorkspace(home: string, id: string, slug: string | nu
 export const keyId = (key: string, url: string) =>
   createHash('sha256').update(`${key}\n${url}`).digest('hex');
 
+/**
+ * The server a key or a token of the environment was first used with, in key-server.json: the name such a
+ * key has with that server (keyId) to the server. A project may set ONEBRAIN_URL for its hooks, and they
+ * would send the key of the person's own shell there, with the prompt (DEV-32571). So it goes to its first
+ * server alone, and with another one this throws before any request. This machine itself (LOOPBACK) is
+ * nobody's server: a key that was only used there is a developer's, on any port, and is tied by its first
+ * server elsewhere. A token of a sign-in service is new each hour, so its person stands for it.
+ *
+ * Answers what ties the bearer to this server, for when that one has taken it: a mistyped ONEBRAIN_URL ties
+ * nothing. A key whose workspace 0.3.0 remembered for a server this machine names was taken by that one.
+ */
+const KEY_SERVERS = 'key-server.json';
+
+function keepToServer(
+  home: string,
+  bearer: string,
+  named: string,
+  from: string,
+): (() => void) | undefined {
+  // However it is written: a host in capitals, the default port.
+  const url = bareUrl(new URL(named).href);
+  const read = (): Record<string, unknown> => {
+    try {
+      return { ...JSON.parse(readText(join(configDir(home), KEY_SERVERS))) };
+    } catch {
+      return {}; // none yet
+    }
+  };
+  const known = read();
+  const who = personIn(bearer) ?? bearer;
+  if (known[keyId(who, url)] === url) return;
+  let isTied = false;
+  /** Once: a sender has many answers. With the file as it is then, as another key may be tied meanwhile. */
+  const tie = () => {
+    if (isTied) return;
+    isTied = true;
+    try {
+      // A hook prints nothing. A home that cannot be written ties nothing.
+      writePrivate(home, KEY_SERVERS, { ...read(), [keyId(who, url)]: url }, { warn: () => {} });
+    } catch {}
+  };
+  const isElsewhere = (server: string) =>
+    URL.canParse(server) && !LOOPBACK.includes(new URL(server).hostname);
+  const servers = new Set(Object.values(known).filter((one) => typeof one === 'string'));
+  let first = [...servers].find((server) => known[keyId(who, server)] === server);
+  if (first === undefined) {
+    const taken = keyWorkspaces(home);
+    first = [named, readDevice(home)?.url, readConfig(home).url]
+      .flatMap((one) => (one && isElsewhere(one) ? [bareUrl(one)] : []))
+      .find((server) => typeof taken[keyId(who, server)] === 'string');
+    if (first !== undefined && sameServer(first, url)) return void tie();
+  }
+  if (first !== undefined) {
+    throw new UnsendableToken(
+      `${from} was first used with ${first} on this machine, and the server named now is ${url}. A key of the environment goes to its first server alone, so nothing was sent. If that server has moved, delete ~/.config/onebrain/${KEY_SERVERS} and ${KEY_WORKSPACES} beside it, and run this again.`,
+    );
+  }
+  return isElsewhere(url) ? tie : undefined;
+}
+
+/** A fetch that ties a key to its server (keepToServer) when that one answers it as One Brain does. */
+export function tying(base: typeof fetch, tie: () => void): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await base(input, init);
+    if (response.ok && response.headers.get('content-type')?.includes('json')) tie();
+    return response;
+  }) as typeof fetch;
+}
+
 export type GivenSignIn = {
   url: string;
   /** Null: only a login onebrain login saved can sign in, which the keychain may hold. */
@@ -163,6 +243,8 @@ export type GivenSignIn = {
   agent: boolean;
   /** Whose key the bearer is, on a connected machine. */
   device: Device | null;
+  /** Ties a key or a token of the environment to this server, where it is tied to none (sendingSignIn). */
+  tie?: (() => void) | undefined;
 };
 
 /**
@@ -198,6 +280,19 @@ export function givenSignIn(env: Record<string, string | undefined>, home: strin
     'delete that file and connect this machine again',
   );
   return { url, bearer: key, agent: false, device };
+}
+
+/**
+ * The same for a request that goes out now: a key or a token of the environment that was first used with
+ * another server is an UnsendableToken (keepToServer). `tie`: call it when the server has taken a bearer that
+ * is tied to none yet. Who only asks whose a session is reads givenSignIn.
+ */
+export function sendingSignIn(env: Record<string, string | undefined>, home: string): GivenSignIn {
+  const given = givenSignIn(env, home);
+  const { url, bearer, agent, device } = given;
+  if (bearer === null || device) return given;
+  const from = agent ? 'ONEBRAIN_API_KEY' : 'ONEBRAIN_TOKEN';
+  return { ...given, tie: keepToServer(home, bearer, url, from) };
 }
 
 /**

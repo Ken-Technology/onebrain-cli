@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -95,7 +96,7 @@ async function start(client: Name, env: Record<string, string> = {}) {
   await ask('tools/list');
   const call = async (name: string, args: object = {}) =>
     (await ask('tools/call', { name, arguments: args })).result.content.map(({ text }) => text);
-  return { hello: hello.result, call, list: () => ask('tools/list') };
+  return { hello: hello.result, call, list: () => ask('tools/list'), child };
 }
 
 const ON = ['search', 'message'];
@@ -195,18 +196,39 @@ describe('where messages are off', () => {
 });
 
 describe('on a machine without the message hooks', () => {
+  /** The folder in which `onebrain mcp` asks the hooks of Claude Code, and nothing in it. */
+  const ASKED = ['mail', 'mail/claude-code', 'mail/claude-code/s-1'];
+
   it.each(Object.keys(CLIENTS) as Name[])(
     '`onebrain mcp` in %s takes no message, and says once what brings them',
     async (client) => {
       server.list(...ON);
       server.send(mailOf('Which port?', { kind: 'question', wake: true }));
-      const { hello, call } = await start(client);
+      const { hello, call, child } = await start(client);
       await pause(1_500);
       expect(await call('search')).toEqual(['{"sent":"p3xq"}', TELL]);
       expect(await call('search')).toEqual(['{"sent":"p3xq"}']);
-      expect([asked(), files(), hello.capabilities]).toEqual([[], [], { tools: {} }]);
+      // Claude Code's hooks can be where no settings file shows them: they are asked, in a folder.
+      const made = client === 'claude-code' ? ASKED : [];
+      expect([asked(), files().sort(), hello.capabilities]).toEqual([[], made, { tools: {} }]);
+      // No hook answered: it goes with the session, and no hook of another session finds it.
+      child.stdin.end();
+      await new Promise((resolve) => child.once('close', resolve));
+      expect(files()).toEqual([]);
     },
   );
+
+  it('leaves the folders that `onebrain connect` made when it takes its own away', async () => {
+    server.list(...ON);
+    mkdirSync(join(mail(), 'claude-code'), { recursive: true });
+    const { child } = await start('claude-code');
+    await pause(500);
+    expect(files().sort()).toEqual(ASKED);
+    child.stdin.end();
+    await new Promise((resolve) => child.once('close', resolve));
+    // The hook at a session's start goes by them: without them the next session is told late.
+    expect(files().sort()).toEqual(ASKED.slice(0, 2));
+  });
 
   it('goes by the settings of the folder that this Claude Code uses', async () => {
     withHooks('claude-code');
@@ -216,9 +238,56 @@ describe('on a machine without the message hooks', () => {
     writeFileSync(join(other, 'settings.json'), '{}');
     await start('claude-code', { CLAUDE_CONFIG_DIR: other });
     await pause(500);
-    expect([asked(), files()]).toEqual([[], []]);
+    expect([asked(), files().sort()]).toEqual([[], ASKED]);
     await start('claude-code');
     await server.open();
+  });
+
+  // DEV-35730: hooks from `--settings`, managed settings or a plugin stand in no settings.json, and
+  // such a session ran `onebrain mcp` for a minute and got no address.
+  describe.skipIf(process.platform === 'win32')('hooks that no settings file shows', () => {
+    /** A hook of the session, run as Claude Code runs it, with no settings file that has it. */
+    const hook = (event: 'UserPromptSubmit' | 'Stop', session = 's-1') =>
+      spawnSync('/bin/sh', ['-c', messageHooks(process.execPath, cli)[event]], {
+        encoding: 'utf8',
+        input: JSON.stringify({ session_id: session, prompt: 'Rename the due field' }),
+        env: { ...server.env(home), CLAUDE_CODE_SESSION_ID: session, CLAUDE_PID: '1' },
+      });
+
+    it.each(['UserPromptSubmit', 'Stop'] as const)(
+      'the session registers once its %s hook ran, and is told nothing of connect',
+      async (event) => {
+        server.list(...ON);
+        const { call } = await start('claude-code');
+        await pause(500);
+        expect(asked()).toEqual([]);
+        expect(hook(event).status).toBe(0);
+        await server.open();
+        expect(server.calls.find(({ what }) => what === 'PUT agent-sessions')?.body).toMatchObject({
+          session: 's-1',
+        });
+        expect(await call('search')).toEqual(['{"sent":"p3xq"}']);
+      },
+    );
+
+    it('not by the hook of another session, nor by a file from before it started', async () => {
+      server.list(...ON);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'state'), 'idle\n');
+      const old = new Date(Date.now() - 60_000);
+      utimesSync(join(dir, 'state'), old, old); // of the run before this one
+      const { call } = await start('claude-code');
+      mkdirSync(join(mail(), 'claude-code/s-2'));
+      expect(hook('UserPromptSubmit', 's-2').status).toBe(0);
+      await pause(2_500);
+      expect([asked(), server.isOpen()]).toEqual([[], false]);
+      // Its hooks ran before, as in a session whose `onebrain mcp` was started again: so it is
+      // not told that they are missing.
+      expect(await call('search')).toEqual(['{"sent":"p3xq"}']);
+      // Late is not never: its own hook runs after all.
+      expect(hook('Stop').status).toBe(0);
+      await server.open();
+    });
   });
 });
 

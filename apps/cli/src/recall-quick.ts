@@ -193,7 +193,9 @@ async function ask(parsed: RecallArgs, io: QuickIo, to: Ways): Promise<string | 
   const { status, raw } = answer ?? (await ownWay());
   if (status === 200) {
     const { recallText } = await import('./recall-text.ts');
-    return recallText(JSON.parse(raw) as Found, parsed, io.env, true);
+    const text = recallText(JSON.parse(raw) as Found, parsed, io.env, true);
+    to.given.tie?.(); // it answered as One Brain does: a key of the environment is this server's now
+    return text;
   }
   noteRefusal(io, status, jsonOf(raw));
   // A server older than the mode, one that moved, or a key whose workspace must be forgotten.

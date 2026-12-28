@@ -37,6 +37,14 @@ const filesNow = (dir: string): Files =>
     }),
   );
 
+/** The settings that ran before an update that was cut off, or null when none was. */
+export function keptSettings(dir: string): Saved | null {
+  const path = join(dir, KEPT_FILE);
+  if (!existsSync(path)) return null;
+  const files = JSON.parse(readFileSync(path, 'utf8')) as Files;
+  return JSON.parse(files[SETTINGS_FILE]?.content ?? 'null') as Saved | null;
+}
+
 /** The update's migration passed: its files are the good ones now. */
 export const forgetKept = (dir: string) => rmSync(join(dir, KEPT_FILE), { force: true });
 

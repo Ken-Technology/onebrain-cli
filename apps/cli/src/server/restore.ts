@@ -12,13 +12,14 @@ import {
   writeBundle,
 } from './bundle.ts';
 import {
-  type Backup,
+  besides,
   type Copy,
   damageIn,
   endOf,
   exactly,
   firstOf,
   inUtc,
+  isShared,
   lastChangeIn,
   lastUsed,
   leftOut,
@@ -26,9 +27,11 @@ import {
   lineOf,
   lookAt,
   missing,
+  mustNotShare,
   newestLine,
   piecesUpTo,
   readLines,
+  shared,
   startFor,
   timeOf,
 } from './copies.ts';
@@ -38,11 +41,13 @@ import { takeLock } from './lock.ts';
 import { readSecrets } from './secrets.ts';
 import {
   BACK,
+  CONTROL,
   commandFor,
   containersHere,
   dataVolume,
   holdsServer,
   inVolume,
+  lineIn,
   lookHere,
   makeVolume,
   mark,
@@ -68,10 +73,12 @@ import {
   SETTINGS_FILE,
 } from './settings.ts';
 import { stopper } from './stop.ts';
+import { leaveTailnet } from './tailnet.ts';
 import {
   type BackupTarget,
   DATA_VOLUME,
   imagesOf,
+  onTailnet,
   PGVOLUME,
   REPOSITORY,
   renderBackup,
@@ -126,9 +133,6 @@ const FLAGS = {
 /** compose.yml until the restore is finished. */
 const RESTORE_FILE = 'restore.yml';
 
-/** A server sends its changes once a minute (archive_timeout): looks this far apart see one that runs. */
-const QUIET = 70_000;
-
 const usageError = (message: string) => new CliError(message, 2);
 
 const postgresTime = (ms: number) =>
@@ -172,11 +176,18 @@ async function readPlace(
   return place;
 }
 
-// The API starts after this, so no session and no link of the old server ever works on this one.
+// The API starts after this, so no session, no link and no board's sign-in of the old server ever
+// works on this one. The board's tables are asked for first: a server image from before them has none.
 const END_SESSIONS = `begin;
 update web_sessions set revoked_at = now() where revoked_at is null;
 delete from web_session_credentials;
 update invites set revoked_at = now() where used_at is null and revoked_at is null;
+do 'begin
+  if to_regclass(''public.board_sign_ins'') is not null then
+    delete from board_sign_ins;
+    delete from board_codes;
+  end if;
+end';
 commit;`;
 
 // Where the stream was read to: the time of its last change, and the piece that change ended in. One
@@ -189,40 +200,10 @@ const NO_SPACE = /no space left on device/i;
 /** One piece of the stream. */
 const PIECE = 16 * 1024 ** 2;
 
-/** What `pg_controldata` says of the data in a folder of the volume, or '' without a database there. */
-const CONTROL = 'if [ -e "$1/PG_VERSION" ]; then LC_ALL=C TZ=UTC pg_controldata "$1"; fi';
 const stoppedAt = (control: string) =>
   Date.parse(`${/^Time of latest checkpoint: +(.+)$/m.exec(control)?.[1]} UTC`);
 /** The same for a server and what is restored from its backups, whatever line they are on. */
 const databaseIn = (control: string) => /^Database system identifier: +(\d+)$/m.exec(control)?.[1];
-const lineIn = (control: string) =>
-  Number(/^Latest checkpoint's TimeLineID: +(\d+)$/m.exec(control)?.[1]);
-
-/**
- * Whether another server sends changes to a backup, by a second look. `seen` is the first one, from when
- * the server of this machine did not write there any more. Or it may, on the line `own`.
- */
-async function isShared(
-  { at, pieces }: Backup,
-  look: () => Promise<Backup>,
-  say: (line: string) => void,
-  around: Around,
-  own?: number,
-): Promise<boolean> {
-  const wait = at + QUIET - around.now();
-  if (wait > 0) {
-    say(
-      `  A server sends its changes once a minute, so this waits ${Math.ceil(wait / 1000)} seconds before it looks again.`,
-    );
-    await around.sleep(wait);
-  }
-  const known = new Set(pieces);
-  return (await look()).pieces.some((one) => !known.has(one) && lineOf(one) !== own);
-}
-const shared = (place: Parameters<typeof placeOf>[0]) =>
-  new CliError(
-    `Another server still writes into ${placeOf(place)}. Stop it and run this again, or restore from a copy of the backups: two servers must not share them.`,
-  );
 
 type Given = ReturnType<typeof read> & { from: string };
 const read = (args: string[]) => parseArgs({ args, options: FLAGS }).values;
@@ -320,20 +301,21 @@ async function rebuild(
   );
   const { saved } = all;
   const image = imagesOf(saved).postgres;
-  const rendered = filesOf(all);
-  const compose = (rendered['compose.yml'] as Files[string]).content;
 
   // The server that is here, by what Docker has of it.
   const { folder, runs } = await containersHere(run);
   /** The folder of the server that runs, to start it again when this fails. */
   const ran = runs ? folder : null;
-  await step('Checking Docker, memory and disk', [], () =>
+  // Postgres gets its share of this machine, whatever the lost one had.
+  all.settings.memory = await step('Checking Docker, memory and disk', [], () =>
     checkMachine(
       run,
       { first: ran === null && !holdsServer(dir), hosted: saved.embeddings !== undefined },
       around,
     ),
   );
+  const rendered = filesOf(all);
+  const compose = (rendered['compose.yml'] as Files[string]).content;
 
   const inside = (script: string, ...args: string[]) => inVolume(run, image, script, ...args);
   /** Runs a command beside the running Postgres, as its own user: pgBackRest and psql refuse root. */
@@ -343,6 +325,8 @@ async function rebuild(
   /** The server that is here, and what this run did: a failure has to look at both. */
   const old: Pick<Named, 'former'> = {};
   const did = { makeVolume: false, mark: false, stop: false, fillDisk: false };
+  /** The address of the server that is here, once this run took it off its tailnet. */
+  let off: string | null = null;
   const free = async () => Number(await inside('df -B1 --output=avail . | tail -n 1'));
   /** The databases that the server which is here, or will be, does not need: what makes room. */
   let used: string[] = [];
@@ -413,18 +397,22 @@ chown -R postgres:postgres .`;
             `There is no line ${on.line} in ${placeOf(place)}. It holds ${all.join(', ')}.`,
           );
         }
-      } else if (to !== null) on = lineAt(to, backup, saved.lines);
-      else {
+      } else {
         const lines = await readLines(backup, own);
-        on.line = lastUsed(backup, saved.lines, lines);
-        others = leftOut(on.line, lines).map((one) => ({
+        if (to === null) on.line = lastUsed(backup, saved.lines, lines);
+        else on = lineAt(to, backup, saved.lines);
+        const beside =
+          to === null ? leftOut(on.line, lines) : besides(on.line, to, backup, saved.lines, lines);
+        others = beside.map((one) => ({
           line: one.line,
           what: missing(one, on.line, lines, saved.lines),
         }));
       }
       if (others.length) {
         say(
-          `  The backup holds more than one line of changes, as each restore begins a new one. This takes line ${on.line}, of the server that was in use last. Not in it:`,
+          to === null
+            ? `  The backup holds more than one line of changes, as each restore begins a new one. This takes line ${on.line}, of the server that was in use last. Not in it:`
+            : `  More than one server wrote into this backup at the same time. This takes line ${on.line}, of the one that began last before the time of --to. Not in it:`,
         );
         for (const { line, what } of others) say(`    ${what}. To take that one: --line ${line}`);
       }
@@ -499,13 +487,25 @@ exec pgbackrest "$@" restore`;
     };
     let copy = await step('Restoring the database', [], takeCopy);
 
+    /** What `up` put on the tailnet for the servers of these folders leaves it, as each folder says. */
+    const leaveTailnets = async (...folders: (string | null | undefined)[]) => {
+      for (const here of new Set(folders)) {
+        if (here) off = (await leaveTailnet(io.env, here, (line) => say(`  ${line}`))) ?? off;
+      }
+    };
     if (old.former || folder) {
       // As late as can be: two servers must not write one stream, and what this one saves counts too.
       await step('Stopping the server that is here', [], async () => {
+        // First, and not at all when Tailscale refuses: its port may be the next server's API.
+        await leaveTailnets(folder, old.former?.files, dir);
         did.stop = true;
         await stopServer(run);
         start.backup = await lookAt(place, own, around.now); // it sent its last changes as it stopped
       });
+    } else {
+      // No server is here. The folder may still hold the files of one whose containers and data were
+      // removed by hand: its address would lead to the server that comes.
+      await leaveTailnets(dir);
     }
 
     let piece = '';
@@ -650,6 +650,11 @@ exec pgbackrest "$@" restore`;
         await attempt(stopRestoring(run));
         await attempt(startAgain(run, ran, io.home), said);
       }
+      if (ran && off) {
+        said.push(
+          `https://${off} is off your tailnet. ${commandFor('up', ran, io.home)} puts it back.`,
+        );
+      }
       if (did.mark) {
         const mine = removeLeft(run, image, [{ files, data: name }]);
         await attempt(mine.then((some) => problems.push(...some)));
@@ -704,14 +709,13 @@ exec pgbackrest "$@" restore`;
   );
   for (const { line, what } of others) {
     say(
-      `The backup also holds ${what}. That is not in this server. To have that one instead, restore again with --replace --line ${line}`,
+      `The backup also holds ${what}. That is not in this server. To have that one instead, restore again with --replace --line ${line}${to === null ? '' : ` --to "${exactly(to)}"`}`,
     );
   }
-  if (saved.domain !== null) {
-    say(
-      `Point the DNS record of ${saved.domain} at this machine and open its ports 80 and 443. The machines of your team then go on by themselves: nobody connects again.`,
-    );
-  }
+  if (off && off !== saved.domain)
+    say(`https://${off}, where the old server was, is off your tailnet.`);
+  const lead = leadsHere(saved.domain, command('up'));
+  if (lead) say(lead);
   say(`If the old server still runs somewhere, stop it: two servers must not write into the same backups.
 Everyone is signed out of the admin page, and unused links have ended. A new link: ${command('link')}`);
   if (former) {
@@ -728,6 +732,14 @@ Remove its data for good, once nobody needs it:
     if (some) say(some);
   }
   return 0;
+}
+
+/** What makes the server's address lead to this machine, or null for one that never left it. */
+export function leadsHere(domain: string | null, again: string): string | null {
+  if (domain === null) return null;
+  return onTailnet(domain)
+    ? `${domain} is the name of one machine on your tailnet, and Tailscale does not lead to this server yet. When this is another machine, remove the old one in Tailscale's admin console and give this one its name. Then run: ${again}`
+    : `Point the DNS record of ${domain} at this machine and open its ports 80 and 443. The machines of your team then go on by themselves: nobody connects again.`;
 }
 
 function saveLines(files: string, saved: Saved, lines: Saved['lines']): Saved {
@@ -785,6 +797,8 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
   let files: string;
   let from: string;
   let moment: number;
+  /** The address of the server that is here, once this run took it off its tailnet. */
+  let off: string | null = null;
   const goTo = (what: string, folder: string) => commandFor(what, folder, io.home);
   try {
     const { named, image, dir } = await lookHere(run, given, { alone: true });
@@ -816,24 +830,17 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
     const step = stepper(say, run, '\n\nNothing was changed.');
     // Before the server that is here stops: when this refuses, that one just runs on.
     await step('Looking whether another server writes into its backups', [], async () => {
-      const compose = composeIn(files, run);
-      const look = () => lookAt(saved.backup, compose, around.now);
       const own = both ? lineIn(await inVolume(run, image, CONTROL, current.data)) : undefined;
-      let other: boolean;
-      try {
-        const seen = await look();
-        // Whoever restores from there begins a line after all others. Without one, the server that
-        // runs here was the last to come, and it had looked for the others.
-        if (own && runs && newestLine(seen) <= Math.max(own, line)) return;
-        other = await isShared(seen, look, say, around, own);
-      } catch (error) {
-        if (!(error instanceof CliError)) throw error;
-        io.stderr(
-          `Nobody can say whether another server writes into ${placeOf(saved.backup)}: ${error.message}\nIf one does, stop it: two servers must not share them.\n`,
-        );
-        return;
-      }
-      if (other) throw shared(saved.backup);
+      // The server that runs here had looked for the others when it came. One that is stopped tells
+      // nothing of who came since: then this always waits.
+      const newest = own && runs ? Math.max(own, line) : 0;
+      await mustNotShare(saved.backup, composeIn(files, run), { newest, own }, io, around);
+    });
+    // Before it stops, and not at all when Tailscale refuses. The server that runs next is told to
+    // Tailscale by its own `up`, below.
+    off = await leaveTailnet(io.env, from, say).catch((error: Error) => {
+      if (!(error instanceof CliError)) throw error;
+      throw new CliError(`${error.message}\n\nNothing was changed.`);
     });
     try {
       await stepper(say, run, '')('Stopping the server that is here', [], async () => {
@@ -855,7 +862,7 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
         const again = runs
           ? await startAgain(run, from, io.home).then(
               () =>
-                'The server that this machine had runs again. Once that is mended, run this again.',
+                `The server that this machine had runs again. Once that is mended, run this again.${off ? `\nhttps://${off} is off your tailnet. ${goTo('up', from)} puts it back.` : ''}`,
               (problem: Error) => problem.message,
             )
           : `The server that is here is stopped, as it was. Start it: ${goTo('up', from)}`;
@@ -866,12 +873,15 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
     await lock.release();
   }
   try {
-    await up(['--dir', files], io, around);
+    await up(['--dir', files], io, around, { looked: true });
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
     throw new CliError(
       `${error.message.replace(AGAIN, '')}\n\nThe server in ${files} is the one of this machine again, and it does not run well yet. Once that is mended, start it: ${goTo('up', files)}\nOr go back to the one that ran: ${goTo('restore --back', files)}`,
     );
+  }
+  if (off && off !== settingsIn(files)?.domain) {
+    say(`https://${off}, where the other server was, is off your tailnet.`);
   }
   say(`
 This is the server in ${files} again, with everything up to ${inUtc(moment)}, when it stopped.

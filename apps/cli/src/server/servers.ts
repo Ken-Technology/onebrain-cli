@@ -59,6 +59,12 @@ export const inVolume = (run: Run, image: string, script: string, ...args: strin
     ),
   );
 
+/** What `pg_controldata` says of the data in a folder of the volume, or '' without a database there. */
+export const CONTROL = 'if [ -e "$1/PG_VERSION" ]; then LC_ALL=C TZ=UTC pg_controldata "$1"; fi';
+/** The line of the stream of changes (copies.ts) that this data was on when it stopped. */
+export const lineIn = (control: string) =>
+  Number(/^Latest checkpoint's TimeLineID: +(\d+)$/m.exec(control)?.[1]);
+
 // A mark that is not taken yet is of a restore that is at work, or of one that was cut off.
 const LOOK = `if [ -e ${NAMED} ]; then cat ${NAMED}; elif [ -e pgdata/PG_VERSION ]; then echo held; else echo none; fi
 for one in *.left *.next; do

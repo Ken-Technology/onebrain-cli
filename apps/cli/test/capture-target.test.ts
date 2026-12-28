@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { targetOf } from '../src/capture/target.ts';
 import { getClient } from '../src/client.ts';
 import { writeConfig } from '../src/config.ts';
@@ -73,7 +74,8 @@ describe('targetOf', () => {
     const envs: [Env, boolean][] = [
       [{}, true],
       [{ ONEBRAIN_URL: 'https://a.test/' }, true],
-      [{ ONEBRAIN_URL: 'https://b.test', ONEBRAIN_TOKEN: 'tok' }, false],
+      // A token of its own: one of the environment goes to its first server alone (key-server.test.ts).
+      [{ ONEBRAIN_URL: 'https://b.test', ONEBRAIN_TOKEN: 'tok-b' }, false],
       [{ ONEBRAIN_API_KEY: 'ob_ana' }, false],
       [{ ONEBRAIN_TOKEN: 'tok' }, false],
     ];
@@ -112,6 +114,20 @@ describe('targetOf', () => {
     expect(readFileSync(salt, 'utf8')).toMatch(/^[0-9a-f]{64}$/);
     // The same key on another machine is another id.
     expect(of(env, null, testIo().home).id).not.toBe(id);
+  });
+
+  it('only reads the text once it is there: a sender asks at every look', () => {
+    const target = of();
+    const write = vi.spyOn(fs, 'writeFileSync');
+    const make = vi.spyOn(fs, 'mkdirSync');
+    syncBuiltinESMExports();
+    try {
+      expect(of()).toEqual(target);
+      expect([write.mock.calls, make.mock.calls]).toEqual([[], []]);
+    } finally {
+      vi.restoreAllMocks();
+      syncBuiltinESMExports();
+    }
   });
 
   it('makes the text anew when its writer died over it', () => {

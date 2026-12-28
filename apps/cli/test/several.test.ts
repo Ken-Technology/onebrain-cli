@@ -68,11 +68,95 @@ describe('search --also', () => {
       { query: 'initech', limit: 2 },
     ]);
     expect(t.stdout()).toBe(
-      `=== acme ===\nmemory  ${A}  accepted  0.500  folder clients/acme\n  Acme renews in April\n=== globex ===\n=== initech ===\nmemory  ${B}  accepted  0.500\n  Initech ships\n`,
+      `=== acme ===\nmemory  ${A}  accepted  folder clients/acme\n  Acme renews in April\n=== globex ===\n=== initech ===\nmemory  ${B}  accepted\n  Initech ships\n`,
     );
     expect(t.stderr()).toBe(
       'globex: No results.\nglobex: Full-text only: the embedding service did not answer.\n',
     );
+  });
+
+  it('prints the text of a hit once a run, and again only when it differs', async () => {
+    const long = `${'Acme renews in April. '.repeat(10)}end`;
+    const file = (snippet: string) => ({ ...hit('n1', snippet), kind: 'file', path: 'acme.md' });
+    const filler = Array.from({ length: 5 }, (_, i) => hit(`f${i}`, `Filler ${i}`));
+    const replies: Record<string, unknown[]> = {
+      first: [hit(A, 'Acme renews in April', 'clients/acme'), file(long)],
+      // The memory again; the file's whole text stands above, so its start says nothing new.
+      second: [...filler, hit(A, 'Acme renews in April', 'clients/acme'), file(long)],
+      // The file from another passage: that is new.
+      third: [file('Acme pays in euros'), hit(B, 'Initech ships')],
+    };
+    const { api } = fakeApi({
+      [`POST ${W}/search`]: (call: FakeCall) => ({
+        body: {
+          data: replies[(call.body as { query: string }).query],
+          vector: true,
+          workspace: 'kenso',
+        },
+      }),
+    });
+    const t = testIo({ api });
+    expect(await run(search, ['first', '--also', 'second', '--also', 'third'], t.io)).toBe(0);
+    const [first, second, third] = t
+      .stdout()
+      .split(/^=== .* ===\n/m)
+      .slice(1);
+    expect(first).toBe(
+      `memory  ${A}  accepted  folder clients/acme\n  Acme renews in April\nfile  acme.md\n  ${long}\n`,
+    );
+    expect(second).toContain(
+      `memory  ${A}  accepted  folder clients/acme\n  (same text as above)\nfile  acme.md\n  (same text as above)\n`,
+    );
+    expect(second).toContain('memory  f0  accepted\n  Filler 0\n');
+    expect(third).toBe(
+      `file  acme.md\n  Acme pays in euros\nmemory  ${B}  accepted\n  Initech ships\n`,
+    );
+    // One question has nothing above it, and --json is the API's answer.
+    const one = testIo({ api });
+    expect(await run(search, ['second'], one.io)).toBe(0);
+    expect(one.stdout()).not.toContain('same text as above');
+    const json = testIo({ api });
+    expect(await run(search, ['first', '--also', 'second', '--json'], json.io)).toBe(0);
+    expect(json.stdout()).not.toContain('same text as above');
+  });
+
+  it('prints the parts each question names of a file, and its text once when it is the same', async () => {
+    const long = `${'Acme renews in April. '.repeat(10)}end`;
+    const file = (parts: string, snippet: string) => ({
+      ...hit('n1', snippet),
+      kind: 'file',
+      path: 'acme.md',
+      parts,
+    });
+    const filler = Array.from({ length: 5 }, (_, i) => hit(`f${i}`, `Filler ${i}`));
+    const replies: Record<string, unknown[]> = {
+      first: [file('3+6-7', long)],
+      // The same parts and text; then other parts with the same text, sixth and so cut short.
+      second: [file('3+6-7', long)],
+      third: [...filler, file('3+8', long)],
+      // Another passage of the file: its text is new.
+      fourth: [file('2', 'Acme pays in euros')],
+    };
+    const { api } = fakeApi({
+      [`POST ${W}/search`]: (call: FakeCall) => ({
+        body: {
+          data: replies[(call.body as { query: string }).query],
+          vector: true,
+          workspace: 'kenso',
+        },
+      }),
+    });
+    const t = testIo({ api });
+    const asked = ['first', '--also', 'second', '--also', 'third', '--also', 'fourth'];
+    expect(await run(search, asked, t.io)).toBe(0);
+    const [first, second, third, fourth] = t
+      .stdout()
+      .split(/^=== .* ===\n/m)
+      .slice(1);
+    expect(first).toBe(`file  acme.md:3+6-7\n  ${long}\n`);
+    expect(second).toBe('file  acme.md:3+6-7\n  (same text as above)\n');
+    expect(third?.endsWith('file  acme.md:3+8\n  (same text as above)\n')).toBe(true);
+    expect(fourth).toBe('file  acme.md:2\n  Acme pays in euros\n');
   });
 
   it('prints the rest when one fails, names the one that did, and exits 1', async () => {

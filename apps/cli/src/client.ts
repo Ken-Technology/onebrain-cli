@@ -13,12 +13,14 @@ import { type Device, readDevice } from './device.ts';
 import {
   CliError,
   chosenSignIn,
-  givenSignIn,
   keyId,
   keyWorkspaces,
   rememberKeyWorkspace,
   SignedOut,
   sendable,
+  sendingSignIn,
+  tying,
+  WorkspaceNeeded,
 } from './sign-in.ts';
 
 export {
@@ -29,6 +31,7 @@ export {
   SignedOut,
   sameServer,
   UnsendableToken,
+  WorkspaceNeeded,
 } from './sign-in.ts';
 export type { OneBrainClient };
 
@@ -138,15 +141,24 @@ const BUSY_RETRIES = 3;
 /** The longest wait before one, whatever Retry-After says. */
 const BUSY_MAX_WAIT_SECONDS = 10;
 
-/** Whether an answer is 503 busy. Reads a copy of the body, so the answer stays readable. */
-async function isBusy(response: Response): Promise<boolean> {
-  if (response.status !== 503) return false;
+type Refused = {
+  code?: unknown;
+  message?: unknown;
+  access?: { need?: { scope?: unknown } };
+};
+
+/** What One Brain says went wrong. Reads a copy of the body, so the answer stays readable. */
+async function errorIn(response: Response): Promise<Refused | undefined> {
   const body = (await response
     .clone()
     .json()
-    .catch(() => null)) as { error?: { code?: unknown } } | null;
-  return body?.error?.code === 'busy';
+    .catch(() => null)) as { error?: Refused } | null;
+  return body?.error;
 }
+
+/** Whether an answer is 503 busy. */
+const isBusy = async (response: Response): Promise<boolean> =>
+  response.status === 503 && (await errorIn(response))?.code === 'busy';
 
 /**
  * A fetch that sends a request again after a 503 busy, up to BUSY_RETRIES times, each after the
@@ -343,7 +355,26 @@ export const workspaceIn = ({
 }: Awaited<ReturnType<typeof lookUp>>): string | undefined =>
   currentWorkspace?.slug ?? (workspaces.length === 1 ? workspaces[0]?.slug : undefined);
 
-/** getClient for ONEBRAIN_API_KEY. A 401 or 403 forgets the workspace: the next command asks again. */
+/** Whether an answer refuses a key for want of the `read` scope: it may not ask for its workspace either. */
+async function lacksRead(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const { code, access } = (await errorIn(response)) ?? {};
+  return code === 'insufficient_scope' && access?.need?.scope === 'read';
+}
+
+/** Whether One Brain has no such workspace for who asks. The same words for one that is somebody else's. */
+const hasNoWorkspace = async (response: Response): Promise<boolean> =>
+  response.status === 404 && (await errorIn(response))?.message === 'No such workspace';
+
+/**
+ * getClient for ONEBRAIN_API_KEY. A 401 or 403 forgets the workspace: the next command asks again. Not one
+ * for want of `read`: that key would only be refused once more.
+ *
+ * A key that may only `remember` may not ask GET /v1/me (DEV-32651). Only then the workspace that --workspace
+ * or ONEBRAIN_WORKSPACE names counts, and the server decides: each request has it in its path. The first one
+ * it takes is its word that the key belongs there, so it is remembered as a lookup is. Else each part of a
+ * session would cost one more refused lookup, which the server writes into its audit log.
+ */
 async function agentKeyClient(
   url: string,
   key: string,
@@ -352,9 +383,26 @@ async function agentKeyClient(
 ): Promise<CliClient> {
   const id = keyId(key, url);
   const base = options.fetch ?? fetch;
+  /** The workspace that was named and that the server has not taken the key in yet. */
+  let named = '';
   const sender = (async (input: string | URL | Request, init?: RequestInit) => {
     const response = await base(input, init);
-    if (response.status === 401 || response.status === 403) rememberKeyWorkspace(home, id, null);
+    const { status } = response;
+    if (status === 401 || (status === 403 && !(await lacksRead(response)))) {
+      rememberKeyWorkspace(home, id, null);
+    }
+    const asked = input instanceof Request ? input.url : String(input);
+    if (named && asked.includes(`/v1/workspaces/${encodeURIComponent(named)}/`)) {
+      if (await hasNoWorkspace(response)) {
+        throw new WorkspaceNeeded(
+          `The server has no workspace ${named} for this agent key: set ONEBRAIN_WORKSPACE to the one it belongs to.`,
+        );
+      }
+      if (response.ok && response.headers.get('content-type')?.includes('json')) {
+        rememberKeyWorkspace(home, id, named);
+        named = '';
+      }
+    }
     return response;
   }) as typeof fetch;
   const api = connect(url, key, sender, { retryBusy: options.retryBusy ?? true });
@@ -365,7 +413,17 @@ async function agentKeyClient(
   if (typeof known === 'string' && known && (!options.workspace || options.workspace === known)) {
     return { api, workspace: known };
   }
-  const me = await lookUp(api, sender, options.retryLookup ?? true);
+  const me = await lookUp(api, sender, options.retryLookup ?? true).catch((error) => {
+    if (error instanceof ApiError && error.code === 'insufficient_scope') return null;
+    throw error;
+  });
+  if (!me) {
+    named = options.workspace || (options.env ?? process.env).ONEBRAIN_WORKSPACE || '';
+    if (named) return { api, workspace: named };
+    throw new WorkspaceNeeded(
+      'This agent key may not ask which workspace it belongs to: set ONEBRAIN_WORKSPACE=<workspace>.',
+    );
+  }
   const slug = me.currentWorkspace?.slug;
   if (!slug) throw new CliError('This agent key has no workspace.');
   rememberKeyWorkspace(home, id, slug);
@@ -404,8 +462,10 @@ async function signIn(options: BearerOptions): Promise<SignIn> {
   const home = options.home ?? homeOf(env);
   const fetchFn = options.fetch ?? fetch;
   const renew = options.renew ?? true;
-  const { url, bearer, agent, device } = givenSignIn(env, home);
-  if (bearer !== null) return { url, bearer, agent, device, send: options.fetch };
+  const { url, bearer, agent, device, tie } = sendingSignIn(env, home);
+  // A key of the environment is tied to this server once it has taken it.
+  const own = tie ? tying(fetchFn, tie) : options.fetch;
+  if (bearer !== null) return { url, bearer, agent, device, send: own };
 
   const store = createCredentialStore({ home, env });
   let login = await storedLogin(store, url, options.signal);
@@ -449,7 +509,7 @@ export async function getClient(options: GetClientOptions = {}): Promise<CliClie
   const retryBusy = options.retryBusy ?? true;
   const retryLookup = options.retryLookup ?? true;
   const { url, bearer, agent, device, send } = await signIn(options);
-  if (agent) return agentKeyClient(url, bearer, home, options);
+  if (agent) return agentKeyClient(url, bearer, home, { ...options, fetch: send });
 
   const api = connect(url, bearer, send, { retryBusy });
   if (device) {

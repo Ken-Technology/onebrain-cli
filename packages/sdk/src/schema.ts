@@ -844,6 +844,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/members/{principalId}/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A member's wake webhook with its last 20 calls. Never the key. The member themselves reads where it calls (url); a workspace admin who is not that member reads the rest, without url. 404 for a member that has none. 404 while the workspace's agentMessages is off. */
+        get: operations["getMemberWebhook"];
+        /** @description Sets the wake webhook of a member's fixed address, as PUT agents/{id}/webhook does for an agent's: One Brain calls it when a message needs the client that is signed in as them. Only the member themselves sets it. A workspace admin who is not that member only switches it off, with on false alone (403 for anything else). 409 for a member without a fixed address. 404 while the workspace's agentMessages is off. */
+        put: operations["setMemberWebhook"];
+        post?: never;
+        /** @description Takes a member's wake webhook away, with its key. The member themselves or a workspace admin. 404 while the workspace's agentMessages is off. */
+        delete: operations["removeMemberWebhook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/leave": {
         parameters: {
             query?: never;
@@ -969,6 +988,25 @@ export interface paths {
         post?: never;
         /** @description Takes an agent's fixed address away: what waits for it there is not handed out any more, the name is free again, and what was written stays in the log under the address of an agent that has ended. The agent's owner or a workspace admin. 404 while the workspace's agentMessages is off. */
         delete: operations["removeAgentAddress"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agents/{id}/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description An agent's wake webhook with its last 20 calls: when, what for, and what the address answered. Never the key. Whoever may set it reads where it calls (url); a workspace admin who is not the person the agent answers for reads the rest, without url. 404 for an agent that has none. 404 while the workspace's agentMessages is off. */
+        get: operations["getAgentWebhook"];
+        /** @description Sets the wake webhook of an agent's fixed address. One Brain then calls that address, with "Authorization: Bearer <key>" and a small JSON body (the message's id and ref, its kind, the sender's address and kind, the workspace), when a message needs the agent: a question, an answer to a question of its own, or anything from the agent that started it, never a note. 2xx means taken; anything else is tried again, and after the last try whoever asked is told. With oneAtATime, the default, the next question is called for when the one before has its answer or after taskMinutes, and whoever asked is told their place. Only a public https address on port 443, checked now and before every call, and no redirect is followed. A webhook whose every call failed for a day switches itself off. Only the person the agent answers for sets it: its owner, or for a team agent the person picked for it, where they may name its address (a workspace admin, where nobody was picked). Any other workspace admin only switches it off, with on false alone (403 for anything else). Never a key. 409 for an agent without a fixed address. 404 while the workspace's agentMessages is off. */
+        put: operations["setAgentWebhook"];
+        post?: never;
+        /** @description Takes an agent's wake webhook away, with its key. Questions that waited for their turn are not called for any more, and whoever asked is told. Whoever may set it, or a workspace admin. 404 while the workspace's agentMessages is off. */
+        delete: operations["removeAgentWebhook"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1117,7 +1155,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Says that a session changed a file. When another session changed the same one, both get a notice, once: a second report says that it changed again. Only a keyed hash of the repository and the path is kept, and the branch. 404 while the workspace's agentMessages is off. */
+        /** @description Says that a session changed a file. When another session changed the same one, both get a notice, once: a second report says that it changed again. A file that more than 5 agents at work changed is noted, and nobody gets a notice about it. Only a keyed hash of the repository and the path is kept, and the branch. 404 while the workspace's agentMessages is off. */
         post: operations["touchAgentFile"];
         delete?: never;
         options?: never;
@@ -1183,7 +1221,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description A talk with its newest 200 messages, or the 200 before a cursor. One the reader may not read answers 404 as one that is not there. While an access rule is on, the person who wrote an answer among them that not every agent has also gets it in answers, and nobody else does. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
+        /** @description A talk with its newest 200 messages, or the 200 before a cursor. One the reader may not read answers 404 as one that is not there. While an access rule is on, and once one that was on has been removed, the person who wrote an answer among them that not every agent has also gets it in answers, and nobody else does. 403 to a key limited to one folder. 404 while the workspace's agentMessages is off. */
         get: operations["getAgentTalk"];
         put?: never;
         post?: never;
@@ -2469,6 +2507,11 @@ export interface components {
             why?: components["schemas"]["Why"];
             confidence?: number;
             overdue?: boolean;
+            /** @description On a read with parts: the parts body holds (3+6-7) and how many the file has. Absent when body is the whole file */
+            parts?: {
+                shown: string;
+                of: number;
+            };
             /**
              * @description On an upload: false when the bytes were not kept, see reason
              * @enum {boolean}
@@ -2629,6 +2672,8 @@ export interface components {
             archived?: boolean;
             /** @enum {string} */
             memoryKind?: "fact" | "decision" | "preference" | "procedure" | "correction" | "event" | "opinion";
+            /** @description A file: its parts that matched best (3+6-7). GET files with path and these parts reads them and not the whole file */
+            parts?: string;
             /** @description Mode recall: a new or imported memory, confidence under 0.6, not confirmed yet */
             tentative?: boolean;
         };
@@ -2960,6 +3005,83 @@ export interface components {
         FixedAddressBody: {
             /** @description The name: 3 to 32 lowercase letters, digits and single dashes, starting with a letter and ending with a letter or a digit, with a dash in it or more than 6 characters, so none is shaped like the random address of a session. It does not start with orchestrator, sub-agent, one-brain, onebrain or system, is not everyone, all-agents, my-user or the-user, nor log- and a number, has no word you, your or yours, and without a dash it does not begin like a random address with a digit in it (k7f2abc). A name that was another owner's before is given by a workspace admin alone */
             address: string;
+        };
+        Webhook: {
+            /** @description The fixed address it wakes */
+            address: string;
+            /** @description Where it calls. Only for who may set it: left out for a workspace admin who is not the person the address answers for */
+            url?: string;
+            on: boolean;
+            oneAtATime: boolean;
+            taskMinutes: number;
+            sendText: boolean;
+            /**
+             * @description Only while it is off. failed: every call failed for a day, and it switched itself off
+             * @enum {string}
+             */
+            offWhy?: "failed";
+            /** Format: date-time */
+            offAt?: string;
+            /**
+             * Format: date-time
+             * @description The first failed call since the last one that was taken
+             */
+            failingSince?: string;
+            /** Format: date-time */
+            setAt: string;
+            /** @description Questions that have their turn now */
+            open: number;
+            /** @description Questions that wait in line */
+            waiting: number;
+            /** @description true while nothing is called and what came waits: no key of the agent can take a message, as each is paused, expired or revoked. Calls go on when one can */
+            held: boolean;
+            /** @description The last 20 calls, newest first */
+            calls: components["schemas"]["WakeCall"][];
+        };
+        WakeCall: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description What the call was for. test: a call for no message
+             * @enum {string}
+             */
+            kind: "note" | "question" | "answer" | "notice" | "test";
+            /**
+             * @description new: just written. waiting: a question that waits for its turn. due: being called, or tried again soon. called: the address answered 2xx. failed: every try failed. dropped: not called, as its question was answered first or the webhook was switched off
+             * @enum {string}
+             */
+            state: "new" | "waiting" | "due" | "called" | "failed" | "dropped";
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: date-time
+             * @description The last try
+             */
+            calledAt: string | null;
+            tries: number;
+            /** @description What the last try answered */
+            status: number | null;
+            /**
+             * @description Why the last try failed. address: the name has an address that is not public, or did not resolve in time. connect: no connection. timeout: no answer in 10 seconds. redirect: it answered with a redirect, which is not followed. status: it answered something other than 2xx. gone: nothing was sent, as the message or the webhook was gone, or the address may not be handed the message any more under the access rules
+             * @enum {string|null}
+             */
+            fault: "address" | "connect" | "timeout" | "redirect" | "status" | "gone" | null;
+            /** @description Its place in line when it had to wait: 2 for the first that waited */
+            place?: number;
+        };
+        WebhookBody: {
+            /** @description Where One Brain calls: a public https address on port 443. A new one always comes with its key. Left out: it stays */
+            url?: string;
+            /** @description What each call carries as "Authorization: Bearer <key>". Stored encrypted and answered by no route. Comes with url */
+            key?: string;
+            /** @description false keeps the setting and calls nothing: questions that waited for their turn are not called for, and whoever asked is told. Left out: true */
+            on?: boolean;
+            /** @description One task at a time, the default: the next question is called for when the one before has its answer, or after taskMinutes. Answers and messages from its orchestrator are never held back */
+            oneAtATime?: boolean;
+            /** @description How long a question keeps its turn without an answer before the next one is called for. The default is 120 */
+            taskMinutes?: number;
+            /** @description The call's body carries the message's text too. The default is false: the agent reads it from One Brain with its own sign-in. Only the person the address answers for switches it on, an agent's owner or the person themselves (403 for anybody else), and only for an address they gave themselves: with url and key in the same request, or for the url they set before (400 otherwise). Never for a team agent nobody was picked for */
+            sendText?: boolean;
         };
         Group: {
             /** Format: uuid */
@@ -3338,7 +3460,7 @@ export interface components {
             /** @description Give it as cursor for the 200 before */
             olderCursor: string | null;
             agents: components["schemas"]["AgentBoardAgent"][];
-            /** @description Only for the person who wrote them, and only while an access rule is on: their answers among these messages that not every agent has, oldest first. Left out when there are none */
+            /** @description Only for the person who wrote them, and only while an access rule is on or one that was on has been removed: their answers among these messages that not every agent has, oldest first. Left out when there are none */
             answers?: components["schemas"]["AgentBoardAnswer"][];
         };
         AgentBoardMessage: {
@@ -4390,6 +4512,10 @@ export interface components {
         CaptureConfig: {
             /** @description The folder a session this caller sends with no folder lands in; null: it stays private to the caller */
             captureFolder: string | null;
+            /** @description false: the key of this caller may not save, or is paused, and every session it sends gets 403 */
+            takesSessions: boolean;
+            /** @description The folder this caller's key is limited to: a session that lands elsewhere gets 403, and so does a private one; null: no limit */
+            onlyIn: string | null;
             /** @description The largest session or upload this server stores, in UTF-8 bytes (SOURCE_MAX_BYTES) */
             sourceMaxBytes: number;
             /** @description Whether this server hands out transcription tokens (DEEPGRAM_API_KEY is set) */
@@ -4672,7 +4798,7 @@ export interface components {
                  * @description Since when it waits for its model
                  */
                 pausedSince: string | null;
-                /** @description Spent this month (UTC), rounded up */
+                /** @description Spent this month (UTC), to the nearest cent; less than one cent is 1 */
                 costCents: number;
                 capCents: number | null;
             };
@@ -6266,6 +6392,8 @@ export interface operations {
             query: {
                 path: string;
                 version?: number;
+                /** @description Read only these parts of the file, as a search hit names them (parts): 3+6-7. The body then has [...] where text is left out. Parts that are half of the file or more read the whole file */
+                parts?: string;
             };
             header?: never;
             path: {
@@ -10596,6 +10724,249 @@ export interface operations {
             };
         };
     };
+    getMemberWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                principalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook, without its key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setMemberWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                principalId: string;
+            };
+            cookie?: never;
+        };
+        /** @description The webhook */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookBody"];
+            };
+        };
+        responses: {
+            /** @description The webhook, without its key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeMemberWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                principalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     leaveWorkspace: {
         parameters: {
             query?: never;
@@ -11758,6 +12129,249 @@ export interface operations {
             };
         };
     };
+    getAgentWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook, without its key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setAgentWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The webhook */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookBody"];
+            };
+        };
+        responses: {
+            /** @description The webhook, without its key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeAgentWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listKeys: {
         parameters: {
             query?: never;
@@ -12346,6 +12960,8 @@ export interface operations {
                 limit?: number;
                 /** @description The id of a message: only older ones */
                 before?: string;
+                /** @description Only messages of these kinds, with commas between: note,question,answer is what agents and people wrote, without One Brain's own notices */
+                kind?: string;
             };
             header?: never;
             path: {

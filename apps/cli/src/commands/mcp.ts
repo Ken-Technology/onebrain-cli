@@ -1,4 +1,16 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  type FSWatcher,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  watch,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { addAbortSignal } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -30,8 +42,18 @@ const CLOSE_MS = 5_000;
 export const ADDRESS_MS = 2_000;
 const UNREACHABLE = 'One Brain is not reachable';
 const LATE = 'One Brain did not answer in time; the call may still have gone through';
+/**
+ * What a call gets on a machine that is not signed in, or whose key the server no longer takes. It
+ * names no command and nobody to ask (DEV-35730): "Ask the person to run: onebrain connect" was a
+ * task that every session of a revoked key passed on to its person. `onebrain status` tells the
+ * person, and stderr has the code.
+ */
 const DISCONNECTED =
-  'This machine is not connected to One Brain any more. Ask the person to run: onebrain connect';
+  'One Brain is not connected on this machine, so this call did nothing. Go on without it.';
+/** How often it looks whether a hook of the session ran, beside the watch on its folder. */
+const PROOF_MS = 2_000;
+/** How far the time of a file may be behind the clock it was written at: 2 seconds on the coarsest disks. */
+const PROOF_SLACK_MS = 2_000;
 
 /** What a message gets where one of several agents sent it and nothing says which: it goes to nobody. */
 const WHICH =
@@ -68,21 +90,23 @@ class NotSent extends Error {}
 
 /**
  * Why a request got no answer: the code stderr gets, what the harness is told, and whether One
- * Brain is down. `called`: it is a tool call the server may have taken.
+ * Brain is down. `called`: it is a tool call the server may have taken. `gone`: this machine is not
+ * connected, or not any more.
  */
 function explain(
   error: unknown,
   timedOut: boolean,
   called: boolean,
-): { code: string; say: string; down: boolean } {
+): { code: string; say: string; down: boolean; gone?: true } {
   if (error instanceof Refused) {
     const code = `http_${error.status}`;
     if (error.status === 401 || error.status === 403)
-      return { code, say: DISCONNECTED, down: false };
+      return { code, say: DISCONNECTED, down: false, gone: true };
     if (error.status >= 500) return { code, say: UNREACHABLE, down: true };
     return { code, say: `One Brain refused the request (HTTP ${error.status})`, down: false };
   }
-  if (error instanceof SignedOut) return { code: 'signed_out', say: DISCONNECTED, down: false };
+  if (error instanceof SignedOut)
+    return { code: 'signed_out', say: DISCONNECTED, down: false, gone: true };
   const down = { say: UNREACHABLE, down: true };
   if (timedOut) return { code: 'timeout', say: called ? LATE : UNREACHABLE, down: true };
   if (error instanceof BadAnswer) return { code: error.message, ...down };
@@ -142,6 +166,16 @@ function fromCopy(message: Json, home: string): { result: Json; saved: boolean }
     ...(typeof asked === 'string' ? { protocolVersion: asked } : {}),
   };
   return { result, saved: initialize !== undefined };
+}
+
+/**
+ * The hello of a machine that is not connected: a server with tools alone, of which it then lists
+ * none. Not the server's instructions, which tell the agent to search and to save, and none of its
+ * other capabilities, which the client would ask for and get an error.
+ */
+function bare(hello: Json): Json {
+  const rest = Object.entries(hello).filter(([key]) => key !== 'instructions');
+  return { ...Object.fromEntries(rest), capabilities: { tools: {} } };
 }
 
 /** The lines of a byte stream. Not readline: it also cuts at U+2028, which JSON holds unescaped. */
@@ -246,7 +280,9 @@ function asMarked(message: Json, cwd: string | null, home: string): Json | strin
  * A call of the tool search as it leaves this machine: without the secrets in its questions, and with
  * those in every other string of its arguments and its _meta masked, a name or a value, however deep.
  * A folder is named by an id as often as not (`notion/<32 hex>`): in `folder` and `scope` only a key
- * of a known shape is a secret, and the server refuses the path its mask leaves.
+ * of a known shape is a secret. A key names no folder and its mask names none either, so such a call
+ * does not leave (NotSent): the agent reads here what to change, where the server only said that it
+ * knows no such path (DEV-32571).
  */
 async function maskedCall(message: Json): Promise<Json> {
   const { arguments: given, _meta, ...params } = message.params as Json;
@@ -268,7 +304,17 @@ async function maskedCall(message: Json): Promise<Json> {
     typeof one === 'string' ? withoutSecrets(one) : masked(one);
   const { query, also, folder, scope, ...rest } = isJson(given) ? given : {};
   const more = Array.isArray(also) ? await Promise.all(also.map(clean)) : await clean(also);
-  const kept = { ...(masked(rest) as Json), ...(paths({ folder, scope }) as Json) };
+  for (const [name, given] of Object.entries({ folder, scope })) {
+    // Of a list, the path that holds the key is the one named, as sentScope names it.
+    const left = (Array.isArray(given) ? given : [given])
+      .map((path) => [JSON.stringify(path), JSON.stringify(paths(path))])
+      .find(([path, masked]) => path !== masked)?.[1];
+    if (left === undefined) continue;
+    throw new NotSent(
+      `Nothing was searched: "${name}" holds a key (${left.slice(0, 100)}). Name the folder without the key and search again.`,
+    );
+  }
+  const kept = { ...(masked(rest) as Json), folder, scope };
   return {
     ...message,
     params: {
@@ -301,6 +347,22 @@ const wereOn = (client: ClientName, { env, home }: BridgeOptions): boolean =>
 /** Whether a list of tools has the one for messages. The server lists it only while they are on. */
 const hasMessage = (tools: unknown): boolean =>
   Array.isArray(tools) && tools.some((tool) => tool?.name === 'message');
+
+/**
+ * The list of tools for a session whose hooks hand it every message: the tool `message` without
+ * `take` (DEV-35730). The server lists it for every client, as it cannot tell one beside
+ * `onebrain mcp` from one that connects with its key alone, and refuses it in a call that names a
+ * sender: so an agent here was offered what it could never use.
+ */
+function withoutTake(tools: unknown[]): unknown[] {
+  return tools.map((tool) => {
+    if (!isJson(tool) || tool.name !== 'message' || !isJson(tool.inputSchema)) return tool;
+    const { properties } = tool.inputSchema;
+    if (!isJson(properties) || !('take' in properties)) return tool;
+    const { take: _, ...rest } = properties;
+    return { ...tool, inputSchema: { ...tool.inputSchema, properties: rest } };
+  });
+}
 
 /** Whether an address is the one of a sub-agent of `own`: k7f2.1 of k7f2. */
 const isUnder = (own: string, address: unknown): boolean =>
@@ -403,6 +465,65 @@ export async function bridge(options: BridgeOptions): Promise<void> {
       if (folder) mkdirSync(folder, { recursive: true, mode: 0o700 });
     } catch {} // the line makes it
   };
+  /** When this process started: what a hook wrote since then, it wrote for this session of now. */
+  const since = Date.now() - process.uptime() * 1000 - PROOF_SLACK_MS;
+  /**
+   * Whether a hook of this session ran while we do (DEV-35730). The settings file of the config
+   * folder is one place hooks come from: `--settings`, managed settings and a plugin are others,
+   * and a session with those got no address. So the hook says it itself: every prompt and every end
+   * of a turn writes the file `state` into the session's folder, which is made here where the
+   * settings show no hooks. A session whose hooks do not run writes none, and gets no address that
+   * nobody would deliver to.
+   */
+  const stateAt = (): number | undefined =>
+    folder ? statSync(join(folder, 'state'), { throwIfNoEntry: false })?.mtimeMs : undefined;
+  const hookRan = (): boolean => (stateAt() ?? 0) >= since;
+  /** The look for that, while the settings do not show the hooks. */
+  let asking: { timer: NodeJS.Timeout; watcher?: FSWatcher; made: string[] } | undefined;
+  const askNoMore = () => {
+    clearInterval(asking?.timer);
+    asking?.watcher?.close();
+    asking = undefined;
+  };
+  /** Makes the folder for the hooks to answer in, and looks until one did. */
+  const askHooks = () => {
+    if (asking || !folder) return;
+    const made = [folder, dirname(folder), dirname(dirname(folder))].filter(
+      (dir) => !existsSync(dir),
+    );
+    try {
+      makeMail(home, 'claude-code');
+      makeFolder();
+    } catch {
+      return; // nowhere to answer
+    }
+    const look = () => {
+      try {
+        isOn();
+      } catch {} // the next look tries again
+    };
+    asking = { timer: setInterval(look, PROOF_MS), made };
+    asking.timer.unref();
+    try {
+      asking.watcher = watch(folder, { persistent: false }, look).on('error', () => {});
+    } catch {} // the timer finds it
+  };
+  /**
+   * Takes away what it made for hooks that never answered, when empty: the folder, and those above
+   * it that were not there. Not the ones `onebrain connect` made: the hook at a session's start
+   * goes by them.
+   */
+  const unask = () => {
+    const made = asking?.made ?? [];
+    askNoMore();
+    for (const dir of made) {
+      try {
+        rmdirSync(dir); // only an empty one goes
+      } catch {
+        return;
+      }
+    }
+  };
   const openLine = async (client: ClientName) => {
     const cwd = options.cwd ?? home;
     const common = { env, home, cwd, signal: over.signal, warn, fetch: options.fetch };
@@ -430,18 +551,58 @@ export async function bridge(options: BridgeOptions): Promise<void> {
    * can show what comes down it. Else no message is taken, and the agent hears what is missing.
    */
   const isOn = () => {
-    if (client === null || starting || missing !== undefined || over.signal.aborted) return;
-    if (!showsMessages(client, home, env)) {
+    if (client === null || starting || over.signal.aborted) return;
+    const proven = client === 'claude-code' && hookRan();
+    if (!proven && (missing !== undefined || !showsMessages(client, home, env))) {
+      // The hooks of Claude Code can be somewhere the settings do not show: they are asked.
+      if (client === 'claude-code' && folder) askHooks();
       // On Windows only Claude Code can run them.
-      missing = client === 'claude-code' || process.platform !== 'win32' ? NO_HOOKS : null;
+      else if (missing === undefined) missing = process.platform !== 'win32' ? NO_HOOKS : null;
       return;
     }
+    askNoMore();
+    missing = null; // nothing is missing
     try {
       makeMail(home, client);
     } catch {} // the line makes it
     // Before it is registered: a first turn that ends at once waits for messages too.
     if (client === 'claude-code') makeFolder();
     starting = openLine(client);
+  };
+  /**
+   * What the agent is told with the answer to a call, once: that the hooks are missing. Of Claude
+   * Code only when none answered by its first call, which comes after its first prompt. A session
+   * that was given its prompt before this made the folder hears it wrongly, and gets its line when
+   * that turn ends.
+   */
+  const stillMissing = (): string | null => {
+    if (asking && missing === undefined) {
+      isOn();
+      // An older note of a hook: an `onebrain mcp` that was started again in a running session.
+      // Its hooks ran before, so they are not called missing: the next prompt or end of a turn says.
+      if (!starting && stateAt() === undefined) missing = NO_HOOKS;
+    }
+    const words = missing ?? null;
+    if (words !== null) missing = null;
+    return words;
+  };
+  /**
+   * This machine is not connected: no session here gets an address. Its folder goes, so that no
+   * hook does any work there, or tells the agent with its first prompt that others can write to it.
+   * Not once it has a line, or a hook noted more than the start words there: then it was connected,
+   * and the line hears of the rest itself.
+   */
+  const notConnected = async () => {
+    if (starting || !folder || client !== 'claude-code') return;
+    askNoMore();
+    try {
+      const { TOLD } = await import('../messages/hooks.ts');
+      // Only where the note of the start hook is all there is: in a folder that stays, it keeps
+      // the next prompt from bringing the start words.
+      if (readdirSync(folder).some((name) => name !== TOLD)) return;
+      rmSync(join(folder, TOLD), { force: true });
+      rmdirSync(folder);
+    } catch {}
   };
 
   /** The session a call comes from, whose address is waited for up to 2 seconds. */
@@ -565,13 +726,26 @@ export async function bridge(options: BridgeOptions): Promise<void> {
         ...(own && own.masked > 0 && got.isError !== true ? [maskedLine(own.masked)] : []),
         ...(questions.length > 0 && own?.sender?.waits === false ? [NO_WAIT] : []),
       ];
-      if (calls && missing && Array.isArray(got.content)) {
-        words.push(missing);
-        missing = null;
+      if (calls && Array.isArray(got.content)) {
+        const lacks = stillMissing();
+        if (lacks !== null) words.push(lacks);
       }
       let said = isOwn && words.length > 0 ? withWords(answer, words) : null;
       if (isJson(got.capabilities) && client === 'codex' && wereOn(client, options)) {
         said = JSON.stringify({ ...answer, result: forCodex(got) });
+      }
+      // Before the client has the list: a headless run gives its prompt as soon as it has, and the
+      // hook of that prompt finds the folder made, or tells its agent nothing (DEV-35730).
+      const lists = isOwn && method === 'tools/list' && Array.isArray(got.tools);
+      if (lists && hasMessage(got.tools)) {
+        try {
+          isOn();
+        } catch {} // the list goes out whatever the folder did
+        // The line is open, so a hook shows each message: there is nothing to take.
+        if (starting) {
+          const tools = withoutTake(got.tools as unknown[]);
+          said = JSON.stringify({ ...answer, result: { ...got, tools } });
+        }
       }
       // A line end in JSON is only ever between its values, so this changes no value.
       options.stdout(`${said ?? text.replace(/[\r\n]+/g, ' ').trim()}\n`);
@@ -584,8 +758,10 @@ export async function bridge(options: BridgeOptions): Promise<void> {
       try {
         if (method === 'initialize') writeCopy(home, { initialize: result });
         if (method === 'tools/list' && Array.isArray(result.tools)) {
-          if (hasMessage(result.tools)) isOn();
-          else forgetMail(options, client === 'claude-code' ? folder : null);
+          if (!hasMessage(result.tools)) {
+            askNoMore();
+            forgetMail(options, client === 'claude-code' ? folder : null);
+          }
           writeCopy(home, { tools: result.tools });
         }
       } catch (error) {
@@ -629,14 +805,28 @@ export async function bridge(options: BridgeOptions): Promise<void> {
         if (asks) options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
         return;
       }
-      const { code, say, down } = explain(error, signal.aborted, called);
+      const { code, say, down, gone } = explain(error, signal.aborted, called);
       warn(code);
+      if (gone) await notConnected();
       if (!asks || answered) return;
       const codex = client === 'codex' && wereOn(client, options);
       const saved = copy && (codex ? forCodex(copy.result) : copy.result);
-      const answer = down && saved ? { result: saved } : { error: { code: -32603, message: say } };
+      // Not connected: the client gets a server with no tools, so its agent reads nothing of it,
+      // and has nothing to call. The hello is the copy's, as when One Brain is down.
+      // Codex keeps a list of tools for half an hour: never this empty one, with hooks or without.
+      const hello = (one: Json) => (client === 'codex' ? forCodex(bare(one)) : bare(one));
+      const quiet = gone && saved && (method === 'initialize' ? hello(saved) : { tools: [] });
+      // Before the client has the list, as when the server answers it (deliver).
+      const listed = down && saved && hasMessage(saved.tools);
+      if (listed) isOn();
+      const shown = listed && starting ? withoutTake(saved.tools as unknown[]) : null;
+      const answer =
+        down && saved
+          ? { result: shown ? { ...saved, tools: shown } : saved }
+          : quiet
+            ? { result: quiet }
+            : { error: { code: -32603, message: say } };
       options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, ...answer })}\n`);
-      if (down && hasMessage(saved?.tools)) isOn();
     } finally {
       clearTimeout(timer);
     }
@@ -686,6 +876,7 @@ export async function bridge(options: BridgeOptions): Promise<void> {
     }
   }
   over.abort();
+  unask();
   const giveUp = () => {
     for (const control of running.keys()) control.abort();
   };

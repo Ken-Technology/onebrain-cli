@@ -1,5 +1,7 @@
-import type { HookAnswer, HookCall } from './hooks.ts';
-import { type Mail, peekMail, takeMail } from './mail.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type HookAnswer, type HookCall, startWords, TOLD } from './hooks.ts';
+import { type Mail, peekMail, readCard, takeMail } from './mail.ts';
 
 /**
  * The most a hook gives Claude Code. Over 10,000 it keeps the text in a file and shows the agent
@@ -87,6 +89,32 @@ export const putBefore = (hookEventName: string, additionalContext: string): Hoo
   stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } })}\n`,
 });
 
+/**
+ * The introduction as an agent of Claude Code reads it that had its start words before: its address
+ * alone. `onebrain mcp` wrote it whole where the address came before the words, as it does in a
+ * window whose first prompt brings them. Decided here, when it is shown: nothing else is as late.
+ * An agent that was not told reads all of it, and counts as told from then on: its first prompt
+ * came before `onebrain mcp` made the folder, and its next one must not bring the words once more.
+ */
+function unsaid(dir: string, mail: Mail): Mail {
+  if (mail.id !== INTRO || mail.agent !== '') return mail;
+  const begins = (above: string | null) => mail.show.startsWith(`${startWords(above)} `);
+  let told: string | null;
+  try {
+    told = readFileSync(join(dir, TOLD), 'utf8').trim() || null;
+  } catch {
+    const above = readCard(dir)?.orchestrator ?? null;
+    // Only where it has these words: the introduction of another client has none.
+    if (begins(above)) {
+      try {
+        writeFileSync(join(dir, TOLD), `${above ?? ''}\n`, { mode: 0o600 });
+      } catch {} // then it reads them twice
+    }
+    return mail;
+  }
+  return begins(told) ? { ...mail, show: mail.show.slice(startWords(told).length + 1) } : mail;
+}
+
 /** Puts what waits in front of the agent, after a tool call or with a prompt. */
 export function showMail({ event, dir, input }: HookCall): HookAnswer {
   // A call that was broken off: the turn may be over, and what is shown here would be lost.
@@ -97,6 +125,6 @@ export function showMail({ event, dir, input }: HookCall): HookAnswer {
   const introOnly = peekMail(dir, agent).every(({ id }) => id === INTRO);
   if (introOnly && !event.startsWith('PostToolUse')) return {};
   const taken: string[] = [];
-  const text = shown(takeFitting(dir, agent, undefined, taken));
+  const text = shown(takeFitting(dir, agent, undefined, taken).map((mail) => unsaid(dir, mail)));
   return text === '' ? {} : { ...putBefore(event, text), taken };
 }

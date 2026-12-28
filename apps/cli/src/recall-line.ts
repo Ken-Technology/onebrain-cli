@@ -4,7 +4,7 @@ import type { RequestOptions } from 'node:http';
 import { join } from 'node:path';
 import type { Io } from './client.ts';
 import { configDir, readText } from './config.ts';
-import { type GivenSignIn, givenSignIn, givenWorkspace } from './sign-in.ts';
+import { type GivenSignIn, givenWorkspace, sendingSignIn } from './sign-in.ts';
 
 // The line between a prompt's recall (recall-quick.ts) and the capture sender (capture/hold.ts), which
 // may have a connection to the server open: then the prompt waits for one round trip, not for three.
@@ -56,7 +56,7 @@ type From = Pick<Io, 'env' | 'home' | 'workspace'>;
 export function recallTo({ env, home, workspace = null }: From): RecallTo | null {
   let given: GivenSignIn;
   try {
-    given = givenSignIn(env, home);
+    given = sendingSignIn(env, home);
   } catch {
     return null;
   }

@@ -2,6 +2,7 @@ import {
   accessSync,
   closeSync,
   constants,
+  existsSync,
   lstatSync,
   openSync,
   readFileSync,
@@ -23,6 +24,14 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 export const MAX_READ = 256 * 1024;
 
 /**
+ * What smallFile reads into, made at the first read and kept: `onebrain mcp` reads small files every
+ * 10 seconds, and a new buffer of this size for each had an idle one collecting garbage all day. One
+ * is enough: from the read to the text made of it nothing else runs, as smallFile and all that call
+ * it are synchronous, and a worker thread would load a module and a buffer of its own.
+ */
+let small: Buffer | undefined;
+
+/**
  * A regular file's text, or null when it is not one, is over MAX_READ, or cannot be read. A
  * repository decides where `.git`, `gitdir:` and `commondir` lead, and a link there can name a
  * device (`/dev/zero` never ends) or a FIFO (opening it waits): a session-end hook must not hang
@@ -36,9 +45,10 @@ function smallFile(path: string, own = false): string | null {
     const fd = openSync(path, own ? constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) : 'r');
     try {
       // One byte more than the cap: a file that grew past it since the stat is refused too.
-      const buffer = Buffer.alloc(MAX_READ + 1);
-      const read = readSync(fd, buffer, 0, buffer.length, 0);
-      return read > MAX_READ ? null : buffer.subarray(0, read).toString('utf8');
+      // Not zeroed: only the bytes of this read are ever made into text.
+      small ??= Buffer.allocUnsafeSlow(MAX_READ + 1);
+      const read = readSync(fd, small, 0, small.length, 0);
+      return read > MAX_READ ? null : small.toString('utf8', 0, read);
     } finally {
       closeSync(fd);
     }
@@ -127,17 +137,30 @@ function gitConfig(root: string): string | null {
 const REFS_MOST = 32 * 1024 * 1024;
 
 /**
+ * What stands in a git folder while git brings files to it: the lock of the index for as long as a
+ * checkout, a merge or a reset writes them, and the rest until a merge, a pick or a rebase that
+ * stopped on its way has its commit. `git commit -a` has the lock too while its hook runs: what a
+ * command before it changed and did not name is then not told.
+ */
+const BRINGING = [
+  ...['index.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'],
+  ...['rebase-merge', 'rebase-apply'],
+];
+
+/**
  * What git needs of a repository to be asked about it from outside (gitIn in messages/touched.ts):
- * the folder of its objects, its own ignore patterns, and the commit it is at, null where it has none
- * or its refs are not kept in files. Read from the files, as the remote is, and never by running git
+ * the folder of its objects, its own ignore patterns, the commit it is at, null where it has none
+ * or its refs are not kept in files, and whether git brings files to it now (BRINGING). Read from the files, as the remote is, and never by running git
  * in the folder: its config and hooks are whatever came with it. Null where there is no repository.
  */
 export function gitParts(
   root: string,
-): { objects: string; exclude: string; commit: string | null } | null {
+): { objects: string; exclude: string; commit: string | null; brings: boolean } | null {
   try {
     const dir = gitFolder(root);
     if (dir === null) return null;
+    // Before the commit is read: a checkout lets go of the index a moment before it says where it is.
+    const brings = BRINGING.some((name) => existsSync(join(dir, name)));
     const shared = sharedFolder(dir);
     let head = smallFile(join(dir, 'HEAD'))?.trim() ?? '';
     const [, ref] = /^ref: (refs\/\S+)$/.exec(head) ?? [];
@@ -160,6 +183,7 @@ export function gitParts(
       // can name any file of this user, a private key say.
       exclude: smallFile(join(shared, 'info/exclude'), true) ?? '',
       commit: /^[0-9a-f]{40}$/.test(head) ? head : null,
+      brings,
     };
   } catch {
     return null;

@@ -1,12 +1,16 @@
 import { parseArgs } from 'node:util';
-import { CliError, type Io, unwrap } from '../../client.ts';
-import { findAgent, table, usage } from './shared.ts';
+import { CliError, type Io, type OneBrainClient, unwrap } from '../../client.ts';
+import { findAgent, pick, table, usage } from './shared.ts';
 
 const USAGE = `Usage: onebrain admin agents list [--json]
        onebrain admin agents create <name> [--workspace-agent]
        onebrain admin agents delete <name>
        onebrain admin agents address <name> <address>
        onebrain admin agents address <name> --remove
+       onebrain admin agents webhook set <name> [--url <url>] [--one-at-a-time on|off]
+                                     [--task-minutes <n>] [--send-text on|off] [--json]
+       onebrain admin agents webhook show <name> [--json]
+       onebrain admin agents webhook off <name> [--remove]
 
 create makes an agent you own, and only you can mint its keys. --workspace-agent makes one the
 workspace owns (admins only). An admin can delete any agent.
@@ -14,7 +18,190 @@ workspace owns (admins only). An admin can delete any agent.
 address gives an agent a fixed address for agent messages, such as grok-bot: other agents find it
 and write to it under that name, also while it is not running, and it needs nothing but its key to
 take and answer what waits. Its owner or an admin; where the workspace has agent messages on.
-A name is 3 to 32 lowercase letters, digits and dashes, with a dash in it or more than 6 characters.`;
+A name is 3 to 32 lowercase letters, digits and dashes, with a dash in it or more than 6 characters.
+
+webhook is how One Brain wakes an agent that runs only when it is called, such as a Grok Bot
+routine: when a question, an answer to a question of its own, or a message from its orchestrator
+comes for its fixed address, One Brain calls the url with "Authorization: Bearer <key>". Never for
+a note. <name> is the agent's name, its id or its fixed address. set with --url reads the key from
+standard input (it is shown by nothing afterwards), and switches the webhook on. Without --url it
+changes the settings and keeps the url and the key. One task at a time is the default: the next
+question is called for when the one before is answered, or after --task-minutes (120). --send-text
+on puts the message's text into the call. off keeps the setting and calls nothing; --remove deletes
+it with its key. Only the person the agent answers for sets it and reads its url: its owner, or for
+a team agent the person picked for it (a workspace admin, where nobody was picked). Any other
+workspace admin can run show, without the url, and off. The url is https on port 443. The agent
+needs a fixed address first.`;
+
+const ON_OFF = ['on', 'off'] as const;
+const KEY_MAX_CHARS = 4096;
+
+/** The bearer of a webhook, from standard input: it is never an argument, which a shell keeps. */
+async function readKey(io: Io): Promise<string> {
+  const key = ((await io.readStdin()) ?? '').trim();
+  if (!key) {
+    throw new CliError('--url: give the key on stdin, as in: echo "$KEY" | onebrain admin ...', 2);
+  }
+  if (key.length > KEY_MAX_CHARS) {
+    throw new CliError(`The key is longer than ${KEY_MAX_CHARS} characters.`, 2);
+  }
+  return key;
+}
+
+/** on or off as a boolean, nothing when the flag is not given. */
+function onOff(value: string | undefined, flag: string): { value: boolean } | undefined {
+  const picked = pick(value, ON_OFF, flag);
+  return picked === undefined ? undefined : { value: picked === 'on' };
+}
+
+type Webhook = {
+  address: string;
+  /** Only for who may set it. */
+  url?: string;
+  on: boolean;
+  oneAtATime: boolean;
+  taskMinutes: number;
+  sendText: boolean;
+  offWhy?: 'failed';
+  open: number;
+  waiting: number;
+  held: boolean;
+  calls: {
+    kind: string;
+    state: string;
+    at: string;
+    tries: number;
+    status: number | null;
+    fault: string | null;
+  }[];
+};
+
+/** A webhook as lines: its settings, then its last calls. Never a key: none comes from the server. */
+function shown(webhook: Webhook): string {
+  const state = webhook.on
+    ? 'on'
+    : webhook.offWhy === 'failed'
+      ? 'off (every call failed for a day)'
+      : 'off';
+  return (
+    table([
+      ['address', webhook.address],
+      ['url', webhook.url ?? '(only who set it reads it)'],
+      ['webhook', state],
+      [
+        'one at a time',
+        webhook.oneAtATime ? `on (${webhook.taskMinutes} minutes for a task)` : 'off',
+      ],
+      ['text in the call', webhook.sendText ? 'on' : 'off'],
+      ['questions', `${webhook.open} open, ${webhook.waiting} waiting`],
+      ...(webhook.held
+        ? [
+            [
+              'calls',
+              'wait: no key of the agent can take a message now (paused, expired or revoked)',
+            ],
+          ]
+        : []),
+    ]) +
+    (webhook.calls.length === 0
+      ? ''
+      : `\n${table(
+          webhook.calls.map((call) => [
+            call.at,
+            call.kind,
+            call.state,
+            call.status === null ? '-' : String(call.status),
+            call.fault ?? '-',
+            `${call.tries} ${call.tries === 1 ? 'try' : 'tries'}`,
+          ]),
+        )}`)
+  );
+}
+
+/** As findAgent, and also by its fixed address. */
+async function findWoken(api: OneBrainClient, workspace: string, name: string) {
+  const { data } = unwrap(
+    await api.GET('/v1/workspaces/{workspace}/agents', { params: { path: { workspace } } }),
+  );
+  const found = data.find(
+    (a) => !a.deleted && (a.name === name || a.id === name || a.address === name),
+  );
+  if (!found) throw new CliError(`No agent named ${name}.`);
+  return found;
+}
+
+async function webhook(
+  io: Io,
+  [action, name, ...extra]: string[],
+  values: Record<string, string | boolean | undefined>,
+): Promise<number> {
+  if (!name || extra.length > 0) return usage(io, USAGE);
+  const text = (flag: string) => values[flag] as string | undefined;
+  const print = (result: Webhook) =>
+    io.stdout(values.json ? `${JSON.stringify(result, null, 2)}\n` : shown(result));
+
+  if (action === 'set') {
+    const url = text('url');
+    const one = onOff(text('one-at-a-time'), '--one-at-a-time');
+    const sendText = onOff(text('send-text'), '--send-text');
+    const minutes = text('task-minutes');
+    if (minutes !== undefined && !/^[1-9]\d{0,8}$/.test(minutes)) {
+      throw new CliError('--task-minutes is a whole number of minutes, 1 or more.', 2);
+    }
+    // Before the first request: a key that is missing costs no call.
+    const key = url === undefined ? undefined : await readKey(io);
+    const { api, workspace } = await io.client();
+    const agent = await findWoken(api, workspace, name);
+    print(
+      unwrap(
+        await api.PUT('/v1/workspaces/{workspace}/agents/{id}/webhook', {
+          params: { path: { workspace, id: agent.id } },
+          body: {
+            ...(url === undefined ? {} : { url, key: key as string }),
+            ...(one ? { oneAtATime: one.value } : {}),
+            ...(minutes === undefined ? {} : { taskMinutes: Number(minutes) }),
+            ...(sendText ? { sendText: sendText.value } : {}),
+          },
+        }),
+      ),
+    );
+    return 0;
+  }
+
+  if (action === 'show') {
+    const { api, workspace } = await io.client();
+    const agent = await findWoken(api, workspace, name);
+    print(
+      unwrap(
+        await api.GET('/v1/workspaces/{workspace}/agents/{id}/webhook', {
+          params: { path: { workspace, id: agent.id } },
+        }),
+      ),
+    );
+    return 0;
+  }
+
+  if (action === 'off') {
+    const { api, workspace } = await io.client();
+    const agent = await findWoken(api, workspace, name);
+    const params = { path: { workspace, id: agent.id } };
+    if (values.remove) {
+      unwrap(await api.DELETE('/v1/workspaces/{workspace}/agents/{id}/webhook', { params }));
+      io.stdout('removed\n');
+      return 0;
+    }
+    unwrap(
+      await api.PUT('/v1/workspaces/{workspace}/agents/{id}/webhook', {
+        params,
+        body: { on: false },
+      }),
+    );
+    io.stdout('off\n');
+    return 0;
+  }
+
+  return usage(io, USAGE);
+}
 
 export async function run(args: string[], io: Io): Promise<number> {
   const { positionals, values } = parseArgs({
@@ -25,9 +212,15 @@ export async function run(args: string[], io: Io): Promise<number> {
       owner: { type: 'string' },
       'workspace-agent': { type: 'boolean' },
       remove: { type: 'boolean' },
+      url: { type: 'string' },
+      'one-at-a-time': { type: 'string' },
+      'task-minutes': { type: 'string' },
+      'send-text': { type: 'string' },
     },
   });
   const [action, name, ...extra] = positionals;
+
+  if (action === 'webhook') return webhook(io, positionals.slice(1), values);
 
   if (action === 'list' && !name) {
     const { api, workspace } = await io.client();

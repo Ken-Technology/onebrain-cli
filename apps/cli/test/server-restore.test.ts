@@ -11,9 +11,11 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readMoment } from '../src/server/restore.ts';
+import { leadsHere, readMoment } from '../src/server/restore.ts';
 import { createSecrets } from '../src/server/secrets.ts';
 import { restoredAt } from '../src/server/servers.ts';
+import type { Answer } from './support/fake-docker.ts';
+import { BOX, leads, onNet } from './support/fake-tailscale.ts';
 import {
   answers,
   around,
@@ -119,6 +121,20 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     expect(contents(restored())['server.env']).toBe(files['server.env']);
     expect(contents(restored())['compose.yml']).toBe(compose);
     expect(contents()).toEqual({});
+  });
+
+  it('says what makes the address lead to this machine', () => {
+    expect(leadsHere(null, 'up')).toBeNull();
+    expect(leadsHere('brain.acme.test', 'up')).toMatch(
+      /^Point the DNS record of brain\.acme\.test /,
+    );
+    const tailnet = leadsHere('box.example-net.ts.net', 'onebrain server up');
+    expect(tailnet).toMatch(
+      /^box\.example-net\.ts\.net is the name of one machine on your tailnet/,
+    );
+    expect(tailnet).toMatch(/give this one its name\. Then run: onebrain server up$/);
+    expect(tailnet).toContain('Tailscale does not lead to this server yet.');
+    expect(tailnet).not.toContain('DNS');
   });
 
   it('shows no secret, and takes the key from a file or standard input alone', async () => {
@@ -305,6 +321,243 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     calls();
     await refused();
   });
+
+  const off = 'tailscale serve --https=443 --set-path=/ off';
+  const stop = 'compose --project-name onebrain down --remove-orphans';
+  const there = { 443: 'http://127.0.0.1:8787' };
+  /** What `up` writes into a server's folder when it tells Tailscale: by it the address is the server's. */
+  const note = (folder: string) =>
+    writeFileSync(
+      join(folder, 'tailnet.json'),
+      `${JSON.stringify({ domain: BOX, port: 443, to: there[443] })}\n`,
+    );
+  const but = ({ 'tailnet.json': _, ...files }: Record<string, string>) => files;
+
+  it('takes the address of the server that is here off its tailnet before that one stops', async () => {
+    const held = holdServer();
+    const saved = JSON.parse(contents()['settings.json'] as string);
+    writeFileSync(join(dir(), 'settings.json'), JSON.stringify({ ...saved, domain: BOX }));
+    note(dir());
+    const before = contents();
+    // Tailscale refuses: the server that is here runs on, with its address.
+    const denied = { [off.slice(10)]: { code: 1, err: 'serve config denied\n' } };
+    onNet(bin, denied, { keeps: true, among: true });
+    leads(bin, there);
+    answers(...held);
+    expect(await run('--replace')).toBe(1);
+    expect(err).toContain('serve config denied');
+    expect(err).toContain('Nothing was restored, and everything is as it was before.');
+    expect(calls()).not.toContain(stop);
+    expect(leads(bin)).toEqual(there);
+    // The restore fails later: the old server runs again, and the run says what puts its address back.
+    onNet(bin, {}, { keeps: true, among: true });
+    answers(['migrate$', { code: 1, err: 'the migration did not run' }], ...held);
+    expect(await run('--replace')).toBe(1);
+    expect(err).toContain('Nothing was restored, and everything is as it was before.');
+    expect(err).toContain(
+      `https://${BOX} is off your tailnet. npx @useonebrain/cli server up puts it back.`,
+    );
+    const failed = calls();
+    expect(failed.indexOf(off)).toBeGreaterThan(-1);
+    expect(failed.indexOf(off)).toBeLessThan(failed.indexOf(stop));
+    expect(leads(bin)).toEqual({});
+    expect(contents()).toEqual(but(before));
+    // And it comes to its end: the restored server has another address, and the old one leads nowhere.
+    leads(bin, there);
+    note(dir());
+    answers(...held);
+    expect(await run('--replace'), err).toBe(0);
+    const made = calls();
+    expect(made.indexOf(off)).toBeGreaterThan(-1);
+    expect(made.indexOf(off)).toBeLessThan(made.indexOf(stop));
+    expect(leads(bin)).toEqual({});
+    expect(out).toContain(`https://${BOX}, where the old server was, is off your tailnet.\n`);
+    // The way back, from a restored server that has the name by now: off before it stops, and the
+    // `up` of the server that runs again tells Tailscale once its own Caddy answers.
+    const now = join(restored(), 'settings.json');
+    writeFileSync(now, JSON.stringify({ ...JSON.parse(readFileSync(now, 'utf8')), domain: BOX }));
+    leads(bin, there);
+    note(restored());
+    expect(await command('restore', '--back'), err).toBe(0);
+    const back = calls();
+    const on = 'tailscale serve --bg --https=443 http://127.0.0.1:8787';
+    expect(back.indexOf(off)).toBeGreaterThan(-1);
+    expect(back.indexOf(off)).toBeLessThan(back.indexOf(stop));
+    expect(back.indexOf(on)).toBeGreaterThan(back.lastIndexOf('port caddy 80'));
+    expect(back.filter((call) => call.startsWith('tailscale serve --'))).toEqual([off, on]);
+    expect(leads(bin)).toEqual(there);
+    // And once more, while Tailscale refuses: the server that is here runs on, with its address.
+    onNet(bin, denied, { keeps: true, among: true });
+    expect(await command('restore', '--back')).toBe(1);
+    expect(err).toMatch(
+      /Tailscale did not take https:\/\/box\..* off your tailnet, where it leads to http:\/\/127\.0\.0\.1:8787:\nserve config denied[\s\S]*\n\nNothing was changed\.\n$/,
+    );
+    expect(calls()).not.toContain(stop);
+    expect(leads(bin)).toEqual(there);
+  });
+
+  it('takes the address off the tailnet that a server left whose containers and data are gone', async () => {
+    // Its files are still in the folder, with what `up` told Tailscale: Docker has nothing of it.
+    mkdirSync(dir());
+    for (const [name, text] of Object.entries(made?.files ?? {})) {
+      writeFileSync(join(dir(), name), text);
+    }
+    const saved = JSON.parse(contents()['settings.json'] as string);
+    writeFileSync(join(dir(), 'settings.json'), JSON.stringify({ ...saved, domain: BOX }));
+    note(dir());
+    onNet(bin, {}, { keeps: true, among: true });
+    leads(bin, there);
+    expect(await run('--replace'), err).toBe(0);
+    const all = calls();
+    expect(all.indexOf(off)).toBeGreaterThan(-1);
+    expect(all.indexOf(off)).toBeLessThan(all.indexOf('up --detach --wait postgres'));
+    expect(leads(bin)).toEqual({});
+    expect(out).toContain(`https://${BOX}, where the old server was, is off your tailnet.\n`);
+  });
+
+  const two = [...FIRST_LINE, '00000002', '000000020000000000000030'];
+  const third = [...two, '00000003', '000000030000000000000030'];
+  /** The backups as they are now, and as they are at the second look. */
+  const grows = (now: string[], then: string[]): [string, Answer][] => [
+    ['repo-ls', { ...stream(...now), once: true }],
+    ['repo-ls', stream(...then)],
+  ];
+  const on = 'tailscale serve --bg --https=443 http://127.0.0.1:8787';
+  const told = (made: string[]) => made.filter((call) => call.startsWith('tailscale serve --'));
+  const LOOKS = 'Looking whether another server writes into its backups\n';
+
+  it('has up look at the backups of a stopped server on its tailnet before the address moves', async () => {
+    // Docker stopped it, and not `down`: its address is still on the tailnet.
+    holdServer();
+    const saved = JSON.parse(contents()['settings.json'] as string);
+    writeFileSync(join(dir(), 'settings.json'), JSON.stringify({ ...saved, domain: BOX }));
+    note(dir());
+    onNet(bin, {}, { keeps: true, among: true });
+    leads(bin, there);
+    const before = contents();
+    // Its backups were restored on another machine since, onto line 2, and that server saves something.
+    answers(...grows(two, [...two, '000000020000000000000031']));
+    expect(await command('up')).toBe(1);
+    expect(err).toContain(`this step failed: ${LOOKS}Another server still writes into`);
+    // Tailscale was asked first and told nothing: all is as it was.
+    expect(out.indexOf('Looking at Tailscale\n')).toBeGreaterThan(-1);
+    expect(out.indexOf('Looking at Tailscale\n')).toBeLessThan(out.indexOf(LOOKS));
+    const refused = calls();
+    expect(refused.findIndex((call) => call.startsWith('tailscale '))).toBeGreaterThan(-1);
+    expect(refused.findLastIndex((call) => call.startsWith('tailscale '))).toBeLessThan(
+      refused.indexOf(LOOK[0] as string),
+    );
+    expect(told(refused)).toEqual([]);
+    expect(leads(bin)).toEqual(there);
+    expect(contents()).toEqual(before);
+    // That one is stopped by now. Caddy has no port while its server is stopped: the address is off
+    // before the migration, and back once Caddy answers.
+    const stopped: Answer = { code: 1, err: 'no container found for service "caddy"', once: true };
+    answers(['port caddy 80$', stopped], ...grows(two, two));
+    expect(await command('up'), err).toBe(0);
+    const made = calls();
+    expect(told(made)).toEqual([off, on]);
+    expect(made.lastIndexOf(LOOK[1] as string)).toBeGreaterThan(-1);
+    expect(made.lastIndexOf(LOOK[1] as string)).toBeLessThan(made.indexOf(off));
+    expect(made.indexOf(off)).toBeLessThan(made.indexOf('run --rm --no-deps --no-TTY migrate'));
+    expect(made.indexOf(on)).toBeGreaterThan(made.lastIndexOf('port caddy 80'));
+    expect(leads(bin)).toEqual(there);
+    // Its files are those of a tailnet, with Postgres's share of the 8 GB that Docker has here.
+    const compose = contents()['compose.yml'] as string;
+    expect(compose).toContain('      - "127.0.0.1:8787:80"\n');
+    expect(compose).toMatch(/^ {2}postgres:\n(?: {4}.*\n)*? {4}mem_limit: 3712m$/m);
+  });
+
+  it('looks once for another server on the way back to a server on its tailnet, and first', async () => {
+    const held = holdServer();
+    const saved = JSON.parse(contents()['settings.json'] as string);
+    writeFileSync(join(dir(), 'settings.json'), JSON.stringify({ ...saved, domain: BOX }));
+    onNet(bin, {}, { keeps: true, among: true });
+    answers(...held);
+    expect(await run('--replace'), err).toBe(0);
+    // The restored server has the name by now, and the address.
+    const now = join(restored(), 'settings.json');
+    writeFileSync(now, JSON.stringify({ ...JSON.parse(readFileSync(now, 'utf8')), domain: BOX }));
+    note(restored());
+    leads(bin, there);
+    const before = contents(restored());
+    calls();
+    // Somebody restored the backups of the former one on another machine, and that server saves
+    // something: the one that is here runs on, with its address.
+    answers(...grows(third, [...third, '000000030000000000000031']), ...held);
+    expect(await command('restore', '--back')).toBe(1);
+    expect(err).toContain('Another server still writes into');
+    expect(err).toContain('Nothing was changed.');
+    const refused = calls();
+    expect(told(refused)).toEqual([]);
+    expect(refused).not.toContain(stop);
+    expect(leads(bin)).toEqual(there);
+    expect(contents(restored())).toEqual(before);
+    // It is stopped by now, and so is the server here: `up` then starts a stopped server, and does
+    // not look a second time.
+    answers(...grows(third, third));
+    expect(await command('restore', '--back'), err).toBe(0);
+    expect(out.split(LOOKS)).toHaveLength(2);
+    const back = calls();
+    // Twice before the address moves, as nobody knows who came while it was stopped. None by `up`.
+    expect(back.slice(0, back.indexOf(off)).filter((call) => LOOK.includes(call))).toHaveLength(4);
+    expect(back.indexOf(off)).toBeLessThan(back.indexOf(stop));
+    const starts = back.lastIndexOf('compose version --short');
+    expect(starts).toBeGreaterThan(back.indexOf(stop));
+    expect(back.slice(starts).filter((call) => LOOK.includes(call))).toEqual([]);
+    expect(back.indexOf(on)).toBeGreaterThan(back.lastIndexOf('port caddy 80'));
+    expect(told(back)).toEqual([off, on]);
+    expect(leads(bin)).toEqual(there);
+  });
+
+  it.each([
+    ['another port', { port: 8791 }],
+    ['a domain of its own', { domain: 'brain.acme.test' }],
+    ['this machine alone', { domain: null }],
+  ])(
+    'leaves nothing on the tailnet of a server whose change to %s was cut off',
+    async (_, written) => {
+      const held = holdServer();
+      onNet(bin, {}, { keeps: true, among: true });
+      // A folder as a run of `up` leaves it that was killed while it got the images, which
+      // server-up.test.ts looks at: the settings of the change, the ones of the server on its tailnet
+      // that ran before, and the address where that one had it.
+      const cutOff = (folder: string) => {
+        const now = JSON.parse(contents(folder)['settings.json'] as string);
+        const ran = JSON.stringify({ ...now, domain: BOX, port: 8787 });
+        const kept = { 'settings.json': { content: ran, secret: false } };
+        writeFileSync(join(folder, 'before-update.json'), JSON.stringify(kept));
+        writeFileSync(
+          join(folder, 'settings.json'),
+          JSON.stringify({ ...JSON.parse(ran), ...written }),
+        );
+        note(folder);
+        leads(bin, there);
+      };
+      const offFirst = () => {
+        const made = calls();
+        expect(made.indexOf(off)).toBeGreaterThan(-1);
+        expect(made.indexOf(off)).toBeLessThan(made.indexOf(stop));
+      };
+      cutOff(dir());
+      answers(...held);
+      expect(await run('--replace'), err).toBe(0);
+      offFirst();
+      expect(leads(bin)).toEqual({});
+      expect(out).toContain(`https://${BOX}, where the old server was, is off your tailnet.\n`);
+      // The same of the restored server, and the way back: that one stops with nothing left there, and
+      // the `up` of the server that runs again ends the change which was cut off.
+      cutOff(restored());
+      expect(await command('restore', '--back'), err).toBe(0);
+      offFirst();
+      if ('port' in written) {
+        expect(leads(bin)).toEqual({ 443: `http://127.0.0.1:${written.port}` });
+        return;
+      }
+      expect(leads(bin)).toEqual({});
+      expect(out).toContain(`https://${BOX}, where the other server was, is off your tailnet.\n`);
+    },
+  );
 
   it('runs the restored server in the place of one that is here, which it never touches', async () => {
     // The usual place: its backups are inside its own folder.

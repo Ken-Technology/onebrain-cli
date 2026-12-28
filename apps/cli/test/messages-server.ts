@@ -26,6 +26,7 @@ const MESSAGE_TOOL = {
   inputSchema: {
     type: 'object',
     properties: {
+      take: { type: 'boolean' },
       to: { type: 'string' },
       text: { type: 'string' },
       needs_reply: { type: 'boolean' },

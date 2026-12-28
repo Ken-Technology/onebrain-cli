@@ -44,7 +44,7 @@ import { configDir, installDir, UPKEEP } from '../config.ts';
 import { takeHooksOut } from '../connect/capture-alone.ts';
 import { clearDevice, type Device, readDevice } from '../device.ts';
 import { CLI } from '../fail-open.ts';
-import { asideRoot } from '../messages/mail.ts';
+import { asideRoot, removeFolder } from '../messages/mail.ts';
 import { letGo } from '../messages/wake.ts';
 import { syncCaptures } from './capture.ts';
 
@@ -591,7 +591,7 @@ function removeMail(mail: string): void {
   for (const entry of readdirSync(mail, { recursive: true, withFileTypes: true })) {
     if (entry.isFIFO()) letGo(entry.parentPath);
   }
-  rmSync(mail, { recursive: true, force: true, maxRetries: 3 });
+  removeFolder(mail);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Io } from '../client.ts';
 import { configDir, ensureConfigDir, readText } from '../config.ts';
@@ -55,6 +55,19 @@ export const connectionOfKey = ({ url, workspace, agentId, person }: Omit<Device
 /** What is kept of a connection as long as it goes on (place.ts). None: it has not begun, or is over. */
 export const liveFile = (home: string, id: string): string =>
   join(configDir(home), 'connections', `${id}.json`);
+/**
+ * Whether no other sign-in ever had a connection here, begun or over: nearly always. The entry asks at every
+ * hook, so this reads one small folder and nothing else.
+ */
+export function isAlone(home: string, { id, connection }: Pick<Target, 'id' | 'connection'>) {
+  try {
+    return readdirSync(join(configDir(home), 'connections')).every((name) =>
+      [connection, id].some((own) => name.startsWith(`${own}.`)),
+    );
+  } catch {
+    return true; // none has begun
+  }
+}
 /** Where hooks note a session for one that has not begun (start.ts). */
 export const startsDir = (home: string): string => join(configDir(home), 'capture-starts');
 
@@ -68,12 +81,14 @@ export const sessionFile = (home: string, path: string): string =>
 
 /**
  * Whether the session that a client names to a hook is noted for this sign-in: then no other one's sender
- * takes what it says, and a hook that only prints has nothing to note of it (early.ts).
+ * takes what it says, and a hook that only prints has nothing to note of it (early.ts). Not one that this
+ * sign-in took up again for what was left of it (`taken` in state.ts): no hook of ours has noted that yet.
  */
 export function isNotedFor(home: string, { id }: Target, input: string): boolean {
   try {
     const { transcript_path: path } = JSON.parse(input);
-    return JSON.parse(readFileSync(sessionFile(home, path), 'utf8')).target === id;
+    const { target, taken } = JSON.parse(readFileSync(sessionFile(home, path), 'utf8'));
+    return target === id && !taken;
   } catch {
     return false; // it names none, or none is noted
   }
@@ -87,6 +102,14 @@ const SALT = /^[0-9a-f]{64}$/;
 
 /** This machine's random text, made once. Hooks may start together: the first one's stays. */
 function machineSalt(home: string): string {
+  // It is there but for once, and a sender reads it at every look: to try to make it first cost a folder, a
+  // write that fails and an error each time (DEV-35565).
+  try {
+    const salt = readText(join(configDir(home), 'capture.salt'));
+    if (SALT.test(salt)) return salt;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   const file = join(ensureConfigDir(home), 'capture.salt');
   const fresh = randomBytes(32).toString('hex');
   for (let tries = 0; tries < 20; tries++) {

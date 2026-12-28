@@ -12,12 +12,14 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createSecrets, readSecrets } from '../src/server/secrets.ts';
 import {
   type BackupTarget,
+  onTailnet,
   renderServer,
   SERVER_FILES,
   type ServerSettings,
@@ -86,7 +88,11 @@ const variants: Record<string, ServerSettings> = {
     domain: 'brain.example.com',
     embeddings: hosted,
   },
+  'a tailnet': { ...base, domain: 'box.example-net.ts.net', port: 8790 },
 };
+/** What Caddy publishes: the world's two ports, or the one of this machine that Tailscale hands on to. */
+const opens = ({ domain, port }: ServerSettings) =>
+  onTailnet(domain) ? [`127.0.0.1:${port}:80`] : ['80:80', '443:443', '443:443/udp'];
 
 const { secrets, recoveryPrivateKey } = createSecrets();
 const render = (settings: ServerSettings) => renderServer(settings, secrets);
@@ -202,7 +208,7 @@ describe('renderServer', () => {
       const { caddy, api, ...others } = published;
       expect(Object.values(others).flat()).toEqual([]);
       if (settings.domain) {
-        expect(caddy).toEqual(['80:80', '443:443', '443:443/udp']);
+        expect(caddy).toEqual(opens(settings));
         expect(api).toEqual([]);
       } else {
         expect(caddy).toBeUndefined();
@@ -211,6 +217,92 @@ describe('renderServer', () => {
       }
       expect(text(settings, 'compose.yml')).not.toMatch(/network_mode: host|0\.0\.0\.0/);
     }
+  });
+
+  it('takes only a full name on a tailnet for one', () => {
+    expect(onTailnet('box.example-net.ts.net')).toBe(true);
+    // Also not a name of the world with that ending in its middle: nothing but the end of it counts.
+    const outside = 'box.example-net.ts.net.example.com';
+    for (const domain of [
+      null,
+      'brain.example.com',
+      'ts.net.example.com',
+      'box.xts.net',
+      outside,
+    ]) {
+      expect(onTailnet(domain), String(domain)).toBe(false);
+    }
+    // Such a server gets the files of any public one: the world's ports, and its own certificate. Only
+    // the name differs, and the label that Compose knows a changed Caddyfile by.
+    const named = (domain: string) =>
+      JSON.stringify(render({ ...base, domain }))
+        .replaceAll(domain, '<name>')
+        .replace(/(caddy:[\s\S]*?onebrain\.config: )\\"\w+\\"/, '$1<label>');
+    expect(named(outside)).toBe(named('brain.example.com'));
+    expect(service({ ...base, domain: outside }, 'caddy')).toContain('- "443:443"\n');
+  });
+
+  it('leaves the certificate to Tailscale on a tailnet, and tells the API who asked', () => {
+    const settings = variants['a tailnet'] as ServerSettings;
+    const caddyfile = text(settings, 'Caddyfile');
+    expect(caddyfile).toMatch(/^http:\/\/box\.example-net\.ts\.net \{$/m); // http: Caddy asks for no certificate
+    expect(caddyfile).toMatch(/^\s+trusted_proxies static private_ranges$/m);
+    expect(caddyfile).toMatch(/^\s+header_up CF-Connecting-IP \{caller\}$/m);
+    expect(caddyfile).toMatch(/^\s+header_up X-Forwarded-For \{caller\}$/m);
+    expect(caddyfile).not.toMatch(/header_up .*\{client_ip\}/);
+    expect(text(settings, 'server.env')).toContain("PUBLIC_URL='https://box.example-net.ts.net'\n");
+  });
+
+  it('counts each caller of a tailnet alone, and whatever names another address as Docker', () => {
+    const caddyfile = text(variants['a tailnet'] as ServerSettings, 'Caddyfile');
+    expect(caddyfile).toMatch(/^\tmap \{client_ip\} \{caller\} \{$/m);
+    // The rules of that map, as Caddy reads them: the first pattern that matches gives the name, and
+    // only what a pattern caught is put into it. Caddy fills in no placeholder there.
+    const rules = [...caddyfile.matchAll(/^\t\t~(\S+) "([^"\n]+)"$/gm)].map(
+      ([, pattern = '', gives = '']) => ({ pattern: new RegExp(pattern), gives }),
+    );
+    const caughtFirst = '\u0024{1}'; // as Caddy writes what the first group caught
+    expect(rules.map(({ gives }) => gives)).toEqual([caughtFirst, `tailnet-${caughtFirst}`]);
+    const otherwise = /^\t\tdefault (\S+)$/m.exec(caddyfile)?.[1] ?? 'no default';
+    const caller = (stated: string) => {
+      for (const { pattern, gives } of rules) {
+        const caught = pattern.exec(stated);
+        if (caught) return gives.replace(caughtFirst, caught[1] ?? '');
+      }
+      return otherwise;
+    };
+    for (const one of ['100.64.0.1', '100.100.1.2', '100.127.255.254']) {
+      expect(caller(one)).toBe(one);
+    }
+    // The API counts an IPv6 address by its first half, which a whole tailnet shares. A name that
+    // is no address counts as it is: one for each caller.
+    const six = [
+      'fd7a:115c:a1e0::1',
+      'fd7a:115c:a1e0::2',
+      'fd7a:115c:a1e0:ab12:4843:cd96:6264:102',
+    ];
+    expect(six.map(caller)).toEqual(six.map((one) => `tailnet-${one}`));
+    for (const name of six.map(caller)) expect(isIP(name), name).toBe(0);
+    // Tailscale names no other address: a program of this machine did, and gets none of its choice.
+    for (const stated of [
+      ...['8.8.8.8', '10.0.0.1', '127.0.0.1', '172.18.0.1', '100.63.255.255', '100.128.0.1'],
+      ...['::1', '::ffff:100.64.0.1', '2001:db8::1', 'fd7a:115c:a1e1::1', 'fe80::1'],
+    ]) {
+      expect(caller(stated), stated).toBe('{remote_host}');
+    }
+  });
+
+  it('writes the compose.yml of a public domain as before the tailnet, to the letter', () => {
+    const own = '  # The only service the world reaches. It gets the certificate and renews it.\n';
+    for (const [name, settings] of Object.entries(variants)) {
+      if (settings.domain === null || onTailnet(settings.domain)) continue;
+      const compose = text(settings, 'compose.yml');
+      expect(compose, name).toContain(`\n\n${own}  caddy:\n`);
+      expect(compose, name).not.toMatch(/tailscale/i);
+    }
+    expect(text(variants['a tailnet'] as ServerSettings, 'compose.yml')).toContain(
+      '\n\n  # Tailscale hands every request on to it, and has the certificate. Nothing else is reached.\n  caddy:\n',
+    );
   });
 
   it('has Caddy overwrite the address headers the API trusts', () => {
@@ -301,6 +393,69 @@ describe('renderServer', () => {
     }
     expect(() => render({ ...base, embeddings: { ...hosted, model: "x'" } })).toThrow(/model/);
     expect(() => render({ ...base, embeddings: { ...hosted, key: 'a b' } })).toThrow(/key/);
+  });
+
+  it('gives Postgres what the machine has left, never over half of it, and at least 1 GB', () => {
+    const GB = 1024 ** 3;
+    const taken = (settings: ServerSettings) => {
+      const postgres = service(settings, 'postgres');
+      const flag = (name: string) =>
+        Number(new RegExp(`- --${name}=(\\d+)MB\\n`).exec(postgres)?.[1]);
+      const limit = Number(/mem_limit: (\d+)m/.exec(postgres)?.[1]);
+      return { limit, buffers: flag('shared_buffers'), cache: flag('effective_cache_size') };
+    };
+    // Nobody said what the machine has, or it has just enough: as it was before.
+    const least = { limit: 1024, buffers: 512, cache: 1024 };
+    expect(taken(base)).toEqual(least);
+    expect(taken({ ...base, memory: 5.5 * GB })).toMatchObject({ limit: 1152, buffers: 512 });
+    expect(taken({ ...base, embeddings: hosted, memory: 3.5 * GB })).toEqual(least);
+    // What machines sold as 6, 8, 16 and 64 GB show.
+    for (const [shows, limit, buffers] of [
+      [5.8, 1408, 512],
+      [7.6, 3264, 816],
+      [15.6, 7936, 1984],
+      [62.8, 32128, 8032],
+    ] as const) {
+      expect(taken({ ...base, memory: shows * GB })).toEqual({ limit, buffers, cache: limit });
+    }
+    for (let shows = 3.5; shows < 200; shows *= 1.3) {
+      for (const embeddings of ['local', hosted] as const) {
+        if (embeddings === 'local' && shows < 5.5) continue;
+        const settings = { ...base, domain: 'brain.example.com', embeddings, memory: shows * GB };
+        const { limit } = taken(settings);
+        expect(limit).toBeLessThanOrEqual((shows * 1024) / 2);
+        const others = ['api', 'worker', 'backup', 'caddy'].map((name) =>
+          Number(/mem_limit: (\d+)m/.exec(service(settings, name))?.[1]),
+        );
+        const all = others.reduce((sum, one) => sum + one, limit);
+        expect(all).toBeLessThanOrEqual(shows * 1024 - (limit === 1024 ? 512 : 1024));
+      }
+    }
+    // The backup service looks after the search index when it starts: more memory starts it again.
+    const label = (memory: number) =>
+      /onebrain\.config: "(\w+)"/.exec(service({ ...base, memory }, 'backup'))?.[1];
+    expect(label(8 * GB)).not.toBe(label(16 * GB));
+    expect(label(8 * GB)).toBe(label(8 * GB + 1024 ** 2));
+  });
+
+  it('gives Postgres its share on a tailnet too, and Caddy there keeps its one port', () => {
+    const GB = 1024 ** 3;
+    const tailnet = variants['a tailnet'] as ServerSettings;
+    const on = (memory: number): ServerSettings => ({ ...tailnet, memory });
+    // A machine sold with 16 GB, as for any other address.
+    const postgres = service(on(15.6 * GB), 'postgres');
+    expect(postgres).toContain('    mem_limit: 7936m\n');
+    expect(postgres).toContain('      - --shared_buffers=1984MB\n');
+    expect(postgres).toBe(service({ ...on(15.6 * GB), domain: 'brain.example.com' }, 'postgres'));
+    // Caddy's share is counted there as well. It has the port that Tailscale hands on to, and no other.
+    const caddy = service(on(15.6 * GB), 'caddy');
+    expect(caddy).toContain('    mem_limit: 128m\n    labels: ');
+    expect(caddy).toContain('    ports:\n      - "127.0.0.1:8790:80"\n    volumes:\n');
+    expect(caddy.match(/^ {6}- ".*"$/gm)).toEqual(['      - "127.0.0.1:8790:80"']);
+    // More memory starts Postgres and the backup service again, and not Caddy: its address stays.
+    expect(service(on(8 * GB), 'backup')).not.toBe(service(on(16 * GB), 'backup'));
+    expect(service(on(8 * GB), 'caddy')).toBe(service(on(16 * GB), 'caddy'));
+    expect(text(on(8 * GB), 'Caddyfile')).toBe(text(tailnet, 'Caddyfile'));
   });
 
   it('holds every service to the same limits, inside its machine with room for the system', () => {
@@ -775,7 +930,7 @@ describe('docker compose', () => {
     expect(made.secrets.kek).toMatchObject({ environment: 'ONEBRAIN_KEK' });
     expect(Object.keys(made.services).sort()).toEqual(services(settings).sort());
     const ports = Object.values(made.services).flatMap((one) => one.ports ?? []);
-    if (settings.domain) {
+    if (settings.domain && !onTailnet(settings.domain)) {
       expect(new Set(ports.map((port) => port.published))).toEqual(new Set(['80', '443']));
     } else {
       expect(ports).toEqual([

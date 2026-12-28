@@ -1,5 +1,5 @@
 // `onebrain server` in a process of its own, for a test that stops or kills it. As the real one, but for
-// the 70 seconds in which a restore looks for another server: it waits a tenth of a second at most.
+// the 150 seconds in which a restore looks for another server: it waits a tenth of a second at most.
 import { homedir } from 'node:os';
 import type { Io } from '../../src/client.ts';
 import server from '../../src/commands/server.ts';

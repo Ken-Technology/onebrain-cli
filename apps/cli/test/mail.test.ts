@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -139,6 +140,15 @@ describe('putMail and takeMail', () => {
     putMail(dir, mail('a'));
     putMail(dir, mail('a'));
     expect(ids(takeMail(dir, ''))).toEqual(['a']);
+  });
+
+  // DEV-36092: `onebrain mcp` puts the introduction in a folder that the hook may be moving away.
+  it('make no folder again that went, where it has to be there', () => {
+    expect(() => putMail(dir, mail('a'), true)).toThrow('ENOENT');
+    expect(existsSync(dir)).toBe(false);
+    mkdirSync(dir, { recursive: true });
+    for (const id of ['a', 'b']) putMail(dir, mail(id), true);
+    expect(ids(takeMail(dir, ''))).toEqual(['a', 'b']);
   });
 
   it('leave a sub-agent its own message, and the flag with it', () => {
@@ -424,6 +434,42 @@ describe('dropMail and sweepMail', () => {
     dropMail(dir);
     expect(existsSync(dir)).toBe(false);
   });
+
+  // The hook of a sub-agent that waits for an answer looks 4 times a second. Where the question goes
+  // before the sub-agent's own file, it notes that the sub-agent ended, by a new name in a folder that
+  // is just being emptied: "ENOTEMPTY", and `onebrain disconnect` left it there (DEV-32571).
+  it.skipIf(process.platform === 'win32')(
+    'drop removes a folder in which a sub-agent ends meanwhile',
+    async () => {
+      const script = `
+        const [, src, dir] = process.argv;
+        const { subAgents } = await import(src + 'sub-agents.ts');
+        const input = { agent_id: 'a-1', background_tasks: [{ id: 'a-1' }] };
+        console.log('up');
+        for (;;) await subAgents({ event: 'SubagentStop', dir, input }, 1).catch(() => {});`;
+      const src = new URL('../src/messages/', import.meta.url).href;
+      const hook = spawn(process.execPath, ['--input-type=module', '-e', script, src, dir], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const closed = new Promise((resolve) => hook.on('close', resolve));
+      try {
+        await new Promise((resolve) => hook.stdout.once('data', resolve));
+        for (let i = 0; i < 200; i += 1) {
+          const made = join(home, 'made'); // whole before the hook sees it
+          putMail(made, mail('a'));
+          writeFileSync(join(made, 'asked-a-1'), `4hzk p3xq ${Date.now()}\n`);
+          writeFileSync(join(made, 'sub-a-1'), '{}');
+          mkdirSync(dirname(dir), { recursive: true });
+          renameSync(made, dir);
+          dropMail(dir);
+          expect(existsSync(dir)).toBe(false);
+        }
+      } finally {
+        hook.kill('SIGKILL');
+        await closed;
+      }
+    },
+  );
 
   it('sweep keeps a fresh folder and removes one nothing was written to for so many days', () => {
     sweepMail(home, 7); // no mail folder at all

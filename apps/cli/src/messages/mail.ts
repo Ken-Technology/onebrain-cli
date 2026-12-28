@@ -157,11 +157,15 @@ function moveInto(from: string, to: string): void {
   dropMail(from);
 }
 
-/** Puts one message in, whole or not at all (a temporary file, then a rename), and then the flags. The same id twice is one message. */
-export function putMail(dir: string, mail: Mail): void {
+/**
+ * Puts one message in, whole or not at all (a temporary file, then a rename), and then the flags. The
+ * same id twice is one message. `isThere`: only while the folder is: one that went is not made again.
+ */
+export function putMail(dir: string, mail: Mail, isThere = false): void {
   if (!isPlain(mail.id)) throw new Error('A message id is a plain name');
   if (mail.agent !== '' && !isPlain(mail.agent)) throw new Error('An agent id is a plain name');
-  mkdirSync(join(dir, IN), { recursive: true, mode: 0o700 });
+  if (!isThere || !existsSync(join(dir, IN)))
+    mkdirSync(join(dir, IN), { recursive: !isThere, mode: 0o700 });
   // A name says one thing for good (`wakes`): what a sub-agent left to its session gets another.
   const whose = mail.agent === '' ? '' : '.sub';
   const name = join(IN, `${mail.sentAt.replace(/\D/g, '')}-${mail.id}${whose}.json`);
@@ -392,6 +396,22 @@ export function dropMail(dir: string): void {
   try {
     unlinkSync(join(dir, 'wake')); // WAKE in wake.ts
   } catch {} // there is none
+  removeFolder(dir);
+}
+
+/**
+ * Removes a folder that the hooks of an open session may still write to. A file that gets another
+ * name while the folder is emptied is still there at its end, "ENOTEMPTY", as when a sub-agent ends
+ * then. `maxRetries` tries only the folder itself again and never looks what came into it, so this
+ * starts over (DEV-32571).
+ */
+export function removeFolder(dir: string): void {
+  for (let tries = 0; tries < 3; tries += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {}
+  }
   rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 }
 

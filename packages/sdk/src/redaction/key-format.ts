@@ -7,3 +7,6 @@
 export const KEY_PREFIX = 'ob_';
 export const KEY_ID_LENGTH = 12;
 export const KEY_SECRET_LENGTH = 32;
+
+/** What every token of a board's sign-in starts with, then 43 characters of base64url. */
+export const BOARD_TOKEN_PREFIX = 'obb_';

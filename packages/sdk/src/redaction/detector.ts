@@ -13,6 +13,12 @@ export type SecretRule = {
   id: string;
   kind: 'secret';
   pattern: Pattern;
+  /**
+   * The pattern once more, with `_` and `-` read as the end of the key and one `_` as its start
+   * (translate-gitleaks.py): `<key>-backup.txt`, `_<key>_`. Searched beside `pattern`, never in its
+   * place, so what `pattern` finds is found whatever stands in the text.
+   */
+  glued?: Pattern;
   keywords: string[];
   entropy: number | null;
   secretGroup: number | null;
@@ -31,7 +37,7 @@ export const ruleFile: RuleFile = JSON.parse(
 ) as RuleFile;
 
 type CompiledList = { target: Allowlist['regexTarget']; regexes: RegExp[]; stopwords: string[] };
-type Compiled = { scanner: Scanner; allowlists: CompiledList[] };
+type Compiled = { scanners: Scanner[]; allowlists: CompiledList[] };
 const compiled = new Map<SecretRule, Compiled>();
 let common: CompiledList | null = null;
 
@@ -50,7 +56,8 @@ const toList = (a: Allowlist): CompiledList => ({
 function compile(rule: SecretRule): Compiled {
   const known = compiled.get(rule);
   if (known) return known;
-  const made = { scanner: scanner(rule.pattern), allowlists: rule.allowlists.map(toList) };
+  const patterns = rule.glued ? [rule.pattern, rule.glued] : [rule.pattern];
+  const made = { scanners: patterns.map(scanner), allowlists: rule.allowlists.map(toList) };
   compiled.set(rule, made);
   return made;
 }
@@ -58,14 +65,21 @@ function compile(rule: SecretRule): Compiled {
 /**
  * Another reading of a text, and the way from a span in it to a span of the text (index.ts).
  * `lines`: the same reading with a line break where `text` has a tab for one. `keywords`: those in
- * it, when it may hold one that is not in the text.
+ * it, when it may hold one that is not in the text. `search`: see Search.
  */
 export type View = {
   text: string;
   lines?: string | undefined;
   keywords?: Set<string>;
+  search?: Search;
   back: (span: Span) => Span;
 };
+
+/**
+ * What a search reads of each rule: its `pattern` ('first': all that was read before DEV-32571),
+ * its `glued` pattern ('second'), or both. A view that names one is read that way in every search.
+ */
+export type Search = 'first' | 'second' | 'both';
 
 type KeywordSearch = { regex: RegExp; prefixes: Map<string, string[]> };
 let everyKeyword: KeywordSearch | null = null;
@@ -110,7 +124,12 @@ function keywordSearch(keywords: Iterable<string>): KeywordSearch {
  * view is in the text too, unless a writer escaped one of its characters: then it is not looked
  * for.
  */
-export function findSecrets(text: string, views: View[], keywords: Set<string>): Span[] {
+export function findSecrets(
+  text: string,
+  views: View[],
+  keywords: Set<string>,
+  search: Search = 'first',
+): Span[] {
   common ??= toList({ regexTarget: 'secret', ...ruleFile.allowlist });
   const spans: Span[] = [];
   const sources: View[] = [{ text, back: (span) => span }, ...views];
@@ -119,24 +138,30 @@ export function findSecrets(text: string, views: View[], keywords: Set<string>):
       text: reading,
       lines: source = reading,
       keywords: own = keywords,
+      search: read = search,
       back,
     } of sources) {
       if (!rule.keywords.some((k) => own.has(k))) continue;
-      const { scanner, allowlists } = compile(rule);
+      const { scanners, allowlists } = compile(rule);
       const isLineAllowed = lineCheck(source, allowlists);
-      // The matches matchAll gives for the rule's pattern, found faster (scan.ts).
-      for (const { m, start: at, end: to } of scan(source, scanner)) {
-        const group = rule.secretGroup ?? firstNonEmptyGroup(m);
-        const span: [number, number] | undefined = group === 0 ? [at, to] : m.indices?.[group];
-        if (!span) continue;
-        const [start, end] = span;
-        const secret = source.slice(start, end);
-        if (secret === '') continue;
-        if (rule.entropy !== null && entropy(secret) <= rule.entropy) continue;
-        const match = source.slice(at, to);
-        if ([common, ...allowlists].some((list) => allows(list, secret, match))) continue;
-        if (isLineAllowed(at, to)) continue;
-        spans.push(back({ start, end, kind: 'secret', rule: rule.id }));
+      // scanners: the rule's pattern, then its glued one when it has one.
+      const used = read === 'both' ? scanners : read === 'first' ? [scanners[0]] : [scanners[1]];
+      for (const scanner of used) {
+        if (!scanner) continue;
+        // The matches matchAll gives for the pattern, found faster (scan.ts).
+        for (const { m, start: at, end: to } of scan(source, scanner)) {
+          const group = rule.secretGroup ?? firstNonEmptyGroup(m);
+          const span: [number, number] | undefined = group === 0 ? [at, to] : m.indices?.[group];
+          if (!span) continue;
+          const [start, end] = span;
+          const secret = source.slice(start, end);
+          if (secret === '') continue;
+          if (rule.entropy !== null && entropy(secret) <= rule.entropy) continue;
+          const match = source.slice(at, to);
+          if ([common, ...allowlists].some((list) => allows(list, secret, match))) continue;
+          if (isLineAllowed(at, to)) continue;
+          spans.push(back({ start, end, kind: 'secret', rule: rule.id }));
+        }
       }
     }
   }

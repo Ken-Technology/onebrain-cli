@@ -3,7 +3,13 @@ import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Part, type UploadOutcome, uploadSession } from '@useonebrain/sdk';
 import { redact } from '@useonebrain/sdk/redaction';
-import { beginHere, isRefused, takeStarts, writtenAnew } from '../capture/connection.ts';
+import {
+  beginHere,
+  isRefused,
+  sharedWith,
+  takeStarts,
+  writtenAnew,
+} from '../capture/connection.ts';
 import { holdLine } from '../capture/hold.ts';
 import { type Connection, readConnection } from '../capture/place.ts';
 import { refusal, ruleOf, whyPrivate } from '../capture/private.ts';
@@ -30,6 +36,7 @@ import { besideSender } from '../connect/update.ts';
 import { CLI } from '../fail-open.ts';
 import { lineFor } from '../recall-line.ts';
 import { repoName, sessionRepo } from '../repo.ts';
+import { WorkspaceNeeded } from '../sign-in.ts';
 import { senderOf } from './init.ts';
 
 const USAGE =
@@ -159,8 +166,7 @@ const whoSaid = (status: number, error: unknown) =>
  */
 function connectionOf(io: Io, say: (text: string) => void) {
   let last: { file: string; mtimeMs: number; connection: Connection | null } | null = null;
-  return () => {
-    const target = targetOf(io);
+  return (target = targetOf(io)) => {
     if (!target.connection) return null;
     const file = liveFile(io.home, target.connection);
     takeStarts(io.home, target);
@@ -206,12 +212,17 @@ export async function syncCaptures(
       settings: teamSettings(io, clock.now),
       connection: connectionOf(io, io.stderr),
       anew: (path, size) => writtenAnew(io.home, targetOf(io).connection ?? '', path, size),
-      answeredAt: () => answeredAt(io.home, targetOf(io).id),
+      others: (sessions, target = targetOf(io)) => sharedWith(io.home, target, sessions),
+      answeredAt: ({ id } = targetOf(io)) => answeredAt(io.home, id),
       // Nothing goes to a team before it is known whose the sign-in is: the next hook asks again.
-      refusedBy: async () => {
-        if (settled !== targetOf(io).connection && !(await settle(io))) return '401';
-        settled = targetOf(io).connection;
-        return isRefused(io, clock.now?.());
+      refusedBy: async (turn = targetOf(io)) => {
+        let target = turn;
+        if (settled !== turn.connection) {
+          if (!(await settle(io))) return '401';
+          target = targetOf(io); // the server's answer may be what names the connection
+          settled = target.connection;
+        }
+        return isRefused(io, clock.now?.(), target.id);
       },
       slim,
       // What the server masks in a source, so that no secret leaves the machine.
@@ -235,6 +246,10 @@ export async function syncCaptures(
     io.stdout(`Parts sent: ${done.sent}\n`);
     stopped = done.stopped;
   } catch (error) {
+    if (error instanceof WorkspaceNeeded) {
+      io.stderr(`capture --sync: ${error.message}\n`);
+      return 1;
+    }
     // The error's own text could quote a session.
     const code = (error as NodeJS.ErrnoException | null)?.code;
     stopped = typeof code === 'string' ? code : 'error';

@@ -333,7 +333,7 @@ describe('passing messages', () => {
     });
     b.write([
       search({ query: [`who made ${token}`], also: `is it ${token}`, limit: 5 }),
-      search({ query: { text: token }, folder: `clients/${token}`, scope: [`a/${token}`] }),
+      search({ query: { text: token }, also: [{ more: token }] }),
       search({ query: 'acme', [token]: 1, filter: { tags: [{ note: `the key ${token}` }] } }),
       search({ query: 'acme' }, { progressToken: token, trace: { ids: [token] } }),
     ]);
@@ -354,6 +354,34 @@ describe('passing messages', () => {
     b.write({ ...call(1), params: { name: 'search', arguments: args } });
     await b.end();
     expect(b.sent[0]?.message.params).toEqual({ name: 'search', arguments: args });
+  });
+
+  // DEV-32571: the mask of a key in a path went out, and the server answered that it knows no such
+  // folder. A key names none: the agent is told here, in one sentence, and nothing leaves.
+  it.each([
+    ['folder', (key: string) => ({ folder: `clients/${key}` })],
+    ['scope', (key: string) => ({ scope: ['handbook', `a/${key}/notes`] })],
+    // The path with the key is the one named, however long the list before it is.
+    ['scope', (key: string) => ({ scope: [...Array(40).fill('handbook/long'), `b/${key}`] })],
+    ['scope', (key: string) => ({ scope: `https://x.example/cb%3Ftoken%3D${key}%26next` })],
+  ])('sends no search whose %s holds a key, and says why', async (name, args) => {
+    const token = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
+    const b = start(({ message }) => Response.json(result(message.id)));
+    b.write({
+      ...call(1),
+      params: { name: 'search', arguments: { query: 'acme', ...args(token) } },
+    });
+    b.write(call(2));
+    const said = await b.end();
+    expect(b.sent.map((one) => one.message.id)).toEqual([2]);
+    expect(said).toContainEqual(result(2));
+    const refused = said.find((line) => line.id === 1) as { result: Record<string, unknown> };
+    expect(refused.result.isError).toBe(true);
+    const text = (refused.result.content as { text: string }[])[0]?.text ?? '';
+    expect(text.startsWith(`Nothing was searched: "${name}" holds a key (`)).toBe(true);
+    expect(text).toContain('[redacted:secret]');
+    expect(text).not.toContain('handbook');
+    expect(text).not.toContain(token.slice(4, 16));
   });
 
   it('goes on after a line that is no message, and says so without its content', async () => {
@@ -697,23 +725,66 @@ describe('when One Brain is not reachable', () => {
 });
 
 describe('when the machine is not connected any more', () => {
+  // DEV-35730: it read "Ask the person to run: onebrain connect", which every session of a revoked
+  // key passed on to its person as a task. `onebrain status` tells the person.
+  const QUIET =
+    'One Brain is not connected on this machine, so this call did nothing. Go on without it.';
   const disconnected = (id: unknown) => ({
     jsonrpc: '2.0',
     id,
-    error: { code: -32603, message: expect.stringMatching(/not connected.*onebrain connect/) },
+    error: { code: -32603, message: QUIET },
   });
+  /** The hello of a server that is there, and a list with no tool in it. */
+  const hello = (id: unknown) =>
+    result(id, {
+      protocolVersion: '2025-11-25',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'onebrain', version: '0' },
+    });
+  const noTools = (id: unknown) => result(id, { tools: [] });
+  const forAPerson = /onebrain connect|\bask\b|person|your user|tell/i;
 
-  it.each([401, 403])('says so on a %i, for every request', async (status) => {
-    const b = start(() => Response.json({ error: { code: 'x', message: SECRET } }, { status }));
+  it.each([401, 403])('a %i gives the agent no tool and no task for a person', async (status) => {
+    const home = newHome();
+    // What it listed while it was connected: the agent gets none of these now.
+    mkdirSync(dirname(copyFile(home)), { recursive: true });
+    writeFileSync(copyFile(home), JSON.stringify({ tools: [{ name: 'search' }] }));
+    const b = start(
+      () => Response.json({ error: { code: 'x', message: SECRET } }, { status }),
+      home,
+    );
     b.write(call(1));
     await b.until(1);
     b.write(initialize(2));
     await b.until(2);
     b.write(listTools(3));
-    expect(await b.end()).toEqual([disconnected(1), disconnected(2), disconnected(3)]);
+    expect(await b.end()).toEqual([disconnected(1), hello(2), noTools(3)]);
     expect(b.sent).toHaveLength(3); // a key is not renewed, so nothing is sent again
     expect(b.raw() + b.stderr()).not.toContain(SECRET);
+    expect(b.raw()).not.toMatch(forAPerson);
+    // The person's side: one line each in the log of the MCP server.
     expect(b.stderr()).toBe(`onebrain mcp: http_${status}\n`.repeat(3));
+  });
+
+  it('gives it a hello with tools alone: not the instructions it had while it was connected', async () => {
+    const home = newHome();
+    mkdirSync(dirname(copyFile(home)), { recursive: true });
+    const was = {
+      protocolVersion: '2025-11-25',
+      capabilities: { tools: {}, resources: {}, prompts: {} },
+      serverInfo: { name: 'onebrain', version: '1.2.3' },
+      instructions: 'Search it before any non-trivial task. Save what is worth keeping.',
+    };
+    writeFileSync(copyFile(home), JSON.stringify({ initialize: was, tools: [{ name: 'search' }] }));
+    const b = start(() => new Response('', { status: 401 }), home);
+    b.write(initialize(1));
+    expect(await b.end()).toEqual([
+      result(1, {
+        protocolVersion: '2025-11-25',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'onebrain', version: '1.2.3' },
+      }),
+    ]);
   });
 
   const only =
@@ -784,6 +855,52 @@ describe('when the machine is not connected any more', () => {
     expect(await b.end()).toEqual([disconnected(1)]);
     expect(b.sent).toEqual([]);
     expect(b.stderr()).toBe('onebrain mcp: signed_out\n');
+  });
+
+  it('a session that starts with nobody signed in has a server with no tools, and reads nothing of it', async () => {
+    const b = start(offline, newHome(), { ONEBRAIN_API_KEY: '' });
+    b.write(initialize(1), listTools(2));
+    expect(await b.end()).toEqual([hello(1), noTools(2)]);
+    expect(b.sent).toEqual([]);
+    expect(b.raw()).not.toMatch(forAPerson);
+    expect(b.stderr()).toBe('onebrain mcp: signed_out\n'.repeat(2));
+  });
+
+  it('leaves no mail folder for such a session, so no hook tells it that others can write to it', async () => {
+    const { home, dir } = messagesHome();
+    makeMail(home, 'claude-code'); // messages were on here, and the hooks are there
+    const b = start(offline, home, { ONEBRAIN_API_KEY: '', CLAUDE_CODE_SESSION_ID: 's-1' });
+    b.write(initialize(1));
+    await b.until(1);
+    expect(existsSync(dir)).toBe(false);
+    await b.end();
+  });
+
+  it('takes away the folder its start hook made, so the hooks after it do no work there', async () => {
+    const { home, dir } = messagesHome();
+    makeMail(home, 'claude-code');
+    // The start hook saw this `onebrain mcp` start, and noted that it gave the start words.
+    mkdirSync(dir, { mode: 0o700 });
+    writeFileSync(join(dir, 'told'), '\n');
+    const b = start(offline, home, { ONEBRAIN_API_KEY: '', CLAUDE_CODE_SESSION_ID: 's-1' });
+    b.write(initialize(1));
+    await b.until(1);
+    expect(existsSync(dir)).toBe(false);
+    await b.end();
+  });
+
+  it('leaves a folder that holds more as it is, so its next prompt brings no start words', async () => {
+    const { home, dir } = messagesHome();
+    makeMail(home, 'claude-code');
+    // A session that went on while the machine was connected: its key was revoked since.
+    mkdirSync(dir, { mode: 0o700 });
+    writeFileSync(join(dir, 'told'), '\n');
+    writeFileSync(join(dir, 'task'), 'Fix the due dates\n');
+    const b = start(offline, home, { ONEBRAIN_API_KEY: '', CLAUDE_CODE_SESSION_ID: 's-1' });
+    b.write(initialize(1));
+    await b.until(1);
+    expect(readdirSync(dir).sort()).toEqual(['task', 'told']);
+    await b.end();
   });
 
   it('names the status of any other refusal', async () => {
@@ -961,6 +1078,39 @@ describe('messages', () => {
     expect(got(4)).toEqual([{ query: SECRET }]);
     expect(b.stderr()).toBe('');
     expect(server.bodies('PUT agent-sessions').at(-1)).toMatchObject({ state: 'ended' });
+  });
+
+  // DEV-35730: the tool offered `take` to a session whose hooks hand it every message, and the
+  // server then refused it there.
+  describe('the tool in the list', () => {
+    type Listed = { result: { tools: { inputSchema: { properties: object } }[] } };
+    const offered = (answer: unknown) =>
+      Object.keys((answer as Listed).result.tools[0]?.inputSchema.properties ?? {});
+    const copy = () =>
+      JSON.parse(readFileSync(join(home, '.config/onebrain/mcp-tools.json'), 'utf8'));
+
+    it('has no take beside the hooks, from the server and from the copy while it is down', async () => {
+      const b = connect();
+      b.write(listTools(2));
+      expect(offered(await b.until(2))).toEqual(['to', 'text', 'needs_reply']);
+      await b.end();
+      // The copy is the server's own list: a client without the hooks reads it too.
+      expect(offered({ result: copy() })).toEqual(['take', 'to', 'text', 'needs_reply']);
+      await server.stop();
+      const down = connect();
+      down.write(listTools(3));
+      expect(offered(await down.until(3))).toEqual(['to', 'text', 'needs_reply']);
+      await down.end();
+      await server.start();
+    });
+
+    it('keeps take where no hook shows a message: only a call brings them there', async () => {
+      ({ home, dir } = messagesHome(false));
+      const b = connect();
+      b.write(listTools(2));
+      expect(offered(await b.until(2))).toEqual(['take', 'to', 'text', 'needs_reply']);
+      await b.end();
+    });
   });
 
   it('gives a file among the words of find its repository, and leaves every other word', async () => {
@@ -1367,6 +1517,25 @@ describe('messages', () => {
     await server.stop();
     expect(await keeps('codex-mcp-client')).toEqual(asks);
     expect(await keeps('cursor-vscode')).toEqual(capabilities);
+  });
+
+  // A chat that finds the empty list of a machine that was not connected starts no `onebrain mcp`,
+  // and has no tool to call that would: for half an hour after the person ran `onebrain connect`.
+  it('asks Codex not to keep the empty list of a machine that is not connected, messages on or never', async () => {
+    const refuses = (async () => new Response('', { status: 401 })) as unknown as typeof fetch;
+    const quiet = async (client: string) => {
+      const b = connect(client, { fetch: refuses });
+      b.write(listTools(2));
+      const [{ result: hello }, { result: list }] = await Promise.all([b.until(1), b.until(2)]);
+      await b.end();
+      return [(hello as { capabilities: object }).capabilities, list];
+    };
+    const none = { tools: [] };
+    const asks = { tools: {}, experimental: { [KEEP]: { cacheable: false } } };
+    expect(await quiet('codex-mcp-client')).toEqual([asks, none]);
+    expect(await quiet('claude-code')).toEqual([{ tools: {} }, none]);
+    makeMail(home, 'codex');
+    expect(await quiet('codex-mcp-client')).toEqual([asks, none]);
   });
 
   it('sends nothing for one of several agents in Cursor, says what to do, and still looks others up', async () => {

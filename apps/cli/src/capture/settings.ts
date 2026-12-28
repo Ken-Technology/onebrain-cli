@@ -1,9 +1,9 @@
 import { join } from 'node:path';
-import { type Io, within } from '../client.ts';
+import { type Io, WorkspaceNeeded, within } from '../client.ts';
 import { configDir, ensureConfigDir, readText } from '../config.ts';
 import { isOwn, saveStopped } from './refusal.ts';
 import { replaceFile } from './state.ts';
-import { targetOf } from './target.ts';
+import { type Target, targetOf } from './target.ts';
 
 /**
  * What the team chose for the sessions of its machines (the page "Settings", or `onebrain admin
@@ -63,19 +63,29 @@ export function knownSettings(io: Pick<Io, 'env' | 'home' | 'workspace'>): Captu
   return { sessions, quietMinutes };
 }
 
-/** The settings as the sender needs them: asked for when the last answer is ten minutes old. */
-export function teamSettings(io: Io, now: () => number = Date.now): () => Promise<CaptureSettings> {
+/**
+ * The settings as the sender needs them: asked for when the last answer is ten minutes old. `turn`: the
+ * target of this environment, from a caller that read it just now.
+ */
+export function teamSettings(
+  io: Io,
+  now: () => number = Date.now,
+): (turn?: Target) => Promise<CaptureSettings> {
   let triedAt = Number.NEGATIVE_INFINITY;
-  return async () => {
-    const { id } = targetOf(io);
-    const { askedAt = 0 } = readKept(io.home, id) ?? {};
+  return async ({ id } = targetOf(io)) => {
+    const kept = readKept(io.home, id);
+    const { askedAt = 0 } = kept ?? {};
     // One noted before the clock was set back is no newer than any other.
     const isFresh = askedAt <= now() && now() - askedAt < ASK_EVERY_MS;
     if (!isFresh && Math.abs(now() - triedAt) >= MINUTE) {
       triedAt = now();
-      await ask(io, id, now).catch(() => {}); // the last answer holds
+      await ask(io, id, now).catch((error) => {
+        if (error instanceof WorkspaceNeeded) throw error; // before anything of a session goes out
+      }); // else the last answer holds
+      return knownSettings(io); // read anew: the request took time, and somebody may have signed in
     }
-    return knownSettings(io);
+    const { sessions, quietMinutes } = kept ?? DEFAULTS;
+    return { sessions, quietMinutes };
   };
 }
 

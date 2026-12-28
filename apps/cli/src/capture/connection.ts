@@ -9,7 +9,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { filesOf, findFolders } from '../agents/folders.ts';
 import { type ClientName, clients } from '../agents/index.ts';
 import { type Io, within } from '../client.ts';
@@ -41,7 +41,7 @@ import {
   updateSession,
 } from './state.ts';
 import { readTail, saidSince } from './tail.ts';
-import { liveFile, type Target, targetOf } from './target.ts';
+import { isAlone, liveFile, sessionFile, type Target, targetOf } from './target.ts';
 
 /**
  * A connection: this server, this workspace and this person. What stands in a session's file before it
@@ -203,10 +203,13 @@ function change(home: string, connection: string, next: (is: Connection) => void
 export const writtenAnew = (home: string, connection: string, path: string, size: number) =>
   change(home, connection, (is) => holdUpTo(is, path, size));
 
-/** These sessions go on where another capture for the same team stopped. */
+/**
+ * These sessions go on where another capture for the same team stopped. Each stays known to the connection,
+ * with nothing held: one it does not know came to this machine later (pastHeld in sync.ts).
+ */
 export const openSessions = (home: string, connection: string, sessions: Iterable<string>) =>
   change(home, connection, ({ files }) => {
-    for (const session of sessions) delete files[session];
+    for (const session of sessions) files[session] = {};
   });
 
 /**
@@ -218,17 +221,54 @@ export const openSessions = (home: string, connection: string, sessions: Iterabl
 export function holdBack(
   home: string,
   known: SessionState | null,
-  { connection }: Target,
+  target: Target,
   start?: string,
 ): void {
+  const { connection } = target;
   const other = known?.connection;
   const path = start ?? known?.path;
   if (!path || !connection || other === connection) return;
   const isThere = (file: typeof liveFile) => Boolean(other) && existsSync(file(home, other ?? ''));
-  if (known && !isThere(liveFile) && !(start && isThere(overFile))) return;
+  // A build before 0.3.0 noted the key and no connection: by the key it is another sign-in's too.
+  const isOlderOnes = known && other === undefined && !isOlder(known, target);
+  if (known && !isOlderOnes && !isThere(liveFile) && !(start && isThere(overFile))) return;
   const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
   if (size > 0) writtenAnew(home, connection, path, endOfText(path, size));
 }
+
+/**
+ * The name a session file is noted under. Two config folders may share a folder of sessions by a link, and
+ * the hooks of each name the file by their own: noted twice, the sender of the key before would go on with
+ * what is said under the next one.
+ */
+export function notedAs(
+  { home, env }: Pick<Io, 'home' | 'env'>,
+  target: Pick<Target, 'id' | 'connection'>,
+  client: ClientName,
+  path: string,
+): string {
+  // Nearly always: it is noted by this name, or no other sign-in ever had a connection here.
+  if (existsSync(sessionFile(home, path)) || isAlone(home, target)) return path;
+  const real = realOf(path);
+  if (real === null) return path; // a new session: its file is not there yet
+  const dirs = findFolders(home, env).flatMap((one) => (one.client === client ? [one.dir] : []));
+  const own = dirs.find((dir) => path.startsWith(`${dir}${sep}`));
+  const others = own ? dirs.map((dir) => join(dir, path.slice(own.length + 1))) : [];
+  const isIt = (one: string) =>
+    one !== path && existsSync(sessionFile(home, one)) && realOf(one) === real;
+  return [real, ...others].find(isIt) ?? path;
+}
+
+/**
+ * What a session file gained since `from` is held too: at a hook of a sign-in whose last hook, or what it
+ * took up again of the session, ended there, in a home where another sign-in may have said it meanwhile.
+ */
+export const holdSince = (home: string, connection: string, path: string, from: number) =>
+  change(home, connection, ({ files }) => {
+    const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+    const closed = joined([...heldIn({ files }, path).closed, [from, size]]);
+    hold(files, path, { closed, last: lastOf(path, closed.at(-1)?.[1] ?? 0) });
+  });
 
 /**
  * Up to where a session is from before the hook that noted it. All of it, when that fits its file no more: as
@@ -274,9 +314,50 @@ const begunOnes = (home: string): string[] => [
 
 /** Whether another sign-in has a connection here, begun or over, or a hook of one waits for its sender. */
 export const hasOthers = (home: string, target: Pick<Target, 'id' | 'connection'>): boolean =>
-  names(folderOf(home)).some(
-    (name) => ![target.connection, target.id].some((own) => name.startsWith(`${own}.`)),
-  ) || startsOf(home).some((one) => !isOf(one, target));
+  !isAlone(home, target) || startsOf(home).some((one) => !isOf(one, target));
+
+/** Whether another sign-in is good here now: its connection goes on, or begins with the hook that waits. */
+const othersLive = (home: string, target: Pick<Target, 'id' | 'connection'>): boolean =>
+  liveOnes(home).some((id) => id !== target.connection && id !== target.id) ||
+  startsOf(home).some((one) => !isOf(one, target));
+
+/** A session file's folder of its client, by its first name under the home: it stays the same. */
+const roots = new Map<string, string>();
+function rootOf(home: string, path: string): string {
+  let root = roots.get(path);
+  if (root === undefined) {
+    const real = realOf(path);
+    const under = relative(realOf(home) ?? home, real ?? path);
+    root = under.startsWith('..') ? '' : (under.split(sep)[0] ?? '');
+    if (real !== null) roots.set(path, root); // one that is not there yet may be behind a link
+  }
+  return root;
+}
+
+/**
+ * Whether a shell of another sign-in that is good here now may go on with a session file: that one noted a
+ * session in the same folder of a client (`~/.claude`, or the one its projects are linked to). Accounts that
+ * each have a config folder of their own never meet in a file, and send as a home with one sign-in does.
+ */
+export function sharedWith(
+  home: string,
+  target: Pick<Target, 'id' | 'connection'>,
+  sessions: SessionState[],
+): (path: string) => boolean {
+  if (!othersLive(home, target)) return () => false;
+  const live = new Set(liveOnes(home));
+  const theirs = [
+    ...sessions.filter(
+      (one) =>
+        one.target !== target.id &&
+        one.connection !== target.connection &&
+        live.has(one.connection ?? ''),
+    ),
+    ...startsOf(home).filter((one) => !isOf(one, target)),
+  ];
+  const held = new Set(theirs.map(({ path }) => rootOf(home, path)));
+  return (path) => held.has(rootOf(home, path));
+}
 
 /** Whether a session was noted for a sign-in by an older version of this command, which knew no connection. */
 export const isOlder = (state: SessionState, { id, device }: Target) =>
@@ -410,7 +491,7 @@ export function begin(home: string, env: Io['env'], target: Target, fromNow = fa
   // After that, as hooks go on meanwhile. Beside a file that was damaged nobody can tell what they mean.
   const starts = damaged.length > 0 ? [] : startsOf(home, target);
   const noted = new Map(starts.map((one) => [realOf(one.path) ?? one.path, one]));
-  const rest: { paths: string[]; at: number }[] = [];
+  const rest: { paths: string[]; at: number; end: number }[] = [];
   for (const [path, { paths, size, state }] of all) {
     const known = before?.files[sessionIn(path)]?.[placeOf(path)];
     // Written anew since: what was left to send is somewhere else in it now.
@@ -428,24 +509,29 @@ export function begin(home: string, env: Io['env'], target: Target, fromNow = fa
     // What is open before the new beginning was said before the last end, and not sent.
     const [first] = closed;
     const at = first && first[0] === 0 ? first[1] : 0;
-    if (known && at < size) rest.push({ paths, at });
+    if (known && at < size) rest.push({ paths, at, end });
   }
   holdStarts(files, noted.values()); // of files that came since, or are in no folder known here
   save(home, live, { files });
   dropStarts(home, starts);
   rmSync(over, { force: true });
-  /** Whether another sign-in, which is good too, sends a session now. */
-  const isTheirs = (path: string) => {
+  /**
+   * Takes a session up again for what was left of it. Not one that another sign-in, which is good too, sends
+   * now. And of one that another sign-in noted since, which is over, only that rest: what the session says
+   * next is of whose hook notes it next, as a shell may still hold the other key.
+   */
+  const takeUp = (path: string, at: number, end: number) => {
     const id = readSession(home, path)?.connection ?? connection;
-    return id !== connection && existsSync(liveFile(home, id));
+    if (id !== connection && existsSync(liveFile(home, id))) return false;
+    return resumeSession(home, path, at, target, id === connection ? undefined : end);
   };
   const begun: Begun = {
     held,
     damaged,
     rest: 0,
     resume: () => {
-      begun.rest = rest.filter(({ paths, at }) =>
-        paths.some((path) => !isTheirs(path) && resumeSession(home, path, at, target)),
+      begun.rest = rest.filter(({ paths, at, end }) =>
+        paths.some((path) => takeUp(path, at, end)),
       ).length;
     },
   };
@@ -524,17 +610,29 @@ export function end(
     ({ state }) => state?.target && isOurs(state) && readRefusal(home, state.target)?.own,
   );
   const isOff = refused || isSeen || damaged.length > 0;
+  // What a session said after its last hook waits where a shell may hold another sign-in (pastHeld in
+  // sync.ts), and still does when one of the two ends: which key it was said under is no better known then.
+  const states = [...all.values()].flatMap(({ state }) => (state ? [state] : []));
+  const waits = sharedWith(home, { id: 'id' in target ? target.id : '', connection }, states);
+  const here = new Set(states.filter(isOurs).map((one) => rootOf(home, one.path)));
+  /** One of a sign-in that goes on, in a folder of ours: only such a one waited for us. */
+  const waited = ({ path, connection: its }: SessionState) =>
+    existsSync(liveFile(home, its ?? '')) && here.has(rootOf(home, path));
   for (const [path, { size, state }] of all) {
     const { closed = [] } = is?.files[sessionIn(path)]?.[placeOf(path)] ?? {};
     // One that another sign-in sends, or that no hook noted: how far it went over this one is not known.
     if (state ? !isOurs(state) : isOff) {
       const [, until = 0] = closed.at(-1) ?? [];
       if (until > 0) hold(files, path, { closed: [[0, until]], end: until });
+      const isLonger = (state?.upTo ?? size) < size;
+      if (state && isLonger && waited(state)) updateSession(home, path, { taken: true });
       continue;
     }
     const sent = Math.min(state?.offset ?? 0, size);
     const good = isSeen && damaged.length === 0 ? Math.min(state?.good ?? 0, size) : 0;
-    const until = isOff ? Math.max(sent, good) : size;
+    const upTo = state?.taken || waits(path) ? (state?.upTo ?? size) : size;
+    const most = Math.max(sent, Math.min(size, upTo));
+    const until = isOff ? Math.min(most, Math.max(sent, good)) : most;
     const last = until > sent ? lastOf(path, until) : undefined;
     hold(files, path, { closed: joined([...closed, [0, sent]]), end: until, last });
   }
@@ -588,11 +686,14 @@ export function moveOn(io: Here, before: Target, refused = false): void {
 /** How long the server may take to say whether it takes the sign-in again. */
 const ASK_MS = 10_000;
 
-/** What the server refused this sign-in with, while it does. With no answer that is still so. */
-export const isRefused = (io: Io, now?: number): Promise<string | null> =>
+/**
+ * What the server refused this sign-in with, while it does. With no answer that is still so. `target`: the
+ * id of the sign-in's target, from a caller that read it just now.
+ */
+export const isRefused = (io: Io, now?: number, target?: string): Promise<string | null> =>
   within(ASK_MS, (fetch, signal) => {
     const client = () => io.client({ needWorkspace: false, fetch, signal, retryBusy: false });
-    return refusedBy(io, client, now);
+    return refusedBy(io, client, now, target);
   }).catch(() => readRefusal(io.home, targetOf(io).id)?.stopped ?? null);
 
 /**

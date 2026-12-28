@@ -123,6 +123,22 @@ describe('after /clear', () => {
     expect(existsSync(join(at('s-2'), 'new'))).toBe(false);
   });
 
+  // DEV-35730: the start words come with a session's first prompt, where it did not have them.
+  it('notes that the agent has its start words again, so its next prompt brings none; one with no address yet gets them then', () => {
+    folder('s-1', 'k7f2');
+    writeFileSync(join(at('s-1'), 'told'), '\n');
+    writeCard(at('s-1'), { address: 'k7f2', orchestrator: 'm3qa', agents: {} });
+    point('s-1');
+    expect(hook('s-2', 'clear')).toBe('You are k7f2.');
+    expect(wordOf('s-2', 'told')).toBe('m3qa\n'); // by the agent the introduction names
+    folder('a-1', 'p3xq');
+    writeFileSync(join(at('a-1'), 'told'), '\n');
+    rmSync(join(at('a-1'), 'intro'));
+    point('a-1');
+    expect(hook('a-2', 'clear')).toBeNull();
+    expect(existsSync(join(at('a-2'), 'told'))).toBe(false);
+  });
+
   // The server knows it by one id all the time. The one it had last is what the server is told by
   // whoever starts later with `claude --resume`.
   it('and again, and back: one folder, and the id the server knows', () => {

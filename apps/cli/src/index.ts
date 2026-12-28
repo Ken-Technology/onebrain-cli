@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { isEntry, splitGlobalFlags } from './args.ts';
 import { isWaitedFor } from './hook.ts';
 
@@ -87,18 +87,20 @@ if (isEntry(process.argv[1], import.meta.url)) {
    * that it is this one's from now on, where another sign-in may have noted it.
    */
   const noteStart = async () => {
-    const { isNotedFor, liveFile, startsDir, targetOf } = await import('./capture/target.ts');
+    const { isAlone, isNotedFor, liveFile, startsDir, targetOf } = await import(
+      './capture/target.ts'
+    );
     const target = targetOf(io);
     const { connection } = target;
     if (!connection) return;
     const live = liveFile(io.home, connection);
     const isBegun = existsSync(live) && !existsSync(startsDir(io.home));
-    // Nearly always: no other sign-in ever had a connection here.
-    const isAlone = () =>
-      readdirSync(dirname(live)).every((name) => name.startsWith(`${connection}.`));
-    if (isBegun && isAlone()) return;
+    const alone = isBegun && isAlone(io.home, target);
+    // Nearly always. But a fork starts with the text of another session, which its start alone tells.
+    if (alone && args[0] !== 'context') return;
     const input = await io.readStdin();
     if (!input?.includes('"transcript_path"')) return;
+    if (alone && !/"source"\s*:\s*"fork"/.test(input)) return;
     if (isBegun && isNotedFor(io.home, target, input)) return;
     await (await import('./capture/early.ts')).noteEarly(args, input, io, target);
   };

@@ -105,6 +105,29 @@ export function putMessageHooks(
   dropHooks(doc, (hook) => isOurs(hook) && !written.has(hook));
 }
 
+/** `onebrain mcp` as Claude Code keeps a server that it starts itself, in .claude.json. */
+const stdioServer = (command: string, args: string[]) => ({ type: 'stdio', command, args });
+
+/**
+ * What connect writes into Claude Code's settings for messages: the hooks as they stand in a
+ * settings.json that had none, `onebrain mcp` as it stands in .claude.json, and the text by which
+ * every one of these hooks is known. For a machine whose settings a sync of its own writes, which
+ * reads it from `onebrain mail --settings claude-code` and so never keeps a copy that goes stale.
+ */
+export function messageSettings(
+  node: string,
+  cli: string,
+  platform: NodeJS.Platform = process.platform,
+): { mark: string; hooks: Doc; mcpServers: { onebrain: Doc } } {
+  const doc: Doc = {};
+  putMessageHooks(doc, messageHooks(node, cli, platform), platform);
+  return {
+    mark: messageMark('claude-code'),
+    hooks: child(doc, 'hooks'),
+    mcpServers: { onebrain: stdioServer(node, [cli, 'mcp']) },
+  };
+}
+
 /** Whether Claude Code on Windows finds a Git Bash to run hooks in. `env` is the machine's. */
 export function hasGitBash(env: Env): boolean {
   const { ProgramFiles, 'ProgramFiles(x86)': x86, LOCALAPPDATA, CLAUDE_CODE_GIT_BASH_PATH } = env;
@@ -136,7 +159,7 @@ export const claudeCode: AgentClient = {
   registerStdioMcp(home, { name, command, args }, env) {
     const file = mcpFile(home, env);
     updateJson(file, (doc) => {
-      child(doc, 'mcpServers')[name] = { type: 'stdio', command, args };
+      child(doc, 'mcpServers')[name] = stdioServer(command, args);
     });
     return file;
   },

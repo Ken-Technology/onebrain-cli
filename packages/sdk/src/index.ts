@@ -1,6 +1,7 @@
 import createClient from 'openapi-fetch';
 import type { components, paths } from './schema.ts';
 
+export { ANY_ADDRESS, FIXED_ADDRESS_RULE, isFixedAddress, RANDOM_ADDRESS } from './address.ts';
 export {
   type CaptureInput,
   createOneBrain,

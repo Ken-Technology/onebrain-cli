@@ -3317,6 +3317,10 @@
             ],
             "format": "date-time",
             "description": "Only with activity=true"
+          },
+          "address": {
+            "type": "string",
+            "description": "Their fixed address for agent messages, such as bobs-claude (PUT members/{principalId}/address): the address of the clients signed in as them that have no hooks. Left out for a member who has none, and while the workspace's agentMessages is off"
           }
         },
         "required": [
@@ -3368,6 +3372,21 @@
         "required": [
           "role"
         ]
+      },
+      "FixedAddressBody": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 32,
+            "description": "The name: 3 to 32 lowercase letters, digits and single dashes, starting with a letter and ending with a letter or a digit, with a dash in it or more than 6 characters, so none is shaped like the random address of a session. It does not start with orchestrator, sub-agent, one-brain, onebrain or system, is not everyone, all-agents, my-user or the-user, nor log- and a number, has no word you, your or yours, and without a dash it does not begin like a random address with a digit in it (k7f2abc). A name that was another owner's before is given by a workspace admin alone"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "additionalProperties": false
       },
       "Group": {
         "type": "object",
@@ -3498,6 +3517,10 @@
               true
             ],
             "description": "Only of a deleted workspace agent. Admins get one while it has a person, or while memories that came from it are stuck"
+          },
+          "address": {
+            "type": "string",
+            "description": "Its fixed address for agent messages, such as grok-bot (PUT agents/{id}/address). Left out for an agent that has none, and while the workspace's agentMessages is off"
           }
         },
         "required": [
@@ -3831,6 +3854,13 @@
             ],
             "description": "One line on what it does"
           },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The files among the words of find that it changed: why it was found. Left out for an agent that fits by its other fields alone"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -3847,7 +3877,20 @@
           },
           "seenAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When it was last seen. For a fixed address that never called: when it got the address"
+          },
+          "fixed": {
+            "type": "boolean",
+            "description": "It has a fixed address: it is there between its calls and before the first, with state idle unless it called in the last 11 minutes. A message to it waits until it takes it, and nothing wakes it. Left out for any other agent"
+          },
+          "calledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Only with fixed: its last call, null while it never called"
           }
         },
         "required": [
@@ -3903,7 +3946,7 @@
             "properties": {
               "from": {
                 "type": "string",
-                "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$",
+                "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                 "description": "The sender's own address"
               },
               "text": {
@@ -3919,7 +3962,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$"
+                    "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
                   },
                   {
                     "type": "string",
@@ -3947,7 +3990,7 @@
             "properties": {
               "from": {
                 "type": "string",
-                "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$",
+                "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                 "description": "The sender's own address"
               },
               "text": {
@@ -3969,7 +4012,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$"
+                    "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
                   },
                   {
                     "type": "string",
@@ -4122,7 +4165,7 @@
         "properties": {
           "session": {
             "type": "string",
-            "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$"
+            "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
           },
           "ids": {
             "type": "array",
@@ -4144,7 +4187,7 @@
         "properties": {
           "session": {
             "type": "string",
-            "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$"
+            "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
           },
           "repo": {
             "type": "string",
@@ -18067,6 +18110,249 @@
         }
       }
     },
+    "/v1/workspaces/{workspace}/members/{principalId}/address": {
+      "put": {
+        "operationId": "setMemberAddress",
+        "description": "Gives a member their fixed address for agent messages, or another one. It is the address of the clients that are signed in as them and have no hooks, such as an OAuth sign-in at /mcp on a server where an issuer signs people in: other agents find it and write to it under that name, also between calls and before the first, and such a client sends from it and takes what waits there. One for a person: an agent of theirs has its own (PUT agents/{id}/address). The member themselves or a workspace admin. 409 for a name that an agent or another member of the workspace has. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "principalId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The name",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixedAddressBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The member with their address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeMemberAddress",
+        "description": "Takes a member's fixed address away: what waits there is not handed out any more, the name is free again, and what was written stays in the log under the address of an agent that has ended. The member themselves or a workspace admin. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "principalId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The member without an address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace}/leave": {
       "post": {
         "operationId": "leaveWorkspace",
@@ -19493,6 +19779,249 @@
         }
       }
     },
+    "/v1/workspaces/{workspace}/agents/{id}/address": {
+      "put": {
+        "operationId": "setAgentAddress",
+        "description": "Gives an agent its fixed address for agent messages, or another one: other agents find it and write to it under that name, also between its calls and before the first, and it sends and takes its messages with nothing but its key or its sign-in. The agent's owner or a workspace admin. 409 for a name that another agent or a member of the workspace has. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The name",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixedAddressBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The agent with its address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeAgentAddress",
+        "description": "Takes an agent's fixed address away: what waits for it there is not handed out any more, the name is free again, and what was written stays in the log under the address of an agent that has ended. The agent's owner or a workspace admin. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent without an address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace}/agents/{id}/keys": {
       "get": {
         "operationId": "listKeys",
@@ -20253,16 +20782,18 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "default": ""
+              "default": "",
+              "description": "Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so a Linear issue such as DEV-1234 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept"
             },
             "required": false,
+            "description": "Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so a Linear issue such as DEV-1234 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept",
             "name": "find",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
-              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$",
+              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
               "description": "The address of the agent that asks"
             },
             "required": false,
@@ -20521,7 +21052,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$",
+              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
               "description": "Only what went to or came from this agent"
             },
             "required": false,
@@ -20673,7 +21204,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$"
+              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
             },
             "required": true,
             "name": "session",
@@ -21033,7 +21564,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$"
+              "pattern": "^[a-hjkmnp-z2-9]{4,6}(\\.[1-9][0-9]{0,3})?$|^(?=.{3,32}$)(?=.{7}|[^-]*-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
             },
             "required": true,
             "name": "session",

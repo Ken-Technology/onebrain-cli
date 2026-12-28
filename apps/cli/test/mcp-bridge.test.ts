@@ -25,6 +25,7 @@ import {
   type MessagesServer,
   messagesHome,
   messagesServer,
+  repository,
   startHook,
 } from './messages-server.ts';
 
@@ -960,6 +961,27 @@ describe('messages', () => {
     expect(got(4)).toEqual([{ query: SECRET }]);
     expect(b.stderr()).toBe('');
     expect(server.bodies('PUT agent-sessions').at(-1)).toMatchObject({ state: 'ended' });
+  });
+
+  it('gives a file among the words of find its repository, and leaves every other word', async () => {
+    // DEV-35730: the server finds who changed a file by its repository and its whole path.
+    const { root } = repository('main', 'git@github.com:Acme/Shop.git');
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src/billing.ts'), '');
+    const find = (id: number, words: string) => ({
+      ...call(id, 'message'),
+      params: { name: 'message', arguments: { find: words } },
+    });
+    const b = connect('claude-code', { cwd: root });
+    b.write(find(2, `due src/billing.ts ${join(root, 'src/billing.ts')} src/none.ts`));
+    await b.until(2);
+    b.write(message(3, { text: 'Who has src/billing.ts?' }));
+    await b.until(3);
+    await b.end();
+    expect(got(2)).toEqual([
+      { find: 'due acme/shop:src/billing.ts acme/shop:src/billing.ts src/none.ts', from: 'k7f2' },
+    ]);
+    expect(got(3)).toEqual([{ to: 'p3xq', text: 'Who has src/billing.ts?', from: 'k7f2' }]);
   });
 
   it('never takes a sender from the model, but for a sub-agent of the session', async () => {

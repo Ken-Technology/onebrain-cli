@@ -826,6 +826,24 @@ export interface paths {
         patch: operations["updateMember"];
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/members/{principalId}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Gives a member their fixed address for agent messages, or another one. It is the address of the clients that are signed in as them and have no hooks, such as an OAuth sign-in at /mcp on a server where an issuer signs people in: other agents find it and write to it under that name, also between calls and before the first, and such a client sends from it and takes what waits there. One for a person: an agent of theirs has its own (PUT agents/{id}/address). The member themselves or a workspace admin. 409 for a name that an agent or another member of the workspace has. 404 while the workspace's agentMessages is off. */
+        put: operations["setMemberAddress"];
+        post?: never;
+        /** @description Takes a member's fixed address away: what waits there is not handed out any more, the name is free again, and what was written stays in the log under the address of an agent that has ended. The member themselves or a workspace admin. 404 while the workspace's agentMessages is off. */
+        delete: operations["removeMemberAddress"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/leave": {
         parameters: {
             query?: never;
@@ -936,6 +954,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updateAgent"];
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agents/{id}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Gives an agent its fixed address for agent messages, or another one: other agents find it and write to it under that name, also between its calls and before the first, and it sends and takes its messages with nothing but its key or its sign-in. The agent's owner or a workspace admin. 409 for a name that another agent or a member of the workspace has. 404 while the workspace's agentMessages is off. */
+        put: operations["setAgentAddress"];
+        post?: never;
+        /** @description Takes an agent's fixed address away: what waits for it there is not handed out any more, the name is free again, and what was written stays in the log under the address of an agent that has ended. The agent's owner or a workspace admin. 404 while the workspace's agentMessages is off. */
+        delete: operations["removeAgentAddress"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/workspaces/{workspace}/agents/{id}/keys": {
@@ -2907,6 +2943,8 @@ export interface components {
              * @description Only with activity=true
              */
             lastActiveAt?: string | null;
+            /** @description Their fixed address for agent messages, such as bobs-claude (PUT members/{principalId}/address): the address of the clients signed in as them that have no hooks. Left out for a member who has none, and while the workspace's agentMessages is off */
+            address?: string;
         };
         AddMemberBody: {
             /** Format: email */
@@ -2918,6 +2956,10 @@ export interface components {
         UpdateMemberBody: {
             /** @enum {string} */
             role: "admin" | "editor" | "viewer";
+        };
+        FixedAddressBody: {
+            /** @description The name: 3 to 32 lowercase letters, digits and single dashes, starting with a letter and ending with a letter or a digit, with a dash in it or more than 6 characters, so none is shaped like the random address of a session. It does not start with orchestrator, sub-agent, one-brain, onebrain or system, is not everyone, all-agents, my-user or the-user, nor log- and a number, has no word you, your or yours, and without a dash it does not begin like a random address with a digit in it (k7f2abc). A name that was another owner's before is given by a workspace admin alone */
+            address: string;
         };
         Group: {
             /** Format: uuid */
@@ -2960,6 +3002,8 @@ export interface components {
              * @enum {boolean}
              */
             deleted?: true;
+            /** @description Its fixed address for agent messages, such as grok-bot (PUT agents/{id}/address). Left out for an agent that has none, and while the workspace's agentMessages is off */
+            address?: string;
         };
         CreateAgentBody: {
             name: string;
@@ -3046,11 +3090,23 @@ export interface components {
             branch: string | null;
             /** @description One line on what it does */
             task: string | null;
+            /** @description The files among the words of find that it changed: why it was found. Left out for an agent that fits by its other fields alone */
+            files?: string[];
             /** @enum {string} */
             state: "working" | "idle" | "ended";
             orchestrator: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When it was last seen. For a fixed address that never called: when it got the address
+             */
             seenAt: string;
+            /** @description It has a fixed address: it is there between its calls and before the first, with state idle unless it called in the last 11 minutes. A message to it waits until it takes it, and nothing wakes it. Left out for any other agent */
+            fixed?: boolean;
+            /**
+             * Format: date-time
+             * @description Only with fixed: its last call, null while it never called
+             */
+            calledAt?: string | null;
         };
         SentAgentMessage: {
             /** Format: uuid */
@@ -10375,6 +10431,171 @@ export interface operations {
             };
         };
     };
+    setMemberAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                principalId: string;
+            };
+            cookie?: never;
+        };
+        /** @description The name */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixedAddressBody"];
+            };
+        };
+        responses: {
+            /** @description The member with their address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeMemberAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                principalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member without an address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     leaveWorkspace: {
         parameters: {
             query?: never;
@@ -11372,6 +11593,171 @@ export interface operations {
             };
         };
     };
+    setAgentAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The name */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixedAddressBody"];
+            };
+        };
+        responses: {
+            /** @description The agent with its address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeAgentAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agent without an address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listKeys: {
         parameters: {
             query?: never;
@@ -11785,6 +12171,7 @@ export interface operations {
     findAgentSessions: {
         parameters: {
             query?: {
+                /** @description Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so a Linear issue such as DEV-1234 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept */
                 find?: string;
                 /** @description The address of the agent that asks */
                 from?: string;

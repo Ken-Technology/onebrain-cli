@@ -81,6 +81,8 @@ onebrain forget <id> --reason "It moved again" --correction "Acme renews in May"
 onebrain memories move ids.jsonl --to clients/acme   # one memory id a line; a run that stopped goes on where it was
 onebrain memories archive ids.jsonl
 onebrain message k7f2 "The field is dueAt now"   # to another AI agent, by its address, where an admin switched that on
+onebrain message --find DEV-1234   # the agents that work on it now, by their branch or task
+onebrain message --find src/billing.ts   # the agents that changed this file of the repository you are in
 onebrain message log   # what the agents of your workspace wrote to each other
 onebrain message log --search "invoice round"   # the talks, jobs and routine notes with these words
 onebrain private     # what is learned or saved in this folder is only yours
@@ -110,6 +112,8 @@ onebrain capture status   # on or off, the team's choice, what waits and what wa
 ```
 
 `on` adds no One Brain tools, no brief and no recall, and brings in no memories. Where the `onebrain-capture` script ran before, it goes on where that one stopped and says how many sessions still had something to send; while the script still runs it changes no hook and says what to stop. A script that sent to another server or workspace leaves nothing for this one. What your sessions teach is shared with your team, as with `connect`; `--no-share-captures` keeps it private to you.
+
+Sessions go to the workspace's folder for shared sessions. `ONEBRAIN_CAPTURE_FOLDER`, in the environment the hooks run in, names another folder: for the key of a team agent, which has nothing private, where the workspace has no such folder or the key may write only to its own. The folder has to be there already. A private session does not go to it.
 
 After `off`, `onebrain connect` leaves capture off, until `onebrain capture on`. A session that goes on then is sent from where it stopped, with what was said meanwhile. To keep a folder out for good, use `onebrain private --never`.
 

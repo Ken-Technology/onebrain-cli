@@ -1,8 +1,10 @@
 import { parseArgs } from 'node:util';
+import { ANY_ADDRESS, RANDOM_ADDRESS } from '@useonebrain/sdk';
 import { refusal, whyPrivate } from '../capture/private.ts';
 import { type Command, type Io, unwrap } from '../client.ts';
 import { oneLine } from '../hook.ts';
 import { cleaned, named, printed, typed } from '../messages/clean.ts';
+import { withFiles } from '../messages/find-files.ts';
 import { mailDir, readCard } from '../messages/mail.ts';
 import { maskedLine } from '../messages/masked.ts';
 import { printSearch } from '../messages/search.ts';
@@ -25,8 +27,12 @@ const FLAGS = {
   log: ['with', 'limit', 'before', 'json'],
   search: ['search'],
 };
-/** What <to> can be. An address is k7f2, or k7f2.1 for a sub-agent, so none is the word log. */
-const TO = /^(orchestrator|sub-agents|[a-hjkmnp-z2-9]{4,6}(\.[1-9][0-9]{0,3})?)$/;
+/**
+ * What <to> can be. An address is k7f2, k7f2.1 for a sub-agent, or the fixed address of an agent,
+ * such as grok-bot, which has a dash or more than 6 characters: so none is the word log.
+ */
+const isTo = (word: string, address = ANY_ADDRESS) =>
+  word === 'orchestrator' || word === 'sub-agents' || address.test(word);
 /** The messages of one page of the log when nobody says how many. */
 const PAGE = 50;
 const WHO = {
@@ -58,7 +64,8 @@ type Given = ReturnType<typeof parse>;
 
 /**
  * Which form it is. A receiver or `log` counts only in front of --reply-to and --find: after them
- * every word is text, or looked for.
+ * every word is text, or looked for. In front of an answer only an address such as k7f2 is a
+ * receiver: a fixed address is shaped like a word, and `confirmed --reply-to 4hzk` is an answer.
  */
 function formOf({ values, tokens }: Given): keyof typeof FLAGS {
   const first = tokens.find(
@@ -68,7 +75,7 @@ function formOf({ values, tokens }: Given): keyof typeof FLAGS {
   );
   const word = first?.kind === 'positional' ? first.value : '';
   if (word === 'log') return values.search === undefined ? 'log' : 'search';
-  if (TO.test(word)) return 'send';
+  if (isTo(word, values['reply-to'] === undefined ? ANY_ADDRESS : RANDOM_ADDRESS)) return 'send';
   if (values['reply-to'] !== undefined) return 'reply';
   return values.find ? 'find' : 'send';
 }
@@ -147,6 +154,10 @@ async function send(io: Io, { values, positionals }: Given, to: string | undefin
   return 0;
 }
 
+/** When an agent with a fixed address last called, to the minute. */
+const lastCall = (calledAt: string | null | undefined): string =>
+  calledAt ? `last call ${calledAt.slice(0, 16).replace('T', ' ')} UTC` : 'never called';
+
 async function find(io: Io, { values, positionals }: Given) {
   const from = values.from ?? sessionHere(io)?.address;
   const { api, workspace } = await io.client();
@@ -154,7 +165,11 @@ async function find(io: Io, { values, positionals }: Given) {
     await api.GET('/v1/workspaces/{workspace}/agent-sessions', {
       params: {
         path: { workspace },
-        query: { find: positionals.join(' '), ...(from ? { from } : {}) },
+        // A word that names a file here says its repository too: who changed it is found by both.
+        query: {
+          find: withFiles(positionals.join(' '), io.cwd, io.home),
+          ...(from ? { from } : {}),
+        },
       },
     }),
   );
@@ -162,14 +177,23 @@ async function find(io: Io, { values, positionals }: Given) {
     io.stdout(`${JSON.stringify(cleaned(response), null, 2)}\n`);
     return 0;
   }
-  for (const { address, state, relation, who, repo, branch, task } of response.data) {
+  for (const one of response.data) {
+    const { address, state, relation, who, repo, branch, task } = one;
     const is = relation === 'teammate' ? `${named(who ?? 'a teammate')}'s agent` : WHO[relation];
-    const ours = [address, state, is].map(part).join('  ');
+    // It is there whether it runs or not: a message waits until its next call.
+    const stays = one.fixed ? [`fixed address, ${lastCall(one.calledAt)}`] : [];
+    const ours = [address, state, is, ...stays].map(part).join('  ');
     const theirs = [repo, branch, task].map(part).join('  ');
-    io.stdout(`${printed(`${ours}  ${typed(theirs)}`)}\n`);
+    io.stdout(`${printed(`${ours}  ${typed(theirs + foundBy(response.data, address))}`)}\n`);
   }
   if (response.data.length === 0) io.stderr('No agents.\n');
   return 0;
+}
+
+/** Behind the line of an agent that find answers: the files it was found by (DEV-35730). */
+function foundBy(agents: { address: string; files?: string[] }[], address: string): string {
+  const files = agents.find((one) => one.address === address)?.files ?? [];
+  return files.length > 0 ? `  changed ${files.map(part).join(', ')}` : '';
 }
 
 async function log(io: Io, { values, positionals }: Given) {
@@ -238,7 +262,7 @@ export default {
     '',
     USAGE,
     '',
-    '<to> is an address such as k7f2, orchestrator or sub-agents. The sender is the session the',
+    '<to> is an address such as k7f2 or grok-bot, orchestrator or sub-agents. The sender is the session the',
     'command runs in; a sub-agent passes its own address with --from. An agent never reads what comes',
     'from here as the words of its orchestrator: the tool message is for that.',
   ].join('\n'),

@@ -1,6 +1,11 @@
+import { statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { hasCaptureHook } from '../agents/files.ts';
+import { filesOf, findFolders } from '../agents/folders.ts';
+import { clients } from '../agents/index.ts';
+import { desktopCaptures, processStart } from '../capture/desktop.ts';
 import { refusal, whyPrivate } from '../capture/private.ts';
-import { isOwn } from '../capture/refusal.ts';
+import { isOwn, refusalOf } from '../capture/refusal.ts';
 import { type CaptureStatus, captureStatus } from '../capture/state.ts';
 import { targetOf } from '../capture/target.ts';
 import {
@@ -8,10 +13,12 @@ import {
   CliError,
   type Command,
   chosenSignIn,
+  type Io,
   type OneBrainClient,
   SignedOut,
   unwrap,
 } from '../client.ts';
+import { scriptAtWork, tilde } from '../connect/takeover.ts';
 import { readDevice } from '../device.ts';
 import { oneLine, printedJson } from '../hook.ts';
 
@@ -138,6 +145,29 @@ export function captureLines(capture: CaptureStatus): string[] {
   ];
 }
 
+/**
+ * The folders of AI clients here that came after onebrain connect: what is done there is not sent.
+ * None of a client the desktop app captures: the hooks step aside for it, so connect changes nothing.
+ * None at all while the onebrain-capture script sends them: connect puts no capture hook in until it stops.
+ */
+function notSetUp({ home, env }: Io): string[] {
+  const missing = findFolders(home, env).filter((folder) => {
+    const { client, ownsHooks } = folder;
+    const { hooks } = filesOf(home, folder);
+    try {
+      statSync(hooks, { throwIfNoEntry: false }); // throws in a closed folder, where existsSync says no
+      // A file that folders share has the hook of one client alone, which may be another's.
+      const whose = ownsHooks ? [client] : Object.keys(clients);
+      if (whose.some((one) => hasCaptureHook(hooks, one))) return false;
+      return !desktopCaptures(home, client, processStart);
+    } catch {
+      return false; // it may not be read, so nobody can tell
+    }
+  });
+  if (missing.length === 0 || scriptAtWork() !== null) return [];
+  return missing.map(({ dir }) => tilde(home, dir));
+}
+
 function machineLines(machines: Machine[], thisOne: string | null): string[] {
   const team = new Set(machines.map((one) => one.person)).size > 1;
   const names = Math.max(...machines.map((one) => one.name.length));
@@ -181,6 +211,7 @@ export default {
     let workspace: string | null = null;
     let server: Status | null = null;
     let failure: string | null = null;
+    let refused = false;
     let signedOut = '';
     try {
       const client = await io.client({ fetch: bounded });
@@ -191,7 +222,12 @@ export default {
       if (error instanceof CliError && error.exitCode === 2) throw error;
       if (error instanceof SignedOut) signedOut = error.message;
       else failure = oneLine(whyNot(error, keyed));
+      // Its word on the key now, or the last one the sender met: connect may need a new link then.
+      refused =
+        (error instanceof ApiError && error.status === 401 && isOwn(401, { error })) ||
+        refusalOf(io)?.own === true;
     }
+    const missing = keyed && !capture.off && !refused ? notSetUp(io) : [];
     const name = (keyed && server?.machines.find((one) => one.id === device.agentId)?.name) || null;
     // Connected is what the server said just now, not what this machine has saved.
     const connected =
@@ -202,7 +238,8 @@ export default {
 
     if (json) {
       const notConnected = failure === null ? {} : { notConnected: { url, why: failure } };
-      io.stdout(`${printedJson({ ok, connected, ...notConnected, capture, server })}\n`);
+      const captured = missing.length === 0 ? capture : { ...capture, notSetUp: missing };
+      io.stdout(`${printedJson({ ok, connected, ...notConnected, capture: captured, server })}\n`);
       return ok ? 0 : 1;
     }
     const lines: string[] = [];
@@ -218,6 +255,14 @@ export default {
       );
     }
     lines.push(...captureLines(capture));
+    if (missing.length > 0) {
+      const whose = missing.length === 1 ? 'Its' : 'Their';
+      lines.push(
+        oneLine(
+          `Not set up here: ${missing.join(', ')}. ${whose} sessions are not sent. Run onebrain connect: it needs no new link.`,
+        ),
+      );
+    }
     const why = whyPrivate(io.cwd, io.home);
     if (why && why.mark !== 'private') {
       lines.push(oneLine(refusal(why, 'In this folder the hooks ask One Brain nothing')));

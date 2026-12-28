@@ -1,20 +1,52 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import capture from '../src/commands/capture.ts';
 import {
+  CONFIG_MOST,
   MAX_READ,
   remoteUrl,
   repoName,
   repoOwner,
   repositoryOf,
+  sessionBranch,
   sessionRepo,
   sharedGit,
+  worktreeOf,
 } from '../src/repo.ts';
 import { SCOPE_FILE } from '../src/scope.ts';
 import { fakeApi, testIo } from './helpers.ts';
+
+/** How many bytes each read of a file asked for, to see how much of a git config is read. */
+const reads = vi.hoisted(() => [] as number[]);
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const readSync = (
+    fd: number,
+    buffer: NodeJS.ArrayBufferView,
+    offset: number,
+    length: number,
+    position: number | null,
+  ) => {
+    reads.push(length);
+    return fs.readSync(fd, buffer, offset, length, position);
+  };
+  return { ...fs, readSync, default: { ...fs, readSync } };
+});
 
 /** A git repository in a temp folder, with `remotes` by name. */
 function gitRepo(remotes: Record<string, string> = {}): string {
@@ -214,13 +246,9 @@ describe('sessionRepo', () => {
     const scoped = gitRepo({ origin });
     symlinkSync('/dev/zero', join(scoped, SCOPE_FILE));
     expect(sessionRepo(scoped)).toBe('onebrain-app');
-    // A config over the cap is not read either: a real one is a few hundred bytes.
-    const big = gitRepo();
-    writeFileSync(
-      join(big, '.git', 'config'),
-      `[remote "origin"]\n\turl = ${origin}\n${'#'.repeat(MAX_READ)}\n`,
-    );
-    expect(sessionRepo(big)).toBeNull();
+    // A .onebrain.json over the cap is not read either, and leaves the remote.
+    writeFileSync(join(scoped, SCOPE_FILE), `{"repo":"other"}${' '.repeat(MAX_READ)}`);
+    expect(sessionRepo(scoped)).toBe('onebrain-app');
     // A gitdir: that names a device: the same.
     writeFileSync(join(tree, '.git'), 'gitdir: /dev/zero\n');
     expect(sessionRepo(tree)).toBeNull();
@@ -268,6 +296,204 @@ describe('sessionRepo', () => {
     // Outside a repository the file still names one: a folder of notes can belong to a repository.
     writeFileSync(join(plain, SCOPE_FILE), JSON.stringify({ repo: 'ken-plugins' }));
     expect(sessionRepo(plain)).toBe('ken-plugins');
+  });
+});
+
+// DEV-35730: git adds a section to the config for each branch, so ken-backend's was 844 KB, over the
+// 256 KB that was read of it. A session there had no repository, and no file it changed was told.
+describe('the repository of a big git config', () => {
+  const MB = 1024 * 1024;
+  const mirror = '[remote "origin"]\n\turl = https://origin.cursor.com/ken-so/ken-backend.git\n';
+  const github = '[remote "github"]\n\turl = git@github.com:Ken-Technology/Ken-Backend.git\n';
+  /** The sections of so many branches that they fill `bytes`, as git writes them. */
+  const branches = (bytes: number) => {
+    const one = (i: number) =>
+      `[branch "feature/task-dev-${i}"]\n\tremote = origin\n\tmerge = refs/heads/feature/task-dev-${i}\n`;
+    return Array.from({ length: Math.ceil(bytes / one(10_000).length) }, (_, i) =>
+      one(10_000 + i),
+    ).join('');
+  };
+  /** A repository whose config is `parts`, one after the other. */
+  const withConfig = (...parts: string[]) => {
+    const root = gitRepo();
+    writeFileSync(join(root, '.git', 'config'), `[core]\n\tbare = false\n${parts.join('')}`);
+    return root;
+  };
+
+  it.each([1, 5])('is found in %i MB, wherever the remotes stand, also last', (mb) => {
+    const half = branches((mb * MB) / 2);
+    for (const parts of [
+      [mirror, github, half, half],
+      [half, mirror, github, half],
+      [half, half, mirror, github],
+      // `origin` first and the one on github.com last: a remote that was added later.
+      [mirror, half, half, github],
+      [github, half, half, mirror],
+    ]) {
+      const root = withConfig(...parts);
+      expect(sessionRepo(join(root, 'src'))).toBe('ken-backend');
+      expect(repositoryOf(root)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
+    }
+    // No more is read than it takes, a piece of 64 KB at a time: one where the remotes stand first.
+    const [first, last] = [withConfig(mirror, github, half, half), withConfig(half, half, mirror)];
+    reads.length = 0;
+    expect([sessionRepo(first), repositoryOf(first)?.name]).toEqual(['ken-backend', 'ken-backend']);
+    expect(reads).toEqual([65_536, 65_536]);
+    expect(sessionRepo(last)).toBe('ken-backend');
+    expect(new Set(reads)).toEqual(new Set([65_536]));
+    expect(reads.length).toBeGreaterThan((mb * MB) / 65_536);
+    // The first remote where none is `origin`, and none where the config has no remote.
+    expect(sessionRepo(withConfig(half, github, half, mirror.replace('origin', 'mirror')))).toBe(
+      'ken-backend',
+    );
+    expect(repositoryOf(withConfig(half, half))).toBeNull();
+    expect(sessionRepo(withConfig(half, half))).toBeNull();
+  });
+
+  it('is found from a worktree, with its branch, and .onebrain.json still decides', () => {
+    const root = withConfig(branches(MB), mirror, github);
+    const gitdir = join(root, '.git', 'worktrees', 'side');
+    mkdirSync(gitdir, { recursive: true });
+    writeFileSync(join(gitdir, 'commondir'), '../..\n');
+    writeFileSync(join(gitdir, 'HEAD'), 'ref: refs/heads/fix/side\n');
+    const tree = mkdtempSync(join(tmpdir(), 'onebrain-tree-'));
+    writeFileSync(join(tree, '.git'), `gitdir: ${gitdir}\n`);
+    expect(sessionRepo(tree)).toBe('ken-backend');
+    expect(repositoryOf(tree)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
+    expect(sessionBranch(tree)).toBe('fix/side');
+    writeFileSync(join(root, SCOPE_FILE), '{"repo":"Backend"}');
+    expect(repositoryOf(root)).toEqual({ name: 'backend', owner: null });
+    writeFileSync(join(root, SCOPE_FILE), '{"repo":"not a name"}');
+    expect(sessionRepo(root)).toBeNull();
+  });
+
+  it('reads a line that two pieces share, and lines that end as Windows writes them', () => {
+    // A remote's section over the end of the first piece of 64 KB, at each of its bytes. Before
+    // `url` stand two blanks of 2 and 3 bytes, which the end of the piece parts too: read as two
+    // halves they were no blanks, and the line no URL.
+    const section = '[remote "origin"]\n\u00a0\u3000url = https://github.com/Acme/Shop.git\n';
+    const lead = Buffer.byteLength('[core]\n\tbare = false\n[user]\n\tname = \n');
+    for (let at = 65_536 - Buffer.byteLength(section) - 2; at <= 65_536 + 2; at += 1) {
+      const root = withConfig(`[user]\n\tname = ${'x'.repeat(at - lead)}\n`, section);
+      expect(repositoryOf(root), String(at)).toEqual({ name: 'shop', owner: 'acme' });
+    }
+    const windows = withConfig(`${branches(MB)}${mirror}${github}`.replaceAll('\n', '\r\n'));
+    expect(repositoryOf(windows)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
+    expect(sessionRepo(windows)).toBe('ken-backend');
+    // A last line without its end, and one that ends inside a letter: that is no name.
+    const url = '[remote "origin"]\n\turl = https://github.com/Acme/Shop';
+    const cut = withConfig(branches(MB));
+    appendFileSync(join(cut, '.git', 'config'), url);
+    expect(sessionRepo(cut)).toBe('shop');
+    appendFileSync(join(cut, '.git', 'config'), Buffer.from([0xc3]));
+    expect(sessionRepo(cut)).toBeNull();
+  });
+
+  it('stops where a file is no config: a line of over 256 KB, or 16 MB of lines without a remote', () => {
+    // 1 GB with no line end in it, most of it never written: five pieces are read of it.
+    const endless = withConfig('');
+    const config = join(endless, '.git', 'config');
+    truncateSync(config, 1024 * MB);
+    reads.length = 0;
+    expect(sessionRepo(endless)).toBeNull();
+    expect(reads).toEqual([65_536, 65_536, 65_536, 65_536, 65_536]);
+    // A line of 256 KB is one, as it was in a file of that size. A longer one is none, wherever
+    // in a piece it starts.
+    const line = (start: number, length: number) =>
+      `${'#'.repeat(start - 1)}\n\tname = ${'x'.repeat(length - 8)}\n${mirror}`;
+    for (const start of [1, 40_000, 65_536]) {
+      writeFileSync(config, line(start, MAX_READ));
+      expect(sessionRepo(endless), String(start)).toBe('ken-backend');
+      writeFileSync(config, line(start, MAX_READ + 1));
+      expect(sessionRepo(endless), String(start)).toBeNull();
+    }
+    // Whole lines up to the most that is read, and the remote behind them: it is there, and not read.
+    const lines = Buffer.alloc(CONFIG_MOST, '[core]\n\n');
+    writeFileSync(config, Buffer.concat([lines, Buffer.from(mirror)]));
+    expect(remoteUrl(`${lines}${mirror}`)).toContain('ken-backend');
+    expect(sessionRepo(endless)).toBeNull();
+    // The remotes that stand first are found, whatever comes after them.
+    writeFileSync(config, Buffer.concat([Buffer.from(mirror + github), lines]));
+    expect(sessionRepo(endless)).toBe('ken-backend');
+    expect(repositoryOf(endless)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
+  });
+
+  it('follows a config that changes, and reads one that stays the same once', () => {
+    const root = withConfig(branches(MB), mirror);
+    const config = join(root, '.git', 'config');
+    const other = `[core]\n\tbare = false\n${branches(MB)}${mirror.replace('ken-backend', 'ken-mailbox')}`;
+    const clock = Date.now;
+    try {
+      // A file this new is read each time: one written again in the same moment looks the same.
+      expect(sessionRepo(root)).toBe('ken-backend');
+      reads.length = 0;
+      expect(sessionRepo(root)).toBe('ken-backend');
+      expect(reads.length).toBeGreaterThan(16);
+      // An hour later it is read once for each of the two questions, and then no more:
+      // `onebrain mcp` asks at every look.
+      const then = new Date(clock() - 60_000);
+      utimesSync(config, then, then);
+      const { mtimeMs } = statSync(config);
+      vi.spyOn(Date, 'now').mockImplementation(() => clock() + 3_600_000);
+      expect([sessionRepo(root), repositoryOf(root)?.name]).toEqual(['ken-backend', 'ken-backend']);
+      reads.length = 0;
+      expect([sessionRepo(root), repositoryOf(root)?.name]).toEqual(['ken-backend', 'ken-backend']);
+      expect(reads).toEqual([]);
+      // Written again with as many bytes and given its old times, as a copy does: another file.
+      writeFileSync(config, other);
+      utimesSync(config, then, then);
+      expect(statSync(config).mtimeMs).toBe(mtimeMs);
+      expect(sessionRepo(root)).toBe('ken-mailbox');
+      // One with a time that is still to come is kept all the same.
+      const ahead = new Date(clock() + 86_400_000);
+      utimesSync(config, ahead, ahead);
+      vi.spyOn(Date, 'now').mockImplementation(() => clock() + 7_200_000);
+      expect(sessionRepo(root)).toBe('ken-mailbox');
+      reads.length = 0;
+      expect(sessionRepo(root)).toBe('ken-mailbox');
+      expect(reads).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('is no worktree where a git folder named in `worktrees` has a config of its own, however big', () => {
+    // A submodule in the folder `worktrees` of a repository has its git folder in `modules/worktrees`.
+    const root = gitRepo();
+    const named = join(root, '.git', 'modules', 'worktrees', 'lib');
+    mkdirSync(named, { recursive: true });
+    mkdirSync(join(root, 'worktrees', 'lib'), { recursive: true });
+    writeFileSync(
+      join(root, 'worktrees', 'lib', '.git'),
+      'gitdir: ../../.git/modules/worktrees/lib\n',
+    );
+    expect(worktreeOf(join(root, 'worktrees', 'lib'))).toBe('unclear');
+    writeFileSync(join(named, 'config'), `${branches(MB)}${github}`);
+    expect(worktreeOf(join(root, 'worktrees', 'lib'))).toBeNull();
+    expect(sessionRepo(join(root, 'worktrees', 'lib'))).toBe('ken-backend');
+    // One that cannot be read is none of its own, as before.
+    chmodSync(join(named, 'config'), 0o000);
+    if (process.getuid?.() !== 0 && process.platform !== 'win32') {
+      expect(worktreeOf(join(root, 'worktrees', 'lib'))).toBe('unclear');
+    }
+    chmodSync(join(named, 'config'), 0o600);
+  });
+
+  it('never throws on a `.git` file that names a way nobody can go', () => {
+    const tree = mkdtempSync(join(tmpdir(), 'onebrain-tree-'));
+    symlinkSync('loop', join(tree, 'loop'));
+    for (const [named, is] of [
+      ['loop/worktrees/x', 'unclear'], // a link to itself
+      [`${'long'.repeat(75)}/worktrees/x`, 'unclear'], // a name of 300 characters
+      [`worktrees/${'long'.repeat(75)}`, 'unclear'],
+      ['/proc/1/root/worktrees/x', 'unclear'], // a folder of another user
+      ['/proc/1/root/x', null],
+      ['loop/x', null],
+    ] as const) {
+      writeFileSync(join(tree, '.git'), `gitdir: ${named}\n`);
+      expect(worktreeOf(tree), named).toBe(is);
+      expect(sessionRepo(tree), named).toBeNull();
+    }
   });
 });
 

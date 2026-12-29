@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { findAddressSecrets } from './addresses.ts';
 import {
   findSecrets,
@@ -109,6 +110,144 @@ const ROUNDS = 4;
 export function redact(text: string, rules: RedactRules = {}): Redacted {
   const { masked } = maskAll(text, rules);
   return { text: masked.text, found: masked.found };
+}
+
+/**
+ * redact of a text that is stored in parts: the masked text, cut where the text is cut at `cuts`
+ * (increasing offsets into the text). Joined, the parts are what redact gives for the whole text,
+ * character for character. A text cut first and masked part by part is not: a rule reads across
+ * a line break (the value on the line after a command, a table's rows under its header, a
+ * here-document), and a word anywhere in the text switches a rule on, so a part by itself can
+ * keep a secret the whole text gives away (DEV-37367). No bound on how far a rule reaches holds:
+ * a table's header can stand megabytes above a cell. So whoever holds the whole text masks it
+ * here, once, and cuts after that.
+ *
+ * A mask is never cut: one that a cut falls into goes whole to the part before the cut. A part
+ * whose text was all in masks of its neighbours comes back empty.
+ */
+export function redactInParts(
+  text: string,
+  cuts: readonly number[],
+  rules: RedactRules = {},
+): { parts: string[]; found: Redacted['found'] } {
+  const { spans, masked } = maskAll(text, rules);
+  const parts: string[] = [];
+  let next = 0; // the first span that ends after the last cut
+  let grown = 0; // how much longer the masks before it are than what they mask
+  let from = 0;
+  for (const cut of cuts) {
+    for (let span = spans[next]; span && span.start < cut; span = spans[next]) {
+      grown += `[redacted:${span.kind}]`.length - (span.end - span.start);
+      next += 1;
+    }
+    // The spans are apart and in order, so the last one taken is the only one a cut can be in.
+    const at = Math.max(from, Math.max(cut, spans[next - 1]?.end ?? 0) + grown);
+    parts.push(masked.text.slice(from, at));
+    from = at;
+  }
+  parts.push(masked.text.slice(from));
+  return { parts, found: masked.found };
+}
+
+/**
+ * The response header in which a server names the rules it masks a source by (rulesFingerprint),
+ * on every answer of the route that stores one. The same name as in upload.ts, which runs where
+ * this module cannot and so cannot import it: a test holds the two together.
+ */
+export const MASK_RULES_HEADER = 'OneBrain-Mask-Rules';
+
+/**
+ * The fingerprint of the rules this file was built with, which the package's build writes here
+ * (scripts/build.mjs); null in the sources. The build also puts the modules that hold the rules, and
+ * rules.json, in a folder named by it, and this file imports them from there. So the name and the
+ * rules are of one install however late they are asked for: `onebrain` updates itself, and npm, by
+ * putting another install at the same path, also while a command that runs from it is at work.
+ */
+const BUILT = null as string | null;
+
+type Sources = { name: string; content: Uint8Array }[];
+
+/** The redactor's source files in `folder`: every .ts file and rules.json, in the order of their names. */
+function sourcesIn(folder: URL): Sources {
+  return readdirSync(folder)
+    .filter((name) => name === 'rules.json' || (name.endsWith('.ts') && !name.endsWith('.d.ts')))
+    .sort()
+    .map((name) => ({ name, content: readFileSync(new URL(name, folder)) }));
+}
+
+async function fingerprintOf(sources: Sources): Promise<string> {
+  // Asked for at the first long capture, not when the module loads: a prompt waits for that.
+  const { createHash } = await import('node:crypto');
+  const hash = createHash('sha256');
+  for (const { name, content } of sources) {
+    hash.update(`${name}\n${content.length}\n`).update(content);
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * The fingerprint of the redactor in `folder`: the SHA-256 of its source files (every .ts file and
+ * rules.json), each by name and content, in the order of their names. Worked out from the rules
+ * themselves, so no one has to remember a version: any change to any of them, a comment too, gives
+ * another one, and two redactors with the same one mask every text the same.
+ */
+export const rulesFingerprintOf = async (folder: URL): Promise<string> =>
+  fingerprintOf(sourcesIn(folder));
+
+/**
+ * The sources this module runs from, read as it loads (about 1 ms), or null where they may be
+ * others than the ones Node loaded: a file written since the process started, as by a `git pull` in
+ * the checkout, may have changed between Node's read and this one. Its ctime says so, which no copy
+ * can set back. Only a whole tree renamed into this one's place in those milliseconds goes unseen.
+ */
+function loadedSources(): Sources | null {
+  try {
+    const here = new URL('./', import.meta.url);
+    const sources = sourcesIn(here);
+    const isOlder = ({ name }: { name: string }) =>
+      statSync(new URL(name, here)).ctimeMs < performance.timeOrigin;
+    return sources.every(isOlder) ? sources : null;
+  } catch {
+    return null;
+  }
+}
+
+const loaded = BUILT === null ? loadedSources() : null;
+let fingerprint: Promise<string> | undefined;
+
+/**
+ * The fingerprint of the rules this module masks by (rulesFingerprintOf). The server says its own
+ * with every answer to a capture (MASK_RULES_HEADER), and a client masks a session before it cuts
+ * it only when the two are the same (uploadSession): a text masked first by other rules can keep
+ * what the server's rules alone would mask. In the monorepo, and so on the server, it is worked out
+ * from the sources beside this file, as they were when it loaded. The npm package holds no sources:
+ * its build works the same fingerprint out from them and writes it into this file (BUILT). Rejects
+ * where the rules that are loaded cannot be named (loadedSources): the server then names none, and
+ * a client cuts first.
+ */
+export function rulesFingerprint(): Promise<string> {
+  if (BUILT !== null) return Promise.resolve(BUILT);
+  if (loaded === null) {
+    return Promise.reject(
+      new Error("The redactor's sources were unreadable, or written after this process started"),
+    );
+  }
+  fingerprint ??= fingerprintOf(loaded);
+  return fingerprint;
+}
+
+/**
+ * uploadSession's `mask` (`@useonebrain/sdk`): a session masked whole as the server masks a source,
+ * `redactInParts` with `toolOutput`, and the fingerprint of the rules that does it.
+ */
+export async function sourceMask(): Promise<{
+  rules: string;
+  parts: (text: string, cuts: readonly number[]) => string[];
+}> {
+  return {
+    rules: await rulesFingerprint(),
+    parts: (text, cuts) => redactInParts(text, cuts, { toolOutput: true }).parts,
+  };
 }
 
 /**

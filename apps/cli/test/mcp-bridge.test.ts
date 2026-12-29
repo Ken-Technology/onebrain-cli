@@ -1067,6 +1067,33 @@ describe('messages', () => {
       .filter((body) => body.id === id)
       .map((body) => (body.params as { arguments: unknown }).arguments);
 
+  // DEV-37310: the session asked who else is at work before it took its address, and a message sent
+  // within that answer's 10 seconds waited 2 of them and went out without a sender. The server
+  // refused it as from a client that is not connected, or took it for one from its key's fixed address.
+  it.each([
+    ['after 5 seconds', 5_000],
+    ['never', Number.POSITIVE_INFINITY],
+  ])(
+    'gives a message its address while the answer to who else is at work comes %s',
+    async (_, after) => {
+      server.atWorkAfter(after);
+      const b = connect();
+      b.write(message(2, {}));
+      await b.until(2);
+      expect(got(2)).toEqual([{ to: 'p3xq', text: SECRET, from: 'k7f2' }]);
+      // Asked before that message, and not answered yet.
+      const asked = server
+        .bodies('POST /mcp')
+        .map((body) => (body.params as { arguments?: unknown } | undefined)?.arguments);
+      expect(asked.filter((args) => args !== undefined)).toEqual([
+        { at_work: true, from: 'k7f2' },
+        { to: 'p3xq', text: SECRET, from: 'k7f2' },
+      ]);
+      await b.end();
+      expect(b.stderr()).toBe('');
+    },
+  );
+
   it('gives a message the address of its session, also one sent before there is one', async () => {
     const b = connect();
     b.write(message(2, {}));
@@ -1240,8 +1267,12 @@ describe('messages', () => {
           const to = String(input instanceof Request ? input.url : input);
           if (new URL(to).origin === ISSUER) return issuer(input, init);
           if (to.endsWith('/mcp') && String(init?.body).includes('tools/call') && !refused.length) {
-            refused.push(JSON.parse(String(init?.body)).params.arguments.from);
-            return new Response(null, { status: 401 });
+            const asked = JSON.parse(String(init?.body)).params.arguments;
+            // Not the line's own question who else is at work.
+            if (asked.at_work === undefined) {
+              refused.push(asked.from);
+              return new Response(null, { status: 401 });
+            }
           }
           return fetch(input, init);
         }) as typeof fetch,

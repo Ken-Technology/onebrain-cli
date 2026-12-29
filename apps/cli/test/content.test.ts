@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MASK_RULES_HEADER, redact, rulesFingerprint } from '@useonebrain/sdk/redaction';
 import { describe, expect, it } from 'vitest';
 import { getClient, type Io } from '../src/client.ts';
 import capture from '../src/commands/capture.ts';
@@ -592,17 +593,31 @@ describe('capture of a session over the cap', () => {
   /**
    * POST sources as the server answers it, with a small cap: 413 source_too_large with maxBytes
    * over `maxBytes`, 413 payload_too_large over `bodyLimit`, 400 for blank content, and a
-   * duplicate for content it stored before. `answer` can step in first, for a 429.
+   * duplicate for content it stored before. `answer` can step in first, for a 429. Every answer of
+   * the route names the rules the server masks by: this command's own, unless `rules` says others,
+   * or null for a server from before it named any. A body over `bodyLimit` never reaches the route.
    */
   const server = (
     maxBytes: number,
-    options: { bodyLimit?: number; answer?: (sent: Posted) => FakeReply | null } = {},
+    options: {
+      bodyLimit?: number;
+      answer?: (sent: Posted) => FakeReply | null;
+      rules?: string | null;
+      settings?: FakeReply;
+    } = {},
   ) => {
     const posted: Posted[] = [];
     const stored = new Map<string, string>();
     let running = 0;
     let most = 0;
     const route = async (call: FakeCall): Promise<FakeReply> => {
+      const reply = await answerTo(call);
+      const named = options.rules === undefined ? await rulesFingerprint() : options.rules;
+      const code = (reply.body as { error?: { code?: string } } | undefined)?.error?.code;
+      if (named === null || reply.status === 429 || code === 'payload_too_large') return reply;
+      return { ...reply, headers: { ...reply.headers, [MASK_RULES_HEADER]: named } };
+    };
+    const answerTo = async (call: FakeCall): Promise<FakeReply> => {
       running += 1;
       most = Math.max(most, running);
       await new Promise((resolve) => setTimeout(resolve, 2));
@@ -634,8 +649,18 @@ describe('capture of a session over the cap', () => {
       if (!duplicate) stored.set(text, `s${stored.size + 1}`);
       return { status: duplicate ? 200 : 201, body: { id: stored.get(text), duplicate } };
     };
-    const { api } = fakeApi({ [`POST ${W}/sources`]: route });
-    return { api, posted, most: () => most };
+    let asked = 0;
+    const { api } = fakeApi({
+      [`POST ${W}/sources`]: route,
+      // The capture settings, when the server has them: an older one answers 404.
+      ...(options.settings && {
+        [`GET ${W}/capture/config`]: () => {
+          asked += 1;
+          return options.settings as FakeReply;
+        },
+      }),
+    });
+    return { api, posted, most: () => most, asked: () => asked };
   };
   /** JSON lines of about 40 bytes each, with a two-byte character in each. */
   const lines = (from: number, to: number) =>
@@ -675,6 +700,114 @@ describe('capture of a session over the cap', () => {
     expect(done.stderr).toBe(
       `claude-code:abc: ${Buffer.byteLength(body)} bytes in ${parts.length} parts: ${parts.length} stored, 0 refused\n`,
     );
+  });
+
+  it('masks the whole transcript before it cuts it, so no part keeps what only the whole text gives away (DEV-37367)', async () => {
+    // A table of logins: the rule knows a password by the header of its column, lines above it.
+    const password = ['Zx9q', 'Lm27', 'vTrb'].join('');
+    const notes = (from: number) =>
+      Array.from({ length: 4 }, (_, i) => `Line ${from + i}: the tunnel reaches the API.\n`).join(
+        '',
+      );
+    const head = `${notes(0)}| Host | User | Password |\n|---|---|---|\n`;
+    const body = `${head}| web-1 | deploy | ${password} |\n| web-2 | deploy | ${password}2 |\n\n${notes(4)}`;
+    // The cap that cuts the transcript right under the table's header.
+    const fake = server(Buffer.byteLength(head) + 1);
+    const done = await run(fake, temp('notes.txt', body));
+    expect(done.code).toBe(0);
+    const [whole, ...parts] = fake.posted.map((part) => part.bytes.toString('utf8'));
+    expect(whole).toBe(body); // the server refuses it for its size and stores nothing of it
+    expect(parts[0]).toBe(head);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.join('')).toBe(redact(body, { toolOutput: true }).text);
+    expect(parts.join('')).not.toContain(password);
+    expect(parts.join('')).toContain('| web-1 | deploy | [redacted:secret] |');
+  });
+
+  it.each([
+    ['masks by other rules than this onebrain', 'the-rules-of-another-deploy'],
+    ['names no rules, as one from before DEV-37367', null],
+  ])(
+    'cuts the transcript first, as before, for a server that %s, and says so in one line',
+    async (_name, rules) => {
+      // The second check of pull request #1137: the server masks every part again by its own rules,
+      // and a text that older rules masked first can keep what the server alone would mask.
+      const password = ['Zx9q', 'Lm27', 'vTrb'].join('');
+      const notes = (from: number) =>
+        Array.from({ length: 4 }, (_, i) => `Line ${from + i}: the tunnel reaches the API.\n`).join(
+          '',
+        );
+      const head = `${notes(0)}| Host | User | Password |\n|---|---|---|\n`;
+      const body = `${head}| web-1 | deploy | ${password} |\n| web-2 | deploy | ${password}2 |\n\n${notes(4)}`;
+      const cap = Buffer.byteLength(head) + 1;
+      const fake = server(cap, { rules });
+      const done = await run(fake, temp('notes.txt', body));
+      expect(done.code).toBe(0);
+      // The parts every onebrain before sent, nothing masked here: the server reads each as it is.
+      const parts = fake.posted.slice(1).map((part) => part.bytes.toString('utf8'));
+      expect(parts.length).toBeGreaterThan(1);
+      expect(parts.join('')).toBe(body);
+      const said = done.stderr
+        .split('\n')
+        .filter((line) => line.includes('cut before it is masked'));
+      expect(said).toHaveLength(1);
+      expect(said[0]).toMatch(
+        /^claude-code:abc: the server masks by other rules than this onebrain/,
+      );
+      expect(done.stderr).toContain(`${parts.length} stored, 0 refused`);
+
+      // The same server on this onebrain's rules: masked whole, and no such line.
+      const same = server(cap);
+      const masked = await run(same, temp('notes.txt', body));
+      expect(masked.stderr).not.toContain('cut before it is masked');
+      expect(
+        same.posted
+          .slice(1)
+          .map((part) => part.bytes.toString('utf8'))
+          .join(''),
+      ).toBe(redact(body, { toolOutput: true }).text);
+    },
+  );
+
+  it('exits 0 and loses nothing where a masked part would be over the cap or empty: no part the server stores as it is gets refused', async () => {
+    const stored = (fake: ReturnType<typeof server>) =>
+      fake.posted
+        .slice(1)
+        .map((part) => redact(part.bytes.toString('utf8'), { toolOutput: true }).text)
+        .join('');
+    const notes = (from: number, count: number) =>
+      Array.from(
+        { length: count },
+        (_, i) => `Line ${from + i}: the tunnel reaches the API.\n`,
+      ).join('');
+    // A line of short passwords fits the cap as it is and not masked: it goes as it is, as an
+    // older command sent it, and the server masks it (the second check of pull request #1137).
+    const long = `${Array.from({ length: 40 }, (_, i) => `pw: ${['aB3', String(i), 'xY9k'].join('')}`).join(' ; ')}\n`;
+    const session = `${notes(0, 5)}${long}${notes(5, 5)}`;
+    const fits = server(Buffer.byteLength(long) + 10);
+    const done = await run(fits, temp('notes.txt', session));
+    expect(done.stderr).toContain('3 stored, 0 refused');
+    expect(done.code).toBe(0);
+    expect(fits.posted.slice(1).map((part) => part.bytes.toString('utf8'))[1]).toBe(long);
+    expect(stored(fits)).toBe(redact(session, { toolOutput: true }).text);
+
+    // The cut falls right before the last line of a private key: its mask goes to the part
+    // before, and the line end that is left is no part, where the server answered 400.
+    const row = (i: number) =>
+      `${`${'MIIEowIBAAKCAQEA'}x7Zk3lQp9v2nYt8Jr5sWq1LmNcVbGhTyUiOpAsDfGhJk${i}`.padEnd(64, 'A')}\n`;
+    const key = [
+      '-----BEGIN RSA PRIVATE KEY-----\n',
+      ...Array.from({ length: 6 }, (_, i) => row(i)),
+      '-----END RSA PRIVATE KEY-----\n',
+    ];
+    const keyed = `${notes(10, 4)}${key.join('')}`;
+    const cut = server(Buffer.byteLength(keyed) - Buffer.byteLength(key.at(-1) as string));
+    const kept = await run(cut, temp('key.txt', keyed));
+    expect(kept.stderr).toContain('1 stored, 0 refused');
+    expect(kept.code).toBe(0);
+    expect(cut.posted.slice(1).map((part) => part.bytes.toString('utf8'))).toEqual([
+      redact(keyed, { toolOutput: true }).text,
+    ]);
   });
 
   it('starts every part of a Codex session after the first with its session_meta, so each part says how the session started', async () => {
@@ -729,6 +862,42 @@ describe('capture of a session over the cap', () => {
     expect(done.stderr).not.toContain('zebra');
     expect(done.stdout).toBe('s1\ns2\n');
   });
+
+  it('asks the capture settings for the cap of a session over 8,000,000 bytes and posts it once, in parts (DEV-35560)', async () => {
+    // 9,000,000 bytes of 1,000-byte lines: over the largest source any server stores.
+    const body = `${'a'.repeat(999)}\n`.repeat(9_000);
+    const path = temp('long.jsonl', body);
+    const settings = (sourceMaxBytes?: number): FakeReply => ({
+      body: { captureFolder: null, sourceMaxBytes, transcription: false },
+    });
+    const summary = 'claude-code:abc: 9000000 bytes in 2 parts: 2 stored, 0 refused\n';
+
+    const fake = server(8_000_000, { settings: settings(8_000_000) });
+    const done = await run(fake, path);
+    expect(fake.asked()).toBe(1);
+    expect(fake.posted.map((part) => [part.ref, part.bytes.length])).toEqual([
+      // One blank source, refused and never stored: its answer names the server's rules, which no
+      // other answer had before the parts are made (DEV-37367).
+      ['claude-code:abc', 1],
+      ['claude-code:abc#part-1', 8_000_000],
+      ['claude-code:abc#part-2', 1_000_000],
+    ]);
+    expect(
+      Buffer.concat(fake.posted.slice(1).map((part) => part.bytes)).equals(Buffer.from(body)),
+    ).toBe(true);
+    expect(done).toEqual({ code: 0, stdout: 's1\ns2\n', stderr: summary });
+
+    // A server from before the settings (404): whole first, as before, then the same parts.
+    const old = server(8_000_000, {
+      settings: { status: 404, body: { error: { code: 'not_found', message: 'No' } } },
+    });
+    expect(await run(old, path)).toEqual(done);
+    expect(old.posted.map((part) => [part.ref, part.bytes.length])).toEqual([
+      ['claude-code:abc', 9_000_000],
+      ['claude-code:abc#part-1', 8_000_000],
+      ['claude-code:abc#part-2', 1_000_000],
+    ]);
+  }, 120_000);
 
   it('sends the same refs when the same session is captured again, and its unchanged parts are the ones stored before', async () => {
     const path = temp('again.jsonl', lines(0, 12));

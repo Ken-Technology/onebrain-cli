@@ -2,7 +2,15 @@ import createClient from 'openapi-fetch';
 import { OneBrainError, unwrap } from './errors.ts';
 import type { components, operations, paths } from './schema.ts';
 import { type Message, transcriptMessages } from './transcript.ts';
-import { type BusyLimits, type Part, sendAgainWhileBusy, uploadSession } from './upload.ts';
+import {
+  type BusyLimits,
+  type CutFirst,
+  MASK_RULES_HEADER,
+  type Part,
+  type SessionMask,
+  sendAgainWhileBusy,
+  uploadSession,
+} from './upload.ts';
 
 type Schemas = components['schemas'];
 type Json<O extends keyof operations, S extends number> = operations[O]['responses'] extends {
@@ -263,6 +271,43 @@ function untilLimits<T>(promise: Promise<T>, limits: BusyLimits): Promise<T> {
     });
   });
 }
+
+/**
+ * The name of this package's redactor, in a variable: a bundler that builds for a runtime without
+ * `node:fs` then leaves the import alone instead of failing on it, and Node resolves it when it runs.
+ */
+const REDACTION = '@useonebrain/sdk/redaction';
+type Redaction = { sourceMask: () => Promise<SessionMask> };
+let redaction: Promise<Redaction | null> | undefined;
+
+/** uploadSession's `mask`: this package's redactor and its rules; null where it does not load. */
+const sourceMask = async (): Promise<SessionMask | null> => {
+  redaction ??= (
+    import(/* webpackIgnore: true */ /* @vite-ignore */ REDACTION) as Promise<Redaction>
+  ).catch(() => null);
+  const loaded = await redaction;
+  return typeof loaded?.sourceMask === 'function' ? loaded.sourceMask().catch(() => null) : null;
+};
+
+const AS_BEFORE =
+  'The server masks each part by itself, and a part by itself can keep a secret that only the whole conversation gives away.';
+/** What capture says, once each, where it cuts a conversation before it is masked (CutFirst). */
+const CUT_FIRST: Record<CutFirst, string> = {
+  redactor: `@useonebrain/sdk: capture() could not load its redactor (@useonebrain/sdk/redaction) in this runtime, so a conversation over the server's largest source is cut before it is masked. ${AS_BEFORE} Capture a long conversation from Node, or call uploadSession with a mask of your own.`,
+  rules: `@useonebrain/sdk: the server masks by other rules than this version of @useonebrain/sdk, or does not say by which, so a conversation over the server's largest source is cut before it is masked. ${AS_BEFORE} It is masked whole when the package and the server are of the same version: update the older one.`,
+  'rules-changed':
+    "@useonebrain/sdk: the server's masking rules changed while a conversation was sent in parts, so the rest of it was cut before it is masked. Update @useonebrain/sdk to mask the next one whole.",
+};
+const said = new Set<CutFirst>();
+/**
+ * uploadSession's `onCutFirst`. The caller cannot tell from what capture answers, so the first time
+ * each happens `console.warn` says so, and only when a conversation is in fact sent in parts.
+ */
+const sayCutFirst = (why: CutFirst) => {
+  if (said.has(why)) return;
+  said.add(why);
+  console.warn(CUT_FIRST[why]);
+};
 
 /**
  * A One Brain client: the workspace's files, skills and memories, and session capture. It runs
@@ -622,6 +667,22 @@ export function createOneBrain(options: OneBrainOptions = {}) {
      * refused for another reason is thrown once the rest are sent, but a part still busy after 3
      * retries, or a second 429, stops the capture there and the parts after it are not sent
      * (uploadSession). Captured again, the parts stored before come back as duplicates.
+     *
+     * A conversation sent in parts is masked whole here first, as the server masks a source, and
+     * cut after that: the server masks each part by itself, and a part by itself can keep a secret
+     * that the whole conversation gives away (DEV-37367). That needs this package's redactor
+     * (`@useonebrain/sdk/redaction`), which reads its rules from a file and so runs in Node only,
+     * and a server that masks by the same rules: it names its own with every answer to a capture,
+     * and this package's are the same only while it is as new as the server (uploadSession).
+     * Where the redactor cannot be loaded (a Worker, an edge function, a bundle without
+     * `node_modules`), or the server's rules are others or it names none, the parts go as they are
+     * and the server masks each one alone, as before, and the first time either happens
+     * `console.warn` says so. The masking runs in this call, not in a thread of its
+     * own: it holds the event loop for about a second for every 2 MB, and its memory is many times
+     * the conversation's size, over 1 GB for 40 MB of JSON inside JSON. A server that answers
+     * requests captures such a conversation in a worker thread or a job. A part that only its masks
+     * make longer than the largest source goes as it is when the server alone masks it the same,
+     * and else is cut again between messages (uploadSession's partsOf).
      */
     capture: async (input: CaptureInput): Promise<Schemas['Source'][]> => {
       if (input.private && input.folder !== undefined) {
@@ -665,12 +726,25 @@ export function createOneBrain(options: OneBrainOptions = {}) {
         form.append('content', new Blob([content.slice()], { type: 'text/plain' }), name);
         return api.POST('/v1/workspaces/{workspace}/sources', {
           ...params,
+          // A part masked here says by which rules: a server on others refuses it (uploadSession).
+          ...(part?.maskedBy ? { headers: { [MASK_RULES_HEADER]: part.maskedBy } } : {}),
           body: form as never,
           bodySerializer: (body: unknown) => body as FormData,
           ...uploading,
         });
       };
-      const outcome = await uploadSession({ bytes, post, ends });
+      // What the capture settings say of the largest source; an older server has none (404).
+      const cap = async () =>
+        (await api.GET('/v1/workspaces/{workspace}/capture/config', { ...within, ...params })).data
+          ?.sourceMaxBytes;
+      const outcome = await uploadSession({
+        bytes,
+        post,
+        ends,
+        cap,
+        mask: sourceMask,
+        onCutFirst: sayCutFirst,
+      });
       if ('whole' in outcome) return [unwrap(outcome.whole)];
       const first = outcome.refused[0]?.error;
       if (first) throw first;

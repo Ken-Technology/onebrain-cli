@@ -9278,6 +9278,8 @@ export interface operations {
             /** @description This content was stored before */
             200: {
                 headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9287,6 +9289,8 @@ export interface operations {
             /** @description Stored */
             201: {
                 headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9296,6 +9300,8 @@ export interface operations {
             /** @description The request is not valid */
             400: {
                 headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9314,6 +9320,8 @@ export interface operations {
             /** @description The caller may not do this */
             403: {
                 headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9323,6 +9331,19 @@ export interface operations {
             /** @description Not found, or not visible to the caller */
             404: {
                 headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The OneBrain-Mask-Rules header of the request says this content was masked by other rules than this server masks by (conflict): nothing was stored, send it as it is */
+            409: {
+                headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9332,6 +9353,8 @@ export interface operations {
             /** @description The source is over the largest this server stores (source_too_large; error.sizeBytes, error.maxBytes), or the request body is over 16 MB (payload_too_large) */
             413: {
                 headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9341,6 +9364,8 @@ export interface operations {
             /** @description The workspace key is revoked */
             423: {
                 headers: {
+                    /** @description The rules this server masks a source by: the SHA-256 of its redactor. A client that masks a long session before it cuts it in parts does so only when its own rules are these, and names them in the same header on each part. Absent when the server cannot read them */
+                    "OneBrain-Mask-Rules"?: string;
                     [name: string]: unknown;
                 };
                 content: {

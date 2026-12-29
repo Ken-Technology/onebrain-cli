@@ -15,10 +15,10 @@ import type { components } from '@useonebrain/sdk';
 import { claudeFolder } from '../agents/claude-code.ts';
 import type { ClientName } from '../agents/index.ts';
 import { whyPrivate } from '../capture/private.ts';
-import { ApiError, getClient, SignedOut, UnsendableToken, unwrap } from '../client.ts';
+import { ApiError, getBearer, getClient, SignedOut, UnsendableToken, unwrap } from '../client.ts';
 import { ADDRESS_MS, chunksOf, linesOf } from '../commands/mcp.ts';
 import { sessionBranch, sessionRepo } from '../repo.ts';
-import { addressWords, startWords, TOLD } from './hooks.ts';
+import { type AtWork, addressWords, atWorkOf, startWords, TOLD } from './hooks.ts';
 import {
   bringBack,
   dropMail,
@@ -84,6 +84,8 @@ export const WAITS = {
   silent: 60_000,
   /** What one request may take, its sign-in included. */
   request: 10_000,
+  /** What the question who else is at work may take: as long as any request. */
+  atWork: 10_000,
   /** Between two looks at the folder: a watcher can miss a change, and another window can close. */
   look: 10_000,
   /** Between two knocks for a message that waits for an idle agent. */
@@ -277,6 +279,8 @@ function keepAgent(options: Options): Agent {
   let address: string | null = null;
   /** What the server knows of the session. */
   let told: SessionInput | undefined;
+  /** While `prepare` asks who else is at work: the card that the introduction is then made of. */
+  let asking: { card: Card } | undefined;
   let wait = waits.first;
   /** When the server last said something on a line. By the clock, which goes on while a machine sleeps. */
   let heard = 0;
@@ -323,13 +327,43 @@ function keepAgent(options: Options): Agent {
       signal: limit,
       retryBusy: false,
       retryLookup: false,
-      // One with a limit of its own goes to the sign-in's issuer: cut off, it could end the sign-in.
-      fetch: ((input: string | URL | Request, init?: RequestInit) =>
-        (options.fetch ?? fetch)(
-          input,
-          init?.signal ? init : { ...init, signal: limit },
-        )) as typeof fetch,
+      fetch: fetchUntil(limit),
     });
+  // One with a limit of its own goes to the sign-in's issuer: cut off, it could end the sign-in.
+  const fetchUntil = (limit: AbortSignal) =>
+    ((input: string | URL | Request, init?: RequestInit) =>
+      (options.fetch ?? fetch)(
+        input,
+        init?.signal ? init : { ...init, signal: limit },
+      )) as typeof fetch;
+
+  /**
+   * Who else is at work: the tool `message`, asked with `at_work`, which answers them under that
+   * name. A server from before refuses it, and its `agents`, the answer to find, are no such line:
+   * they name the orchestrator, agents that wait and the reader's own brief (DEV-37310). Without an
+   * answer the agent is told its address alone.
+   */
+  async function othersAtWork(own: string): Promise<AtWork[]> {
+    try {
+      const send = fetchUntil(within(waits.atWork));
+      const { url, bearer } = await getBearer({ env, home, signal, fetch: send });
+      const call = { name: 'message', arguments: { at_work: true, from: own } };
+      const answer = await send(`${url}/mcp`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${bearer}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: call }),
+      });
+      const { result } = (await answer.json()) as { result?: { content?: { text: string }[] } };
+      const said = JSON.parse(result?.content?.[0]?.text ?? '{}') as { at_work?: unknown };
+      return atWorkOf(said?.at_work);
+    } catch {
+      return [];
+    }
+  }
 
   /**
    * Goes on in the folder's new name after /clear, a resume or a fork, and answers whether it has
@@ -492,7 +526,7 @@ function keepAgent(options: Options): Agent {
    * It comes with every registration, so what goes wrong once is mended by the next one. An agent of
    * Claude Code that had its start words from a hook (hooks.ts) lacks its address alone.
    */
-  function introduce({ address: to, orchestrator, intro }: Card): void {
+  function introduce({ address: to, orchestrator, intro }: Card, others: AtWork[] = []): void {
     follow();
     const kept = join(dir, INTRO);
     const own = addressWords(to);
@@ -500,7 +534,8 @@ function keepAgent(options: Options): Agent {
     if (existsSync(kept) && readFileSync(kept, 'utf8') === whole) return;
     if (!existsSync(kept)) {
       const hadWords = existsSync(join(dir, TOLD)) && wordsIn(dir, TOLD) === orchestrator;
-      putMail(dir, introduction(to, hadWords ? own : whole));
+      // Not kept with the rest: after a /clear, who is at work can be others.
+      putMail(dir, introduction(to, hadWords ? own : whole, others));
     }
     writeWhole(dir, INTRO, whole);
   }
@@ -528,6 +563,7 @@ function keepAgent(options: Options): Agent {
   async function prepare(card: Card): Promise<boolean> {
     const { orchestrator } = card;
     follow();
+    const isNew = pointer !== null && !existsSync(join(dir, INTRO));
     // `told`: what was registered is somebody else's by now, and it starts over with a new id.
     if (left.signal.aborted || !claim() || !told) return false;
     const before = readCard(dir);
@@ -543,7 +579,20 @@ function keepAgent(options: Options): Agent {
       seen.add(id);
       unconfirmed.add(id);
     }
-    introduce(card);
+    // Asked with the address set: the agent's own first message waits for that 2 seconds
+    // (senderOf in commands/mcp.ts), and went out without a sender while this took longer. The
+    // server refused it then, or took it for one from the fixed address of its key (DEV-37310).
+    // The introduction waits for the answer, and looks for the folder's name once more. Whatever
+    // registers the session again meanwhile leaves the introduction to this (`tell`).
+    const asked = isNew ? { card } : undefined;
+    asking = asked;
+    const others = asked
+      ? await othersAtWork(card.address).finally(() => {
+          asking = undefined;
+        })
+      : [];
+    if (isNew && (left.signal.aborted || (!isOurs() && !follow()))) return false;
+    introduce(asked?.card ?? card, others);
     await settle();
     return true;
   }
@@ -659,7 +708,14 @@ function keepAgent(options: Options): Agent {
   };
   const tell = alone(
     () => !same(told, about()), // the folder can be marked private in the middle of a turn
-    async () => introduce((await register(within(waits.request))).card),
+    async () => {
+      const { card } = await register(within(waits.request));
+      // A headless session notes its task right after it is registered, while `prepare` still asks
+      // who else is at work. Introduced here, it was told its address alone, and the answer found
+      // an introduction in the folder and was dropped (DEV-37310).
+      if (asking) asking.card = card;
+      else introduce(card);
+    },
   );
   const confirm = alone(
     () => unconfirmed.size > 0,
@@ -740,7 +796,10 @@ function keepAgent(options: Options): Agent {
       let opened = known ? await connect(await signIn(limit)) : undefined;
       if (!opened || opened.response.status === 404) {
         const { card, ...client } = await register(limit);
+        // It asks who else is at work, with a limit of its own: a slow answer to that ends no line.
+        clearTimeout(timer);
         if (!(await prepare(card))) return;
+        giveUpIn(waits.request);
         opened = await connect(client);
       }
       const { error, response } = opened;

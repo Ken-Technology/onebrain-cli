@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -63,6 +64,8 @@ let temp = '';
 let tarball = '';
 let installed = '';
 let app = '';
+/** Where the built redactor keeps its rules: a folder named by the start of their fingerprint. */
+let rules = '';
 
 beforeAll(() => {
   temp = mkdtempSync(join(tmpdir(), 'onebrain-sdk-pack-'));
@@ -115,6 +118,8 @@ beforeAll(() => {
     app,
   );
   installed = join(app, 'node_modules/@useonebrain/sdk');
+  const folders = readdirSync(join(installed, 'dist/redaction'), { withFileTypes: true });
+  rules = folders.find((entry) => entry.isDirectory())?.name ?? 'missing';
 }, 180_000);
 
 afterAll(() => {
@@ -133,13 +138,13 @@ describe('the npm package', () => {
         'dist/index.d.ts',
         'dist/redaction/index.js',
         'dist/redaction/index.d.ts',
-        'dist/redaction/rules.json',
+        `dist/redaction/${rules}/rules.json`,
       ]),
     );
     expect(
       files.filter(
         (file) =>
-          !/^(dist\/(redaction\/)?[\w-]+\.(js|d\.ts)|dist\/redaction\/rules\.json|LICENSE|README\.md|package\.json)$/.test(
+          !/^(dist\/(redaction\/([0-9a-f]{16}\/)?)?[\w-]+\.(js|d\.ts)|dist\/redaction\/[0-9a-f]{16}\/rules\.json|LICENSE|README\.md|package\.json)$/.test(
             file,
           ),
       ),
@@ -198,8 +203,18 @@ describe('the npm package', () => {
         );
       }
       if (file.startsWith('redaction/')) {
-        const outside = own.filter((spec) => !/^\.\/[\w-]+\.js$/.test(spec));
-        expect(outside, file).toEqual(file === 'redaction/detector.js' ? ['node:fs'] : []);
+        // index.js (and index.d.ts) finds the rules in the folder of its own fingerprint, and they each other there.
+        const folder = file.startsWith('redaction/index.') ? `${rules}/` : '';
+        const outside = own.filter(
+          (spec) =>
+            !(spec.startsWith(`./${folder}`) && /^[\w-]+\.js$/.test(spec.slice(2 + folder.length))),
+        );
+        // detector.js reads the rules, and index.js the sources it works their fingerprint out from.
+        const fromNode: Record<string, string[]> = {
+          [`redaction/${rules}/detector.js`]: ['node:fs'],
+          'redaction/index.js': ['node:fs', 'node:crypto'],
+        };
+        expect(outside, file).toEqual(fromNode[file] ?? []);
         continue;
       }
       expect(text, file).not.toMatch(/['"]node:/);
@@ -225,10 +240,129 @@ describe('the npm package', () => {
     expect(out).toEqual({ text: 'the key is [redacted:secret] for now', found: { secret: 1 } });
   });
 
+  it('names the fingerprint of the rules it was built from: the one a server reads from the same sources', async () => {
+    // The package holds no sources of the redactor, so its build wrote the fingerprint into it. A
+    // server on the same commit reads its own from the sources: only then does capture mask a
+    // long conversation before it cuts it.
+    const script = `
+      const { rulesFingerprint, sourceMask } = await import('@useonebrain/sdk/redaction');
+      console.log(JSON.stringify({ rules: await rulesFingerprint(), mask: (await sourceMask()).rules }));
+    `;
+    const out = JSON.parse(run(process.execPath, ['--input-type=module', '-e', script], app));
+    const { rulesFingerprintOf } = await import('../src/redaction/index.ts');
+    const sources = await rulesFingerprintOf(new URL('../src/redaction/', import.meta.url));
+    expect(out).toEqual({ rules: sources, mask: sources });
+    expect(rules).toBe(sources.slice(0, 16));
+  });
+
+  // `onebrain` updates itself, and npm, by renaming another install into the place of this one, also
+  // while a process runs from it: it then masks by the rules it loaded, and may name no others
+  // (the third security review of pull request #1137).
+  describe('when another install takes its place', () => {
+    /** A copy of the package beside one built from other rules: the same files, another fingerprint. */
+    const installs = () => {
+      const place = mkdtempSync(join(temp, 'place-'));
+      const [here, other] = [join(place, 'sdk'), join(place, 'other')];
+      cpSync(installed, here, { recursive: true });
+      cpSync(installed, other, { recursive: true });
+      const redaction = join(other, 'dist/redaction');
+      const swap = (text: string) => text.replaceAll(rules, 'f'.repeat(16));
+      for (const file of walk(redaction)) {
+        const path = join(redaction, file);
+        writeFileSync(path, swap(readFileSync(path, 'utf8')));
+      }
+      if (existsSync(join(redaction, rules))) {
+        renameSync(join(redaction, rules), join(redaction, swap(rules)));
+      }
+      return { here, other };
+    };
+    const start = `
+      import { cpSync, renameSync, rmSync } from 'node:fs';
+      import { join } from 'node:path';
+      import { pathToFileURL } from 'node:url';
+      const [here, other] = process.argv.slice(1);
+      const load = () => import(pathToFileURL(join(here, 'dist/redaction/index.js')).href);
+      const named = async (redactor) => (await redactor.sourceMask()).rules;
+    `;
+    const inProcess = (script: string) => {
+      const { here, other } = installs();
+      const args = ['--input-type=module', '-e', `${start}${script}`, here, other];
+      return JSON.parse(run(process.execPath, args, app)) as Record<string, string>;
+    };
+
+    it('names the rules it loaded, however late it is asked', () => {
+      const out = inProcess(`
+        const redactor = await load();
+        renameSync(here, here + '.old');
+        renameSync(other, here);
+        rmSync(here + '.old', { recursive: true });
+        const late = await named(redactor);
+        const next = await import(pathToFileURL(join(here, 'dist/redaction/index.js')).href + '?next');
+        console.log(JSON.stringify({ late, next: await named(next) }));
+      `);
+      expect(out.late?.slice(0, 16)).toBe(rules);
+      expect(out.next?.slice(0, 16)).toBe('f'.repeat(16));
+    });
+
+    it('loads no rules of the other one: with its own gone between two files, it does not load', () => {
+      const out = inProcess(`
+        // Node has read index.js of this install, and finds the other one's files beside it.
+        cpSync(join(here, 'dist/redaction/index.js'), join(other, 'dist/redaction/index.js'));
+        rmSync(here, { recursive: true });
+        renameSync(other, here);
+        console.log(JSON.stringify({ loaded: await load().then(named, (error) => error.code) }));
+      `);
+      expect(out.loaded).toBe('ERR_MODULE_NOT_FOUND');
+    });
+  });
+
+  it('masks a conversation sent in parts whole on plain Node for a server on its rules, and cuts it first for any other: capture loads the redactor from the package by its name (DEV-37367)', () => {
+    // The first message names a password, which switches on the rule that reads the `-a` of the
+    // last one; the part with the last one names none. The server names the rules it masks by
+    // with every answer: the package's own, others, or none (one from before it named any).
+    const script = `
+      const { createOneBrain, MASK_RULES_HEADER } = await import('@useonebrain/sdk');
+      const { rulesFingerprint } = await import('@useonebrain/sdk/redaction');
+      const password = ['Zx9q', 'Lm27', 'vTrb'].join('');
+      const warned = [];
+      console.warn = (text) => warned.push(text);
+      const out = {};
+      for (const [name, rules] of [['same', await rulesFingerprint()], ['other', 'the-rules-of-another-deploy'], ['none', null]]) {
+        const parts = [];
+        const fetch = async (request) => {
+          const text = await (await request.formData()).get('content').text();
+          const headers = { 'content-type': 'application/json', ...(rules === null ? {} : { [MASK_RULES_HEADER]: rules }) };
+          const json = (status, body) => new Response(JSON.stringify(body), { status, headers });
+          if (text.length > 300) return json(413, { error: { code: 'source_too_large', message: 'Too large', maxBytes: 300 } });
+          parts.push(text);
+          return json(201, { id: 's' + parts.length, duplicate: false });
+        };
+        const brain = createOneBrain({ url: 'https://brain.test', apiKey: 'ob_k', workspace: 'acme', fetch });
+        const filler = Array.from({ length: 8 }, (_, i) => ({ role: 'user', content: 'Turn ' + i + ' is about the tunnel and how it reaches the API.' }));
+        await brain.capture({ messages: [
+          { role: 'user', content: 'The password rotation is due on Friday.' },
+          ...filler,
+          { role: 'assistant', content: 'Ran valkey-cli -h cache-1 -a ' + password + ' ping' },
+        ] });
+        const sent = parts.join('');
+        out[name] = { parts: parts.length, clear: sent.includes(password), masked: sent.includes('-a [redacted:secret] ping'), warned: warned.length };
+      }
+      console.log(JSON.stringify({ ...out, said: warned[0] }));
+    `;
+    const out = JSON.parse(run(process.execPath, ['--input-type=module', '-e', script], app));
+    expect(out.same.parts).toBeGreaterThan(2);
+    expect(out.same).toMatchObject({ clear: false, masked: true, warned: 0 });
+    // Cut first, as every version before: the part with the command goes as it is, and the
+    // server masks it by itself. Said once.
+    expect(out.other).toMatchObject({ clear: true, masked: false, warned: 1 });
+    expect(out.none).toMatchObject({ clear: true, masked: false, warned: 1 });
+    expect(out.said).toContain('masks by other rules than this version of @useonebrain/sdk');
+  });
+
   it('credits gitleaks, whose rules it ships, with its copyright line and license text', () => {
     const readme = readFileSync(join(installed, 'README.md'), 'utf8');
     const { source } = JSON.parse(
-      readFileSync(join(installed, 'dist/redaction/rules.json'), 'utf8'),
+      readFileSync(join(installed, 'dist/redaction', rules, 'rules.json'), 'utf8'),
     ) as { source: { repo: string; tag: string } };
     expect(readme).toContain(`https://github.com/${source.repo}/blob/${source.tag}/LICENSE`);
     expect(readme).toContain('Copyright (c) 2019 Zachary Rice');

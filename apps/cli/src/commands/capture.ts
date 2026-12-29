@@ -1,8 +1,14 @@
 import { readFileSync, statSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { type Part, type UploadOutcome, uploadSession } from '@useonebrain/sdk';
-import { redact } from '@useonebrain/sdk/redaction';
+import {
+  type CutFirst,
+  MASK_RULES_HEADER,
+  type Part,
+  type UploadOutcome,
+  uploadSession,
+} from '@useonebrain/sdk';
+import { redact, sourceMask } from '@useonebrain/sdk/redaction';
 import {
   beginHere,
   isRefused,
@@ -52,6 +58,8 @@ type Source = {
   repo: string | null;
   folder?: string | undefined;
   ref?: string | undefined;
+  /** The rules a part was masked by before the session was cut: the server is told (Part). */
+  maskedBy?: string | undefined;
 };
 
 /** Posts a session, or one part of it, as its own source. */
@@ -66,6 +74,7 @@ function postSource({ api, workspace }: CliClient, source: Source, signal?: Abor
   form.append('content', new Blob([source.content], { type: 'text/plain' }), source.name);
   return api.POST('/v1/workspaces/{workspace}/sources', {
     params: { path: { workspace } },
+    ...(source.maskedBy ? { headers: { [MASK_RULES_HEADER]: source.maskedBy } } : {}),
     body: form as never,
     bodySerializer: (body) => body as unknown as FormData,
     ...(signal ? { signal } : {}),
@@ -260,9 +269,22 @@ export async function syncCaptures(
   return 1;
 }
 
+/**
+ * What capture says of a transcript that it cuts before it is masked (uploadSession's CutFirst):
+ * the server then masks each part by itself, as every onebrain before DEV-37367 had it do.
+ */
+const CUT_FIRST: Record<CutFirst, string> = {
+  rules:
+    'the server masks by other rules than this onebrain, or does not say by which, so the transcript is cut before it is masked and the server masks each part by itself: a part by itself can keep a secret that only the whole transcript gives away. It is masked whole when onebrain and the server are of the same version: update the older one.',
+  'rules-changed':
+    "the server's masking rules changed while the parts went, so the rest of the transcript is cut before it is masked and the server masks each part by itself. Update onebrain to mask the next one whole.",
+  redactor:
+    'no redactor whose rules are known, so the transcript is cut before it is masked and the server masks each part by itself.',
+};
+
 export default {
   name: 'capture',
-  describe: `Store a session transcript as a source: in --folder, else the workspace's capture folder, else private. --private keeps it yours whatever the capture folder. --repo names the repository the session worked in, and --cwd <dir> reads it from that folder's repository (the "repo" of its .onebrain.json, else the name of its git remote): the workspace's folder map files what One Brain learns from the session by it. Only the name is sent, never the remote's URL. A transcript over the server's largest source is stored in parts, cut at line ends, with refs <ref>#part-<n>; every part of a Codex session starts with its session_meta line. --sync sends what is new in each session the hooks noted with the same server, workspace and sign-in, with its secrets masked, and ends when nothing is left, or on a Mac and on Linux 30 minutes after the last change: until then it holds a connection to the server open, over which recall is faster. The hooks start it in the background.
+  describe: `Store a session transcript as a source: in --folder, else the workspace's capture folder, else private. --private keeps it yours whatever the capture folder. --repo names the repository the session worked in, and --cwd <dir> reads it from that folder's repository (the "repo" of its .onebrain.json, else the name of its git remote): the workspace's folder map files what One Brain learns from the session by it. Only the name is sent, never the remote's URL. A transcript over the server's largest source is stored in parts, cut at line ends, with refs <ref>#part-<n>. It is masked whole before it is cut, as the server masks one, when the server masks by the same rules as this onebrain; when its rules are others (this onebrain is older than the server), it is cut first and the server masks each part by itself, and capture says so. Every part of a Codex session starts with its session_meta line. --sync sends what is new in each session the hooks noted with the same server, workspace and sign-in, with its secrets masked, and ends when nothing is left, or on a Mac and on Linux 30 minutes after the last change: until then it holds a connection to the server open, over which recall is faster. The hooks start it in the background.
 
 on sets up the capture of sessions alone, on a machine that has a key already, in its environment or from onebrain connect or login: a hook in every config folder of Claude Code, Codex, Cursor and Gemini CLI that notes each session, and nothing else of One Brain. Sessions are shared with your team, unless this machine kept them private before or you pass --no-share-captures. What the onebrain-capture script sent goes on where it stopped. off takes the hooks out, and nothing more is sent. status says what this machine sends, what waits, and which sessions are left out. ONEBRAIN_CAPTURE_FOLDER in the environment names the folder for them, where the workspace has none or this key may write to another one only. A transcript with one of these names is ./on, ./off or ./status.\n\n${USAGE}`,
   run: async (args, io) => {
@@ -371,11 +393,19 @@ on sets up the capture of sessions alone, on a machine that has a key already, i
           repo,
           folder: own ? undefined : values.folder,
           ref: values.ref && (part ? `${values.ref}#part-${part.n}` : values.ref),
+          maskedBy: part?.maskedBy,
         });
 
       outcome = await uploadSession({
         bytes,
         post,
+        // What the capture settings say of the largest source; an older server has none (404).
+        cap: async () =>
+          (
+            await client.api.GET('/v1/workspaces/{workspace}/capture/config', {
+              params: { path: { workspace: client.workspace } },
+            })
+          ).data?.sourceMaxBytes,
         onPart: (part) => {
           const where = `part ${part.part.n} of ${part.part.of}`;
           if ('stored' in part) io.stdout(`${part.stored.id}\n`);
@@ -395,6 +425,10 @@ on sets up the capture of sessions alone, on a machine that has a key already, i
             );
           }
         },
+        // Masked whole before it is cut: a part by itself can keep what the whole text gives away.
+        // Only for a server that masks by this onebrain's rules; else cut first, and one line.
+        mask: () => sourceMask().catch(() => null),
+        onCutFirst: (why) => io.stderr(`${session}: ${CUT_FIRST[why]}\n`),
       });
       if ('whole' in outcome) {
         const source = unwrap(outcome.whole);

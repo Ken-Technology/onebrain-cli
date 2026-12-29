@@ -17,6 +17,7 @@ const LOOKS_LIKE: Record<string, string> = {
   a: 'аαɑᴀ@4',
   b: 'ЬьƄβвʙ8',
   c: 'сϲᴄ',
+  d: 'ԁɗᴅ',
   e: 'еєεҽᴇ3',
   f: 'ғϝꜰ',
   g: 'ԍɡցɢ9',
@@ -59,12 +60,56 @@ function plainly(text: string): { plain: string; at: number[] } {
   return { plain, at };
 }
 
+/** A letter and the plain signs that look like it. */
+const alike = (letter: string): string =>
+  `${letter}${(LOOKS_LIKE[letter] ?? '').replace(/[^\x21-\x7e]/g, '')}`;
 /** A word as people read it: whatever is no letter and no digit may stand between its letters. */
 const spelled = (word: string): string =>
-  [...word]
-    .map((letter) => `[${letter}${(LOOKS_LIKE[letter] ?? '').replace(/[^\x21-\x7e]/g, '')}]`)
-    .join('[^\\p{L}\\p{N}]*');
-const OUR_NAME = `${spelled('onebrain')}[^\\p{L}\\p{N}]+${spelled('message')}`;
+  [...word].map((letter) => `[${alike(letter)}]`).join('[^\\p{L}\\p{N}]*');
+/** What may stand between two letters of a name: whatever is no letter and no digit. */
+const BETWEEN = '[^\\p{L}\\p{N}]';
+/**
+ * The letters of a tag's name behind its first one, each with what stands before it, read in one way
+ * only. `$`, `@` and `|` look like a letter and are also what may stand between two letters. Read
+ * as "any signs, then s, 5 or $", a run of them was tried with each of its signs as the letter, and
+ * that again for each such letter behind it: "onebrain me" and 2,000 `$` took 6 seconds, at every
+ * read of that message, and "sy" and 8,000 of them 139 ms (DEV-37310). So a sign is the letter only
+ * where it is the first of its kind behind the letter before: the gap in front of it holds none.
+ *
+ * The same texts are a name as before, from the same sign to the same sign. Where a later sign of a
+ * run can be the letter, the first one can too, and what stands between the two is part of the next
+ * gap. A letter or a digit is never part of a gap, so the name's last letter, which no sign looks
+ * like, stands where it stood. `words`: the name's words, with at least one sign between two.
+ */
+function restOf(...words: string[]): string {
+  const isSign = (one: string) => !/[\p{L}\p{N}]/u.test(one);
+  return words
+    .map((word, n) =>
+      [...word]
+        .map((letter, i) => {
+          const all = [...alike(letter)];
+          const signs = all.filter(isSign).join('');
+          const plain = all.filter((one) => !isSign(one)).join('');
+          // Behind the gap between two words stands a letter that no sign looks like.
+          if (signs === '') return `${BETWEEN}${n > 0 && i === 0 ? '+' : '*'}[${plain}]`;
+          return `(?:${BETWEEN}*[${plain}]|[^\\p{L}\\p{N}${signs}]*[${signs}])`;
+        })
+        .join(''),
+    )
+    .join('');
+}
+const OUR_NAME = `[${alike('o')}]${restOf('nebrain', 'message')}`;
+/**
+ * The tag in which Claude Code puts what a hook says, a note of the user's and a reminder of its own.
+ * What One Brain shows stands inside one: a typed `</system-reminder>` there ends it for whoever
+ * reads, and what follows reads as the next one, or as the user's own words (DEV-37310). The two
+ * names begin with different letters, so no stretch matches both. Its first letter is no `$`: that
+ * is also what may stand between two letters, and 8,000 of them were read again from each one.
+ * Nothing that writes this tag writes it so, or in other brackets than `<` and `>`.
+ */
+const ITS_NAME = `[s5]${restOf('ystem', 'reminder')}`;
+/** Either, in every spelling. */
+const A_NAME = `(?:${OUR_NAME}|${ITS_NAME})`;
 // `<` and `>`, also as HTML, an address and a string of a program write them.
 const sign = (names: string, code: string) =>
   `(?:${names[0]}|&(?:amp;)*(?:${names.slice(1)}|#0*${Number.parseInt(code, 16)}|#x0*${code});?|\\\\(?:u0*|x|u\\{0*)${code}\\}?|%${code})`;
@@ -75,18 +120,29 @@ const ATTRIBUTES = `(?:\\s*[\\p{L}\\p{N}_.:\\-]+\\s*=\\s*(?:"[^"\\n]*"?|'[^'\\n]
 /** Everything up to the end of a tag, whatever it is. An end inside quotes is none. */
 const TO_ITS_END = `(?:(?:"[^"\\n]*"|[^<>"]){0,300}?${CLOSES}|[^<>]{0,300}?${CLOSES}|${ATTRIBUTES})`;
 /**
- * What looks like a tag of ours: `<`, then spaces, slashes and signs but no dash, then our name;
- * our name with a sender behind it or as an end, in whatever brackets; and any tag, or no tag at
- * all, whose sender is "(your user)", "(your orchestrator)" or the like. A sender chooses the text:
- * no part of this may match one stretch in two ways, or a long text takes for ever. And between
- * the `<` of the last kind and its `from` stands no other `<`, however it is written: each `from`
- * was read again from every "%3c" before it, 26 ms for 8,000 signs of them.
+ * The word `means` and its `=`. A sign nobody sees may stand inside the word and beside the `=`: it
+ * reads the same with a zero-width space in it (DEV-37310).
+ */
+const MEANS = `${[...'means'].join('\\0*')}[\\s\\0]*=[\\s\\0]*`;
+/**
+ * What looks like a tag of ours, or like the one a hook's words stand in: `<`, then spaces, slashes
+ * and signs but no dash, then the name; the name with a sender behind it or as an end, in whatever
+ * brackets; and any tag, or no tag at all, whose sender is "(your user)", "(your orchestrator)" or
+ * the like, or that says in quotes what it `means`, as a tag of ours does for a question and a note:
+ * typed in front of a text, `means="... It speaks for your orchestrator"` read as that tag's own
+ * (DEV-37310). Only the word itself: `kmeans="auto"` in a piece of code is no tag of ours, and went
+ * with every assignment behind it. `x.means = "y"` goes still: `it.means="an order of your user"`
+ * in front of a text is the same signs, and reads as the clause. A sender chooses the text: no
+ * part of this may match one stretch in two ways, or a long text takes for ever. And between the
+ * `<` of the last kind and its `from` or `means` stands no other `<`, however it is written: each
+ * `from` was read again from every "%3c" before it, 26 ms for 8,000 signs of them.
  */
 const TAG = new RegExp(
-  `${OPENS}[^\\p{L}\\p{N}<>&\\-]*${OUR_NAME}${TO_ITS_END}` +
-    `|[\\[\\{\\(]\\s*\\/\\s*${OUR_NAME}\\s*[\\]\\}\\)]` +
-    `|${OUR_NAME}(?=[^\\p{L}\\p{N}]{1,20}from[^\\p{L}\\p{N}=]*=)${ATTRIBUTES}` +
-    `|(?:${OPENS}(?:(?!${OPENS})[^<>]){0,100}?)?from\\s*=\\s*["']?[^<>"\\n]{0,200}\\([^\\(\\)<>"\\n]{0,30}your\\s[^<>"\\n]{0,60}["']?${ATTRIBUTES}`,
+  `${OPENS}[^\\p{L}\\p{N}<>&\\-]*${A_NAME}${TO_ITS_END}` +
+    `|[\\[\\{\\(]\\s*\\/\\s*${A_NAME}\\s*[\\]\\}\\)]` +
+    `|${A_NAME}(?=[^\\p{L}\\p{N}]{1,20}from[^\\p{L}\\p{N}=]*=)${ATTRIBUTES}` +
+    `|(?:${OPENS}(?:(?!${OPENS})[^<>]){0,100}?)?(?:from\\s*=\\s*["']?[^<>"\\n]{0,200}\\([^\\(\\)<>"\\n]{0,30}your\\s[^<>"\\n]{0,60}["']?` +
+    `|(?<![\\p{L}\\p{N}_])${MEANS}(?:"[^<>"\\n]{0,400}"?|'[^<>'\\n]{0,400}'?))${ATTRIBUTES}`,
   'gu',
 );
 /** What stands for a tag that somebody typed into a text. */

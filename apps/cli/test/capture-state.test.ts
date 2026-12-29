@@ -335,10 +335,26 @@ describe('followSessions', () => {
 
   it('asks each file when the folder changed and nothing was said of it', async () => {
     watchIs(() => {}); // as on a drive of the network: another machine writes
+    // Its time is all that is left to go by, and that moves in ticks of 1 to 4 ms. This test is so quick that
+    // it often wrote the sessions and changed one of them within the same tick: so the folder is older here.
+    utimesSync(folder(), clock / 1000 - 60, clock / 1000 - 60);
     follow();
     await read();
     updateSession(home, session('a').path, { offset: 1 });
     expect(await read()).toEqual(['a1', 'b0', 'c0']);
+  });
+
+  it('finds a change within the same tick as the last one, which leaves the folder its time', async () => {
+    const { statSync: stat } = fs;
+    vi.spyOn(fs, 'statSync').mockImplementation(((path: string, options?: object) =>
+      path === folder() ? { mtimeMs: clock } : stat(path, options)) as never);
+    syncBuiltinESMExports();
+    follow();
+    await read();
+    for (const offset of [1, 2]) {
+      updateSession(home, session('a').path, { offset });
+      expect(await read()).toEqual([`a${offset}`, 'b0', 'c0']);
+    }
   });
 
   it('asks each file in a folder that other machines write to, whatever it is told of this one', async () => {

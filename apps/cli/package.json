@@ -1,6 +1,6 @@
 {
   "name": "@useonebrain/cli",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "The onebrain command: sign in, search, read and remember in your team's One Brain, and set up Claude Code, Codex, Cursor and Gemini CLI to use it.",
   "license": "MIT",
   "type": "module",

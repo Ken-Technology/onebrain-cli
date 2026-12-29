@@ -18,6 +18,7 @@ import type { ClientName } from '../agents/index.ts';
 import { startOf } from '../capture/state.ts';
 import { deviceInUse, type Io } from '../client.ts';
 import { configDir } from '../config.ts';
+import type { AtWork } from './hooks.ts';
 
 /**
  * The mail of one session on this machine (DEV-33599): the process that holds the open line puts a
@@ -40,6 +41,8 @@ export type Mail = {
   wake: boolean;
   show: string;
   sentAt: string;
+  /** Of the introduction alone: who else is at work, as its last words name them (atWorkWords). */
+  atWork?: AtWork[];
 };
 
 /** The name of the empty file that is there while any message is. A hook tests for it in the shell and starts Node only then. */

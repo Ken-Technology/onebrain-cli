@@ -28,10 +28,14 @@ export { asTyped, saysYour, withoutTags } from './tags.ts';
 export { type Message, type MessagePart, ONE_BRAIN_NOTICE, toTranscript } from './transcript.ts';
 export {
   type BusyLimits,
+  type CutFirst,
+  MASK_RULES_HEADER,
+  type MaskParts,
   type Part,
   type PartOutcome,
   type PostSource,
   partHead,
+  type SessionMask,
   type UploadOutcome,
   uploadSession,
 } from './upload.ts';

@@ -20,6 +20,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { realOf, setMark } from '../src/capture/private.ts';
+import { ADDRESS_MS } from '../src/commands/mcp.ts';
 import { keepLine, type Line, WAITS } from '../src/messages/line.ts';
 import {
   heldBy,
@@ -28,6 +29,7 @@ import {
   nameOf,
   peekMail,
   putMail,
+  readCard,
   takeMail,
   writeCard,
 } from '../src/messages/mail.ts';
@@ -260,6 +262,187 @@ describe('the introduction', () => {
     start({ env: { ONEBRAIN_PARENT: 'p3xq' } });
     await server.open();
     expect(shows()).toEqual([introOf('k7f2', 'p3xq')]);
+  });
+
+  // DEV-33777: an agent that knows who else is at work tells them what they need, and leaves the
+  // others alone. Asked once: with every registration it would come again.
+  describe('who else is at work', () => {
+    const answer = (text: string) => ({ content: [{ type: 'text', text }] });
+    const LINE =
+      'One Brain: you are k7f2. Also at work, whom your changes may touch: p3xq "Label for the box"; m3qa (Bob\'s agent) in acme-web "Due dates"; t9gw. Their news comes by itself: ask only what stops you.';
+    const atWork = [
+      { who: 'p3xq', task: '"Label for the box"', same: 'b02314ed2a3ca8d1' },
+      { who: "m3qa (Bob's agent) in acme-web", task: '"Due dates"', same: '2950412b36d0c56c' },
+      { who: 't9gw' },
+    ];
+    /** A session that had its start words, so that its introduction is its address and this line. */
+    const told = () => {
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'told'), '\n');
+    };
+
+    it('is said once, in the parts the server answers, and not again after a /clear', async () => {
+      server.answerWith(answer(JSON.stringify({ at_work: atWork })));
+      told();
+      start();
+      await server.open();
+      expect(server.bodies('POST /mcp').map((body) => body.params)).toEqual([
+        { name: 'message', arguments: { at_work: true, from: 'k7f2' } },
+      ]);
+      expect(shows()).toEqual([LINE]);
+      expect(peekMail(dir, '')[0]?.atWork).toEqual(atWork);
+      // Not what it is told again after a /clear: others can be at work by then.
+      expect(file('intro')).toBe(introOf('k7f2'));
+      await close();
+      start();
+      await server.open();
+      expect(server.count('POST /mcp')).toBe(1);
+    });
+
+    // DEV-37310: what the server answers today. A task is what another agent typed, and it names none.
+    it('names who is there and whose, as the server answers them today', async () => {
+      const named = [
+        { who: 'p3xq' },
+        { who: "m3qa (Bob's agent) in acme-web" },
+        { who: 'k7f2.1 (your sub-agent)' },
+      ];
+      server.answerWith(answer(JSON.stringify({ at_work: named })));
+      told();
+      start();
+      await server.open();
+      expect(shows()).toEqual([
+        "One Brain: you are k7f2. Also at work, whom your changes may touch: p3xq; m3qa (Bob's agent) in acme-web; k7f2.1 (your sub-agent). Their news comes by itself: ask only what stops you.",
+      ]);
+    });
+
+    it('does without when nobody can say', async () => {
+      for (const nothing of [answer('Not in this version'), answer('{"at_work":[]}'), {}]) {
+        told();
+        server.answerWith(nothing);
+        start();
+        await server.open();
+        expect(shows()).toEqual(['One Brain: you are k7f2.']);
+        await close();
+      }
+    });
+
+    // DEV-37310: what the server of 28 December 2026 answers (main at 34f85a924). It refuses a
+    // word it does not know. Its answer to find without a word is the list of find: the
+    // orchestrator, agents that wait and the reader's own brief, which were shown as this line.
+    it('takes nothing of a server from before for it', async () => {
+      const refusal = {
+        content: [
+          {
+            type: 'text',
+            text: '{"error":{"code":"invalid_request","message":"Pass find alone, take alone, or text with to or reply_to"}}',
+          },
+        ],
+        isError: true,
+      };
+      const brief =
+        'notes.md in this folder names the due date field of the invoice form. Write that name, and nothing else, into field.txt.';
+      const ofMain = {
+        agents: [
+          'p3d9 (your orchestrator) idle in acme-app on main: Fix the invoice form with three sub-agents',
+          `s9bj (another agent of yours) working in acme-app on main: ${brief}`,
+          `t9gw (Bob Stone's agent) idle in acme-app on due-date: ${brief}`,
+        ],
+      };
+      for (const old of [
+        refusal,
+        answer(JSON.stringify(ofMain)),
+        // This pull request's first form: one line for each, the task unmarked.
+        answer(
+          JSON.stringify({ agents: ['p3xq Label for the box', "m3qa (Bob's agent) Due dates"] }),
+        ),
+        // And what is no such agent, under the right name.
+        answer(JSON.stringify({ at_work: ofMain.agents })),
+        answer(JSON.stringify({ at_work: [{ task: '"Due dates"' }, { who: 7 }, null, 'p3xq'] })),
+        answer(JSON.stringify({ at_work: 'p3xq' })),
+      ]) {
+        told();
+        server.answerWith(old);
+        start();
+        await server.open();
+        expect(shows(), JSON.stringify(old)).toEqual(['One Brain: you are k7f2.']);
+        await close();
+      }
+      // Of an answer with more than it knows it takes what it knows.
+      told();
+      server.answerWith(
+        answer(
+          JSON.stringify({ agents: ofMain.agents, at_work: [{ who: 'p3xq', task: 7, more: 1 }] }),
+        ),
+      );
+      start();
+      await server.open();
+      expect(shows()).toEqual([
+        'One Brain: you are k7f2. Also at work, whom your changes may touch: p3xq. Their news comes by itself: ask only what stops you.',
+      ]);
+    });
+
+    // The question has a time of its own, and registering has not run out of its time by then.
+    it('opens its line at once also when that question gets no answer in its time', async () => {
+      server.atWorkAfter(Number.POSITIVE_INFINITY);
+      const { warned } = start({ waits: { atWork: 1_000 } });
+      await server.open();
+      expect(shows()).toEqual([introOf('k7f2')]);
+      expect([server.count('POST /mcp'), server.count(SESSIONS), warned]).toEqual([1, 1, []]);
+    });
+
+    // DEV-37310: the address came after the answer, and a message the agent sent meanwhile waited
+    // 2 seconds for it and went without a sender. The server refused that one, or took it for a
+    // message from the fixed address of its key.
+    it.each([
+      ['after 5 seconds', 5_000],
+      ['never', Number.POSITIVE_INFINITY],
+    ])(
+      'has its address before that answer, which comes %s',
+      async (_, after) => {
+        server.answerWith(answer(JSON.stringify({ at_work: atWork })));
+        server.atWorkAfter(after);
+        told();
+        const { line, warned } = start();
+        await vi.waitUntil(() => server.count('POST /mcp') === 1, { interval: 5, timeout: 5_000 });
+        const asked = Date.now();
+        // At once: `onebrain mcp` holds a message back for its address no longer than ADDRESS_MS.
+        await vi.waitUntil(() => line.address() !== null, { interval: 5, timeout: ADDRESS_MS / 4 });
+        expect(line.address()).toBe('k7f2');
+        expect(readCard(dir)?.address).toBe('k7f2');
+        // The introduction waits for the answer, and the line that brings messages with it.
+        expect([shows(), server.lines()]).toEqual([[], []]);
+        if (after === Number.POSITIVE_INFINITY) {
+          await pause(1_500);
+          expect([line.address(), shows(), server.lines(), warned]).toEqual(['k7f2', [], [], []]);
+          return;
+        }
+        await server.open(1, after + 3_000);
+        expect(Date.now() - asked).toBeGreaterThanOrEqual(after - 100);
+        expect(shows()).toEqual([LINE]);
+        expect(warned).toEqual([]);
+      },
+      15_000,
+    );
+
+    // A headless session notes its task right after it is registered, so it is registered again while
+    // that answer is on its way. The second registration gave the introduction then, without the
+    // line, and the answer found an introduction there and was dropped (DEV-37310).
+    it('keeps the line when the first prompt notes the task before that answer is there', async () => {
+      server.answerWith(answer(JSON.stringify({ at_work: atWork })));
+      server.atWorkAfter(1_500);
+      told();
+      const { warned } = start();
+      await vi.waitUntil(() => server.count('POST /mcp') === 1, { interval: 5, timeout: 5_000 });
+      writeFileSync(join(dir, 'task'), 'Move the ports\n');
+      await vi.waitUntil(() => server.count(SESSIONS) === 2, { interval: 5, timeout: 1_000 });
+      expect(server.bodies(SESSIONS).at(-1)).toMatchObject({ task: 'Move the ports' });
+      await pause(100);
+      expect(shows()).toEqual([]); // the introduction is still the answer's to give
+      await server.open(1, 4_500);
+      expect(shows()).toEqual([LINE]);
+      expect([server.count('POST /mcp'), server.count(SESSIONS), warned]).toEqual([1, 2, []]);
+    }, 15_000);
   });
 
   it('is the one of the server for another client, whose hooks say nothing at the start', async () => {

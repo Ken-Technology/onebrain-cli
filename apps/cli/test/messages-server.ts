@@ -49,6 +49,8 @@ export async function messagesServer(addresses: Record<string, string> = {}) {
   /** The one path that gets no answer at all. */
   let held = '';
   let toolAnswer: object | null = null;
+  /** How long the question who else is at work waits for its answer. Infinity: none comes. */
+  let atWorkAfter = 0;
   let tools: object[] = [MESSAGE_TOOL];
   let onReceived = () => {};
   let onRegistered: (body: Record<string, unknown>) => unknown = () => {};
@@ -104,6 +106,10 @@ export async function messagesServer(addresses: Record<string, string> = {}) {
           ? { asked: two }
           : { asked: 'p3xq', id: '4hzk' };
       if (id === undefined) return res.writeHead(202).end(); // a notification
+      if (params?.arguments?.at_work !== undefined && atWorkAfter > 0) {
+        if (atWorkAfter === Number.POSITIVE_INFINITY) return;
+        await new Promise((resolve) => setTimeout(resolve, atWorkAfter));
+      }
       const results: Record<string, object> = {
         initialize: {
           protocolVersion: params?.protocolVersion ?? '2025-11-25',
@@ -183,6 +189,10 @@ export async function messagesServer(addresses: Record<string, string> = {}) {
     /** What every tool call answers from now on. */
     answerWith: (result: object) => {
       toolAnswer = result;
+    },
+    /** The question who else is at work is answered after this long, in milliseconds, or never. */
+    atWorkAfter: (ms: number) => {
+      atWorkAfter = ms;
     },
     /** The tools it lists, by their names. The one called message is there while messages are on. */
     list: (...names: string[]) => {

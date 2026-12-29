@@ -342,13 +342,15 @@ describe('a request that sends a file or a session', () => {
     await vi.advanceTimersByTimeAsync(ms);
     return ended;
   };
+  // Up to 8,000,000 bytes as a transcript: a longer one asks the capture settings first (DEV-35560),
+  // a request more that this fetch would answer as late.
   const session = (bytes: number) => [{ role: 'user' as const, content: 'x'.repeat(bytes) }];
   const file = (bytes: number) => ({ path: 'a.md', body: 'x'.repeat(bytes), baseVersion: 0 });
 
   it('is not cut on a slow line: the uploads the check measured, answered after 98 and 200 seconds', async () => {
     // 8 MB at 40 KB a second, and 4 MB at 20: 200 seconds behind a proxy that collects the body.
     const slow = brainWith(answering(200_000));
-    expect(await after(200_000, slow.capture({ messages: session(8_000_000) }))).toBe('answered');
+    expect(await after(200_000, slow.capture({ messages: session(7_900_000) }))).toBe('answered');
     expect(await after(200_000, slow.write(file(4_000_000)))).toBe('answered');
     // However small: 9 KB at 100 bytes a second took 98 seconds.
     const slower = brainWith(answering(98_000));
@@ -376,7 +378,7 @@ describe('a request that sends a file or a session', () => {
           },
         }),
       );
-    const call = brainWith(answering(200_000, stalled)).capture({ messages: session(8_000_000) });
+    const call = brainWith(answering(200_000, stalled)).capture({ messages: session(7_900_000) });
     expect(await after(259_000, call)).toBe('still waiting');
     expect(await after(2_000, call)).toBe('TimeoutError');
   });

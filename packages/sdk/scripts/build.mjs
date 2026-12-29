@@ -41,6 +41,27 @@ for (const project of ['tsconfig.build.json', 'tsconfig.redaction.json']) {
 }
 // tsc copies no JSON, and detector.js reads the rules from beside it.
 copyFileSync(join(root, 'src/redaction/rules.json'), join(next, 'redaction/rules.json'));
+// The package holds no sources of the redactor, so the fingerprint of its rules is worked out from
+// them here: the one a server reads from its own sources, which a client must name to mask a long
+// session before it cuts it (rulesFingerprint, DEV-37367). It is written into index.js, and what
+// index.js imports goes in a folder named by it, so that an index.js can load no rules but the ones
+// it names, also when an install is replaced while a process loads it or runs from it.
+const { rulesFingerprintOf } = await import('../src/redaction/index.ts');
+const fingerprint = await rulesFingerprintOf(new URL('../src/redaction/', import.meta.url));
+const redaction = join(next, 'redaction');
+const folder = fingerprint.slice(0, 16);
+const files = readdirSync(redaction);
+mkdirSync(join(redaction, folder));
+for (const name of files) {
+  if (!name.startsWith('index.')) renameSync(join(redaction, name), join(redaction, folder, name));
+}
+for (const name of ['index.js', 'index.d.ts']) {
+  const path = join(redaction, name);
+  const text = readFileSync(path, 'utf8').replace(/(\bfrom\s+['"]\.\/)/g, `$1${folder}/`);
+  const built = text.replace(/^const BUILT = null;$/m, `const BUILT = '${fingerprint}';`);
+  if (name === 'index.js' && built === text) throw new Error('index.js has no BUILT to write');
+  writeFileSync(path, built);
+}
 
 // rewriteRelativeImportExtensions rewrites ./x.ts to ./x.js in the JavaScript only. The
 // declarations get the same specifiers, which every TypeScript version resolves to ./x.d.ts.

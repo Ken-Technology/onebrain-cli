@@ -1247,7 +1247,9 @@ describe.skipIf(process.platform === 'win32')('after a day of idling', () => {
       await vi.waitFor(() => expect(open()).toBeLessThanOrEqual(before), { timeout: 10_000 });
       expect(states()).toEqual(['working', 'idle']);
       expect(server.count('GET agent-messages/line')).toBe(25);
-      expect(server.calls).toHaveLength(27);
+      // Who else is at work: asked as it began, and with none of the lines after that.
+      expect(server.count('POST /mcp')).toBe(1);
+      expect(server.calls).toHaveLength(28);
       const mail = question('Port?');
       const from = Date.now();
       server.send(mail);

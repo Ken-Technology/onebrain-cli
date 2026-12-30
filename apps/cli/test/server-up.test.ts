@@ -517,6 +517,47 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     expect(setup()).toEqual([expect.stringMatching(/--principal=admin-id --on$/)]);
   });
 
+  it('asks who the admin is today only when the cap is refused for that', async () => {
+    const ANA = '11111111-2222-4333-8444-555555555555';
+    // A team with two admins: the one who has been on it longest is not the one this server saved.
+    const today: [string, Answer] = [
+      'orchestration-setup\\.ts.*--admin',
+      { out: `${JSON.stringify({ admin: ANA, email: 'ana@acme.test' })}\n` },
+    ];
+    const says = 'The first admin of this server is no admin of the team any more';
+    const scripts = () =>
+      calls().flatMap((call) => call.match(/(loop|orchestration)-setup\.ts.*/)?.[0] ?? []);
+    const asIs = /^loop-setup\.ts --workspace=acme-inc --principal=admin-id /;
+    stdin = 'made-up';
+    expect(await run(...ME, '--model', 'openai', '--model-key', '-'), err).toBe(0);
+    // A failure of another kind is told as it is: nobody is asked, and the saved admin stays.
+    for (const said of ['no connection', 'Only a workspace admin can do this']) {
+      answers(['loop-setup', { code: 1, err: `${said}\n` }], today);
+      calls();
+      expect(await run()).toBe(1);
+      expect(err).toContain(`this step failed: Setting the monthly cap\n${said}\n`);
+      expect(scripts()).toEqual([expect.stringMatching(asIs)]);
+      expect(out).not.toContain(says);
+      expect(settings().admin).toBe('admin-id');
+    }
+    // The script's own exit code for a person who is no admin of the team: then, and only then.
+    const refused = {
+      code: 3,
+      err: 'The person this was asked as is no admin of the team any more.\n',
+    };
+    answers(['loop-setup\\.ts.*--principal=admin-id', refused], today);
+    expect(await run(), err).toBe(0);
+    expect(scripts()).toEqual([
+      expect.stringMatching(asIs),
+      'orchestration-setup.ts --workspace=acme-inc --admin',
+      expect.stringMatching(
+        new RegExp(`^loop-setup\\.ts --workspace=acme-inc --principal=${ANA} `),
+      ),
+    ]);
+    expect(out.split(says)).toHaveLength(2);
+    expect(settings().admin).toBe(ANA);
+  });
+
   it('gives a team whose name is a word of the server an address it takes', async () => {
     expect(await run('--email', 'boss@acme.test', '--team', 'Admin'), err).toBe(0);
     expect(calls().join('\n')).toContain(
@@ -804,6 +845,142 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     status(JSON.stringify(all.slice(1)), { failing: null });
     expect(await other('status')).toBe(1);
     expect(out).toContain('postgres  not there');
+  });
+
+  it('status writes out every sign of an answer that a terminal or a reader would not take as text', async () => {
+    await run(...ME);
+    // One of each kind, and how it is written out: what steers a terminal, what ends a line or a
+    // paragraph, what turns the direction of reading, a blank of another kind, a sign of no width,
+    // and one that has no meaning yet or only a private one.
+    const ODD: [string, string][] = [
+      ['\u001b', '\\u001b'],
+      ['\u009b', '\\u009b'],
+      ['\u007f', '\\u007f'],
+      ['\r', '\\u000d'],
+      ['\u2028', '\\u2028'],
+      ['\u2029', '\\u2029'],
+      ['\u202e', '\\u202e'],
+      ['\u2066', '\\u2066'],
+      ['\u00a0', '\\u00a0'],
+      ['\u3000', '\\u3000'],
+      ['\u200b', '\\u200b'],
+      ['\ufeff', '\\ufeff'],
+      ['\u{e0001}', '\\u{e0001}'],
+      ['\u0378', '\\u0378'],
+      ['\ue000', '\\ue000'],
+    ];
+    const LINES: [string, string][] = [
+      ['\t', '\\u0009'],
+      ['\n', '\\u000a'],
+    ];
+    const between = (all: [string, string][], at: 0 | 1) =>
+      all.map((one) => `a${one[at]}b`).join(' ');
+    /** A field with each of them in it, and what is shown of it: the plain space alone stays. */
+    const odd = (word: string) => `${word} ${between([...ODD, ...LINES], 0)}`;
+    const shown = (word: string) => `${word} ${between([...ODD, ...LINES], 1)}`;
+    const names = ['postgres', 'api', 'worker', 'backup'];
+    const services = names.map((Service, at) =>
+      at % 2
+        ? { Service, State: odd(Service) }
+        : { Service, State: 'running', Status: odd(Service) },
+    );
+    const status = (backup: object) =>
+      answers(
+        ['ps --all --format json', { out: JSON.stringify(services) }],
+        ['backup\\.json', { out: JSON.stringify(backup) }],
+      );
+    /** No sign of those groups but the spaces and line ends that this command wrote itself. */
+    const RAW = /(?![ \n])[\p{C}\p{Z}]/u;
+    status({ failing: odd('failed'), since: odd('then') });
+    expect(await other('status')).toBe(1);
+    for (const name of names) expect(out).toContain(`  ${name.padEnd(10)}${shown(name)}\n`);
+    expect(out).toContain(`The backup is failing since ${shown('then')}: ${shown('failed')}. Its `);
+    expect(out + err).not.toMatch(RAW);
+    status({ failing: null, lastFullAt: odd('at'), searchIndex: odd('lacks') });
+    expect(await other('status')).toBe(1);
+    expect(out).toContain(`The last full backup: ${shown('at')}\n${shown('lacks')}\nIts log: `);
+    expect(out + err).not.toMatch(RAW);
+    // An answer that cannot be read: the same, but that its tabs and the ends of its lines stay.
+    answers(
+      ['ps --all --format json', { out: '[]' }],
+      ['backup\\.json', { out: `no JSON\tat all\n${between(ODD, 0)}\n` }],
+    );
+    expect(await other('status')).toBe(1);
+    expect(err).toBe(
+      `error: The backup's word on how it goes is not one that this command can read:\nno JSON\tat all\n${between(ODD, 1)}\n`,
+    );
+  });
+
+  it('link --connect prints the link for another machine, and how to use it', async () => {
+    await run(...ME);
+    const running = 'ps --quiet --status running postgres';
+    answers([running, { out: 'an-id\n' }]);
+    calls();
+    expect(await other('link', '--connect'), err).toBe(0);
+    expect(out).toBe(`${CONNECT}\n`);
+    expect(err).toContain(`npx @useonebrain/cli connect '${CONNECT}'`);
+    expect(err).toContain('for boss@acme.test, once, within 7 days');
+    expect(calls()).toEqual([
+      running,
+      `${SCRIPT} migrate node domain/src/invite-link.ts --workspace=acme-inc --email=boss@acme.test --kind=connect`,
+    ]);
+    expect(await other('link', '--connect', '--email', 'second@acme.test'), err).toBe(0);
+    expect(calls().at(-1)).toContain('--email=second@acme.test --kind=connect');
+    expect(err).toContain('for second@acme.test, once');
+    // Somebody who is no member: the server's own sentence, and no link.
+    const says = 'No member of that workspace has this email';
+    answers([running, { out: 'an-id\n' }], ['--kind=connect', { code: 1, err: `${says}\n` }]);
+    expect(await other('link', '--connect', '--email', 'who@acme.test')).toBe(1);
+    expect(out).toBe('');
+    expect(err).toBe(`error: ${says}\n`);
+    // The first admin may have left the team: whoever named nobody hears who was tried.
+    expect(await other('link', '--connect')).toBe(1);
+    expect(err).toContain(
+      `${says}\nThe link was to be for boss@acme.test, the server's first admin.`,
+    );
+    // The flag is of this command alone.
+    calls();
+    for (const action of ['status', 'down']) {
+      expect(await other(action, '--connect'), action).toBe(2);
+      expect(err).toContain("Unknown option '--connect'");
+    }
+    expect(calls()).toEqual([]);
+  });
+
+  it('link --connect names the person tried only when the server knows no such member', async () => {
+    await run(...ME);
+    const running = 'ps --quiet --status running postgres';
+    const refuse = (says: string) =>
+      answers([running, { out: 'an-id\n' }], ['--kind=connect', { code: 1, err: `${says}\n` }]);
+    for (const says of [
+      'boom',
+      'Error response from daemon: No such image: member:1',
+      // The server's sentence for a workspace that is not there: no other member would get a link either.
+      'That workspace is not on this server, or was deleted',
+    ]) {
+      refuse(says);
+      expect(await other('link', '--connect'), says).toBe(1);
+      expect(err).toBe(`error: ${says}\n`);
+    }
+    // The server's own sentence, which the hint goes by, also with a line of Compose around it.
+    const none = 'No member of that workspace has this email';
+    refuse(`a line of Compose\n${none}`);
+    expect(await other('link', '--connect')).toBe(1);
+    expect(err).toContain(`${none}\nThe link was to be for boss@acme.test, `);
+  });
+
+  it('link --connect refuses an empty email itself, and shows one without the spaces around it', async () => {
+    await run(...ME);
+    answers(['ps --quiet --status running postgres', { out: 'an-id\n' }]);
+    calls();
+    for (const email of ['', '  ']) {
+      expect(await other('link', '--connect', '--email', email), `"${email}"`).toBe(2);
+      expect(out).toBe('');
+      expect(err).toMatch(/^error: --email is empty\. /);
+    }
+    expect(calls()).toEqual([]);
+    expect(await other('link', '--connect', '--email', '  Second@ACME.test '), err).toBe(0);
+    expect(err).toContain('connect, for Second@ACME.test, once, within 7 days');
   });
 
   const OFF = 'serve --https=443 --set-path=/ off';
@@ -1650,6 +1827,24 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
         command: () => other('status'),
         code: 1,
         says: /^error: The backup's word on how it goes is not one that this command can read: it is empty\.\n$/,
+      },
+    ],
+    [
+      "status, when the backup's word holds characters that steer a terminal: they are written out",
+      {
+        breaks: () =>
+          answers(
+            ['port caddy 80$', NO_PORT],
+            ['ps --all --format json', { out: RUNNING }],
+            [
+              'backup\\.json',
+              { out: 'gone\n\u001b[2Jone\ttab\r\n\u009b31mtwo\u0007\u0000\nthree\u007f\n' },
+            ],
+          ),
+        command: () => other('status'),
+        code: 1,
+        // The last three lines, as before. Only the tab and the ends of the lines are left as they are.
+        says: /^error: The backup's word on how it goes is not one that this command can read:\n\\u001b\[2Jone\ttab\\u000d\n\\u009b31mtwo\\u0007\\u0000\nthree\\u007f\n$/,
       },
     ],
     [

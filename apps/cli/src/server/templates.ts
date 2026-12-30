@@ -346,9 +346,14 @@ function prepareScript(backup: BackupTarget): string {
  * The files of a server's folder: what to write, and which of them hold a secret. SECRETS_FILE is
  * the first. Sized for 20 people on one VM with 6 GB of memory, or 4 GB when a hosted model embeds: on a
  * larger one Postgres gets more (postgresMemory).
- * Throws a CliError for a value that is not in its shape.
+ * Throws a CliError for a value that is not in its shape. `board`: the address of the orchestration
+ * part, while the server has it.
  */
-export function renderServer(settings: ServerSettings, secrets: ServerSecrets): Files {
+export function renderServer(
+  settings: ServerSettings,
+  secrets: ServerSecrets,
+  board?: string,
+): Files {
   const { domain, port } = settings;
   if (domain !== null) {
     checked('The domain', domain, DOMAIN, 'a name in small letters only, like brain.example.com.');
@@ -618,6 +623,7 @@ volumes:
     'server.env': openFile(
       envFile({
         PUBLIC_URL: domain === null ? `http://localhost:${port}` : `https://${domain}`,
+        ...(board ? { BOARD_URL: board } : {}), // the board that people sign in from
         ...embeddings.settings,
         EMBED_URL: 'http://worker:8788/embed',
         ONEBRAIN_KEK_FILE: KEK_FILE,

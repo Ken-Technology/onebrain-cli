@@ -807,6 +807,36 @@ describe('admin agents and keys', () => {
     expect(await admin.run(['keys', 'create', 'a-claude', '--scope', 'root'], t.io)).toBe(2);
   });
 
+  it('passes the scopes over the coding agents, says what each is, and lets the API say who may', async () => {
+    const message = 'Only a workspace admin can give a key the agents:control scope';
+    const { api, calls } = fakeApi({
+      [`GET ${W}/agents`]: () => ({ body: { data: [agent] } }),
+      [`POST ${W}/agents/ag1/keys`]: () => ({
+        status: 403,
+        body: { error: { code: 'forbidden', message } },
+      }),
+    });
+    const t = testIo({ api });
+    const scopes = ['agents:read', 'agents:control', 'agents:admin'];
+    const asked = scopes.flatMap((scope) => ['--scope', scope]);
+    await expect(admin.run(['keys', 'create', 'a-claude', ...asked], t.io)).rejects.toThrow(
+      message,
+    );
+    expect(calls[1]?.body).toEqual({ scopes });
+    // The hint on who owns the agent would send its owner looking for the wrong fault.
+    expect(t.stderr()).toBe('');
+
+    expect(await admin.run(['keys'], t.io)).toBe(2);
+    for (const words of [
+      'See coding agents',
+      'Start and steer coding agents',
+      'Manage servers, accounts and full access',
+      'Without --scope a key gets read, write and remember',
+    ]) {
+      expect(t.stderr()).toContain(words);
+    }
+  });
+
   it('sends --expires as a UTC timestamp and revokes by the public key id', async () => {
     const key = {
       id: 'k1',

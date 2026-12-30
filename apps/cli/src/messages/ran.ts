@@ -16,7 +16,7 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { gitParts, repositoryOf } from '../repo.ts';
 import { findRepoRoot } from '../repo-root.ts';
 import { RAN, RAN_END, TOUCHED } from './hooks.ts';
-import { heldBy, namesIn, readCard, writeWhole } from './mail.ts';
+import { heldBy, maybeKept, namesIn, readCard, writeWhole } from './mail.ts';
 import { gitIn } from './touched.ts';
 import { wordsIn } from './wake.ts';
 
@@ -126,7 +126,8 @@ type Part = { words: string[]; text: string; folder: string | undefined };
  * - a file whose name does not stand in the command where git cannot list the files of the commit,
  *   as one with more than INTO_MOST of them (touched.ts): `warn` hears that once for the commit;
  * - a file that no commit has yet and whose name does not stand in the command, and files that are
- *   gone.
+ *   gone;
+ * - a file whose name does not stand in the command and that was written again before it was compared.
  */
 export function ranCommands(options: {
   dir: () => string;
@@ -185,10 +186,7 @@ export function ranCommands(options: {
   function isShared(root: string, agent: string, since: number): boolean {
     if (agent !== '' || helped >= since) return true;
     if (!beside || Date.now() - beside.at > BESIDE_MS) {
-      const mail = dirname(dirname(dir()));
-      const others = namesIn(mail).flatMap((client) =>
-        namesIn(join(mail, client)).map((session) => join(mail, client, session)),
-      );
+      const others = maybeKept(dir());
       beside = { at: Date.now(), folders: others.filter((one) => wordsIn(one, ROOT) === root) };
     }
     return beside.folders.some((one) => one !== dir() && heldBy(one));
@@ -322,8 +320,12 @@ export function ranCommands(options: {
       };
       if (!(await isInside(name))) continue;
       // One that went meanwhile is none.
-      if (committed.has(name) || size > READ_MOST || !(await isSame().catch(() => true)))
-        found.add(path);
+      if (!committed.has(name) && size <= READ_MOST && (await isSame().catch(() => true))) continue;
+      // Another git can have written it since the first look: a test of another commit, whose text
+      // was then taken for the agent's (DEV-38727). What wrote it last has a note of its own, or is
+      // nobody's edit.
+      const now = await stat(path).catch(() => null);
+      if (now?.isFile() && isIn(now.mtimeMs)) found.add(path);
     }
     return found;
   }

@@ -25,6 +25,13 @@ import { forgetMail, mailDir, makeMail } from '../messages/mail.ts';
 import { maskedLine } from '../messages/masked.ts';
 import type { Sender } from '../messages/own-sessions.ts';
 import { withoutSecrets } from '../recall-ask.ts';
+import {
+  NOTED_LIMIT_MS,
+  noteAnswer,
+  noteNoAnswer,
+  quitWhenNoted,
+  waitsAlways,
+} from '../start-late.ts';
 
 /** The longest a request waits for the server, sign-in included, before it gets an error. */
 const LIMIT_MS = 10_000;
@@ -34,8 +41,10 @@ const LIMIT_MS = 10_000;
  * sentence and not its client's.
  */
 const CALL_LIMIT_MS = 55_000;
-/** The same for a request the copy can answer: a harness gives a whole start about 10 seconds. */
+/** The same for what a start asks and the copy can answer: a harness gives a whole start about 10 seconds. */
 const COPY_LIMIT_MS = 3_000;
+/** A limit that ends a request this much too late was held up with the whole process, in ms. */
+const STOPPED_MS = 500;
 /** How long the answers still under way have once stdin closes. */
 const CLOSE_MS = 5_000;
 /** How long a call of the tool message waits for the session's address, and for a sub-agent's. */
@@ -68,7 +77,19 @@ const NO_HOOKS =
 
 type Json = Record<string, unknown>;
 /** What the last good answers were, for a session that starts offline: mcp-tools.json. */
-type Copy = { initialize?: Json; tools?: unknown[] };
+type Copy = { initialize?: Json; tools?: unknown[]; resources?: unknown[] };
+/**
+ * The lists a client asks for as it starts, and where an answer and the copy hold them. Claude Code
+ * (2.1.358) gives a headless run no first turn before it has both, and asks four times for one that fails:
+ * while the server hung, the resources took 42 seconds (DEV-35560). The server lists one, the brief, and
+ * the same for everybody.
+ */
+const LISTS = new Map<unknown, 'tools' | 'resources'>([
+  ['tools/list', 'tools'],
+  ['resources/list', 'resources'],
+]);
+/** What Claude Code asks before its hello: a server that knows the newer protocol answers it, ours refuses it. */
+const DISCOVER = 'server/discover';
 
 const isJson = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -123,6 +144,7 @@ function readCopy(home: string): Copy {
     return {
       ...(isJson(copy.initialize) ? { initialize: copy.initialize } : {}),
       ...(Array.isArray(copy.tools) ? { tools: copy.tools } : {}),
+      ...(Array.isArray(copy.resources) ? { resources: copy.resources } : {}),
     };
   } catch {
     return {};
@@ -146,13 +168,14 @@ function writeCopy(home: string, patch: Copy): void {
 }
 
 /**
- * What initialize or tools/list answers while One Brain is down, and whether a saved copy gave it.
+ * What initialize or one of the LISTS answers while One Brain is down, and whether a saved copy gave it.
  * Null for any other method.
  */
 function fromCopy(message: Json, home: string): { result: Json; saved: boolean } | null {
-  if (message.method === 'tools/list') {
-    const { tools } = readCopy(home);
-    return { result: { tools: tools ?? [] }, saved: tools !== undefined };
+  const list = LISTS.get(message.method);
+  if (list) {
+    const saved = readCopy(home)[list];
+    return { result: { [list]: saved ?? [] }, saved: saved !== undefined };
   }
   if (message.method !== 'initialize') return null;
   const { initialize } = readCopy(home);
@@ -246,7 +269,14 @@ async function* messagesOf(
 }
 
 /** The tools that change nothing in One Brain. Any other, also one this version does not know, may. */
-const CHANGE_NOTHING: unknown[] = ['search', 'read', 'list', 'folder_map'];
+export const CHANGE_NOTHING: unknown[] = [
+  ...['search', 'read', 'list', 'folder_map'],
+  // Over the coding agents: those that only look.
+  ...`agent_options agent_pick agent_servers agent_accounts agent_branches agent_worktrees agent_list
+      agent_needs agent_get agent_read agent_events agent_tool_output agent_logs agent_diff agent_tree agent_wait
+      agent_usage agent_share agent_page_answers agent_screen agent_skills_list
+      agent_skills_get agent_commands`.split(/\s+/),
+];
 
 /**
  * A message as the marks of the folder let it go (onebrain private). In a private folder a memory
@@ -324,6 +354,9 @@ async function maskedCall(message: Json): Promise<Json> {
     },
   };
 }
+
+/** A request of a start: which server has it, since when, and what ends that which goes on beside it. */
+type Out = { url: string; at: number; ends: (() => void)[] };
 
 /** The other clients onebrain connect gives this server to. */
 const OTHERS = ['codex', 'cursor', 'gemini'] satisfies OtherClient[];
@@ -441,6 +474,12 @@ export async function bridge(options: BridgeOptions): Promise<void> {
   /** A bearer the server refused though it was just renewed: renewing it again changes nothing. */
   let hopeless = '';
   const running = new Map<AbortController, Promise<void>>();
+  /** The oldest request of a start that is still with the server. */
+  let oldest: Out | undefined;
+  /** When the server last answered this process, whatever it said. */
+  let heardAt = Number.NEGATIVE_INFINITY;
+  /** When this process last sent it a ping (askBeside). */
+  let pingAt = Number.NEGATIVE_INFINITY;
   const over = new AbortController();
   /**
    * The lines that messages from other agents come down (messages/line.ts): the one for a tool call
@@ -661,21 +700,64 @@ export async function bridge(options: BridgeOptions): Promise<void> {
     return { sent, from: from || undefined, masked, sender };
   };
 
+  /**
+   * Asks the server at `to` for a ping once a request of a start has waited for half of its time and
+   * `silent` says that nothing was heard since: of a server that is only slow, one request may take that
+   * long, and its answer to this one says that it does not hang. Answers what ends it.
+   */
+  const askBeside = (to: string, headers: Record<string, string>, silent: () => boolean) => {
+    const control = new AbortController();
+    const ask = async () => {
+      if (!silent()) return;
+      const at = performance.now();
+      pingAt = at;
+      try {
+        const body = JSON.stringify({ jsonrpc: '2.0', id: 'beside', method: 'ping' });
+        const response = await send(to, { method: 'POST', headers, body, signal: control.signal });
+        heardAt = performance.now();
+        noteAnswer(options, to, heardAt - at);
+        await response.body?.cancel();
+      } catch {} // no answer, as to the request beside it
+    };
+    const timer = setTimeout(ask, COPY_LIMIT_MS / 2);
+    return () => {
+      clearTimeout(timer);
+      control.abort();
+    };
+  };
+
   const pass = async (message: Json, control: AbortController): Promise<void> => {
     const { id, method } = message;
     const asks = typeof method === 'string' && id !== undefined && id !== null;
     const calls = method === 'tools/call';
     const tool = calls && isJson(message.params) ? message.params.name : null;
     const writes = tool === 'message';
+    const list = LISTS.get(method);
     const { signal } = control;
     let answered = false;
     let called = false;
     /** Signed once, also when it is sent again with a new login: the note of who calls is read once. */
     let own: Awaited<ReturnType<typeof signed>> | undefined;
     let timer: NodeJS.Timeout | undefined;
+    /** This one, while the server has it. */
+    let out: Out | undefined;
+    /** The copy answered, and the request is still with the server. */
+    let early = false;
     const within = (ms: number) => {
       clearTimeout(timer);
-      timer = setTimeout(() => control.abort(), ms);
+      const end = () => {
+        if (timer !== mine) return;
+        if (out && heardAt < out.at) {
+          const waited = performance.now() - out.at;
+          // Not for one that was sent late, as after a slow sign-in, nor when this process was stopped
+          // and may never have sent it: neither says anything about the server.
+          if (waited >= ms / 2 && waited < ms + STOPPED_MS) noteNoAnswer(options, out.url, waited);
+        }
+        control.abort();
+      };
+      // What had arrived by then is read first: this process may have been stopped for a while.
+      const mine = setTimeout(() => setImmediate(end), ms);
+      timer = mine;
     };
 
     const sign = (refused?: string) => {
@@ -695,17 +777,96 @@ export async function bridge(options: BridgeOptions): Promise<void> {
       const sent = tool === 'search' ? await maskedCall(message) : (own?.sent ?? message);
       called = calls;
       if (calls) within(CALL_LIMIT_MS);
-      return send(`${url}/mcp`, {
+      const to = `${url}/mcp`;
+      const headers = {
+        ...(method === 'initialize' ? {} : kept),
+        authorization: `Bearer ${bearer}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      };
+      if (begins) {
+        const at = performance.now();
+        // The hello of this session may have had that time a moment ago: its lists do not wait it again.
+        const left = Math.max(0, NOTED_LIMIT_MS - (at - (oldest?.at ?? at)));
+        const ends: Out['ends'] = [
+          ...(hurries ? [quitWhenNoted(options, to, left, answerEarly)] : []),
+          // One that was sent after this request speaks for it too.
+          ...(more ? [askBeside(to, headers, () => !early && Math.max(heardAt, pingAt) < at)] : []),
+        ];
+        out = { url, at, ends };
+        oldest ??= out;
+      }
+      const response = await send(to, {
         method: 'POST',
-        headers: {
-          ...(method === 'initialize' ? {} : kept),
-          authorization: `Bearer ${bearer}`,
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-        },
+        headers,
         body: JSON.stringify(sent),
         signal,
       });
+      heardAt = performance.now();
+      if (out) noteAnswer(options, to, heardAt - out.at);
+      back();
+      return response;
+    };
+    /** The server does not have it any more: it answered, or nobody waits for that. */
+    const back = () => {
+      for (const end of out?.ends ?? []) end();
+      if (oldest === out) oldest = undefined;
+      out = undefined;
+    };
+
+    const say = (answer: Json) => {
+      options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, ...answer })}\n`);
+    };
+    const sayError = (message: string) => say({ error: { code: -32603, message } });
+    /** What the copy holds, as this client gets it. Null for a request that has no copy. */
+    const savedAnswer = (): Json | null => {
+      const codex = client === 'codex' && wereOn(client, options);
+      return copy && (codex ? forCodex(copy.result) : copy.result);
+    };
+    /** Answers with it while One Brain is down. */
+    const sayCopy = (saved: Json) => {
+      // Before the client has the list, as when the server answers it (deliver).
+      const listed = hasMessage(saved.tools);
+      try {
+        if (listed) isOn();
+      } catch {} // the list goes out whatever the folder did
+      const shown = listed && starting ? withoutTake(saved.tools as unknown[]) : null;
+      say({ result: shown ? { ...saved, tools: shown } : saved });
+    };
+    /** The same when the server is noted to give starts no answer, and gave this request none so far. */
+    const answerEarly = () => {
+      if (answered) return;
+      answered = true;
+      early = true;
+      warn('timeout');
+      const saved = savedAnswer();
+      if (saved) sayCopy(saved);
+      else sayError(UNREACHABLE);
+      // Nobody waits for the server's own answer, so it holds no process that is asked to end.
+      const end = () => control.abort();
+      if (over.signal.aborted) end();
+      else over.signal.addEventListener('abort', end, { once: true });
+    };
+
+    /** The list the client got from the copy is not the server's any more: it asks for it once more. */
+    const listAgain = () => {
+      const changed = { jsonrpc: '2.0', method: `notifications/${method}_changed` };
+      options.stdout(`${JSON.stringify(changed)}\n`);
+    };
+
+    const keepCopy = (result: Json) => {
+      try {
+        if (method === 'initialize') writeCopy(home, { initialize: result });
+        if (!list || !Array.isArray(result[list])) return;
+        // One that comes late is left to the line, which was opened by then and hears it too.
+        if (list === 'tools' && !early && !hasMessage(result.tools)) {
+          askNoMore();
+          forgetMail(options, client === 'claude-code' ? folder : null);
+        }
+        writeCopy(home, { [list]: result[list] });
+      } catch (error) {
+        warn(`copy_not_saved (${(error as { code?: string }).code ?? 'error'})`);
+      }
     };
 
     const deliver = (text: string) => {
@@ -719,6 +880,13 @@ export async function bridge(options: BridgeOptions): Promise<void> {
       if (!isJson(answer)) return;
       const isOwn = answer.id === id && answer.method === undefined && isJson(answer.result);
       const got = isOwn ? (answer.result as Json) : {};
+      if (early) {
+        // The client has its answer. This one is newer, for the next start that needs the copy.
+        if (isOwn) keepCopy(got);
+        const [newer, given] = list ? [got[list], copy?.result[list]] : [];
+        if (Array.isArray(newer) && JSON.stringify(newer) !== JSON.stringify(given)) listAgain();
+        return;
+      }
       // Noted before the agent hears of it: a headless run may end right after.
       const questions = writes ? askedIn(got) : [];
       for (const asked of questions) own?.sender?.line.asked(...asked, own.from);
@@ -755,22 +923,16 @@ export async function bridge(options: BridgeOptions): Promise<void> {
       if (!isJson(result)) return;
       if (method === 'initialize' && typeof result.protocolVersion === 'string')
         kept['mcp-protocol-version'] = result.protocolVersion;
-      try {
-        if (method === 'initialize') writeCopy(home, { initialize: result });
-        if (method === 'tools/list' && Array.isArray(result.tools)) {
-          if (!hasMessage(result.tools)) {
-            askNoMore();
-            forgetMail(options, client === 'claude-code' ? folder : null);
-          }
-          writeCopy(home, { tools: result.tools });
-        }
-      } catch (error) {
-        warn(`copy_not_saved (${(error as { code?: string }).code ?? 'error'})`);
-      }
+      keepCopy(result);
     };
 
-    const copy = asks ? fromCopy(message, home) : null;
-    within(copy?.saved ? COPY_LIMIT_MS : LIMIT_MS);
+    // With the setting the resources and the first question are requests like any other, as they were.
+    const more = !waitsAlways(options);
+    const copy = asks && (more || method !== 'resources/list') ? fromCopy(message, home) : null;
+    /** Whether a client asks it as it starts, and whether it needs no answer of the server's for that. */
+    const begins = copy !== null || (more && asks && method === DISCOVER);
+    const hurries = begins && copy?.saved !== false;
+    within(hurries ? COPY_LIMIT_MS : LIMIT_MS);
     try {
       const first = await sign();
       let response = await post(first);
@@ -805,29 +967,22 @@ export async function bridge(options: BridgeOptions): Promise<void> {
         if (asks) options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
         return;
       }
-      const { code, say, down, gone } = explain(error, signal.aborted, called);
-      warn(code);
+      const { code, say: words, down, gone } = explain(error, signal.aborted, called);
+      if (!(early && signal.aborted)) warn(code); // said when the copy answered
       if (gone) await notConnected();
+      if (gone && early && list) listAgain();
       if (!asks || answered) return;
-      const codex = client === 'codex' && wereOn(client, options);
-      const saved = copy && (codex ? forCodex(copy.result) : copy.result);
+      const saved = savedAnswer();
+      if (down && saved) return sayCopy(saved);
       // Not connected: the client gets a server with no tools, so its agent reads nothing of it,
       // and has nothing to call. The hello is the copy's, as when One Brain is down.
       // Codex keeps a list of tools for half an hour: never this empty one, with hooks or without.
       const hello = (one: Json) => (client === 'codex' ? forCodex(bare(one)) : bare(one));
-      const quiet = gone && saved && (method === 'initialize' ? hello(saved) : { tools: [] });
-      // Before the client has the list, as when the server answers it (deliver).
-      const listed = down && saved && hasMessage(saved.tools);
-      if (listed) isOn();
-      const shown = listed && starting ? withoutTake(saved.tools as unknown[]) : null;
-      const answer =
-        down && saved
-          ? { result: shown ? { ...saved, tools: shown } : saved }
-          : quiet
-            ? { result: quiet }
-            : { error: { code: -32603, message: say } };
-      options.stdout(`${JSON.stringify({ jsonrpc: '2.0', id, ...answer })}\n`);
+      const quiet = gone && saved && (list ? { [list]: [] } : hello(saved));
+      if (quiet) say({ result: quiet });
+      else sayError(words);
     } finally {
+      back();
       clearTimeout(timer);
     }
   };

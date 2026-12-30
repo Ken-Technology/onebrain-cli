@@ -339,12 +339,23 @@ export type Answer = {
 export const cap = (enabled: boolean, monthlyCapCents: number, capChosen = false): Answer => ({
   out: `${JSON.stringify({ enabled, monthlyCapCents, capChosen })}\n`,
 });
+/** A key of these tests alone, in the shape of One Brain's: its id is the letter, twelve times. */
+const key = (letter: string) => `ob_${letter.repeat(12)}_${'s'.repeat(32)}`;
+/** What orchestration-setup.ts prints when it made keys. */
+export const PULSE_KEYS = {
+  made: true,
+  workspace: 'acme-inc',
+  keys: { linear: key('l'), pages: key('p') },
+};
 export const WELL: [string, Answer][] = [
   ['^compose version', { out: '2.40.0\n' }],
   ['^info', { out: `${8 * GB} /var/lib/docker\n` }],
   ['bootstrap\\.ts', { out: '{"ownerPrincipalId":"admin-id"}\n' }],
   ['loop-setup\\.ts.*--on', cap(true, 500)],
   ['loop-setup\\.ts', cap(false, 500)],
+  ['orchestration-setup\\.ts.*--off', { out: '{"made":false,"left":0}\n' }],
+  ['orchestration-setup\\.ts.*--have', { out: '{"made":false}\n' }],
+  ['orchestration-setup\\.ts', { out: `${JSON.stringify(PULSE_KEYS)}\n` }],
   ['--kind=connect', { out: `${CONNECT}\n` }],
   ['--kind=page', { out: `${PAGE}\n` }],
 ];

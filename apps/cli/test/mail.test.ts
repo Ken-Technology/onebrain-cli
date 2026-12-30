@@ -534,7 +534,9 @@ describe('dropMail and sweepMail', () => {
   it('dropOldMail takes out what came so long ago, but no late one and not the introduction', () => {
     const sentAt = old.toISOString();
     const intro = mail('intro', { sentAt: new Date(0).toISOString() });
-    for (const one of [intro, mail('a', { sentAt }), mail('late', { sentAt }), mail('b')]) {
+    // Sent just now, not on mail()'s fixed day: a week and a day after that one, 'late' is the later of the two.
+    const b = mail('b', { sentAt: new Date().toISOString() });
+    for (const one of [intro, mail('a', { sentAt }), mail('late', { sentAt }), b]) {
       putMail(dir, one);
     }
     for (const name of readdirSync(join(dir, 'in'))) {
@@ -545,7 +547,9 @@ describe('dropMail and sweepMail', () => {
   });
 
   it('sweep takes the notes beside the folders too: of a call that never came, of a client that is gone', () => {
-    const beside = ['.call-toolu_1', '.4711', 's-9.4711'];
+    // The id of a client that is gone: one that no process can have, as Linux ends at 4,194,304. A
+    // lower one may be some process of a busy machine, and its note would stay.
+    const beside = ['.call-toolu_1', '.4194305', 's-9.4194305'];
     mkdirSync(dir, { recursive: true });
     for (const name of beside) {
       writeFileSync(join(dir, '..', name), 'x');

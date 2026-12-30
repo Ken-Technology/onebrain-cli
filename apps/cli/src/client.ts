@@ -55,9 +55,11 @@ export type Io = {
    * to wait), and retryLookup: false does the same for the workspace lookup (no time to wait).
    * Without a fetch, each try of a request waits answerMs for its answer's headers (default
    * ANSWER_MS), and ANSWER_MS at most before each piece of its body; with uploads, a request that
-   * sends a body waits for the headers as long as Node's fetch does (answering).
+   * sends a body waits for the headers as long as Node's fetch does (answering). env: other settings
+   * than the command's own, for one that signs in with a key of its own (agents).
    */
   client: (options?: {
+    env?: Record<string, string | undefined>;
     needWorkspace?: boolean;
     fetch?: typeof fetch;
     answerMs?: number;
@@ -72,6 +74,8 @@ export type Io = {
 export type Command = {
   name: string;
   describe: string;
+  /** What --help prints for the words behind the name. Without it: `describe`. */
+  help?: (args: string[]) => string;
   /** Only hooks call it: `onebrain --help` leaves it out. */
   hidden?: boolean;
   run: (args: string[], io: Io) => Promise<number>;

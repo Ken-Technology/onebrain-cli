@@ -165,7 +165,7 @@ function whyNotIn(dir: string, home: string): string | null {
 }
 
 /** The files here that say which server is asked, and as whom. */
-const SIGN_IN = ['device.json', 'config.json', 'credentials.json'] as const;
+const SIGN_IN = ['device.json', 'config.json', 'credentials.json', 'agents.json'] as const;
 
 /**
  * The text of one of them. Throws when it, the folder, or the folder that one is in, is not ours

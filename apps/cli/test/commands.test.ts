@@ -60,9 +60,11 @@ describe('the commands that are gone', () => {
   });
 
   it('left no word of drafts, proposals, skills or the digest in any help text', async () => {
-    const help = (await loadCommands()).map((command) => command.describe);
-    for (const text of [...help, LOOP_USAGE]) {
-      expect(text).not.toMatch(/draft|proposal|skill|digest/i);
+    const all = (await loadCommands()).map(({ name, describe }) => [name, describe]);
+    for (const [name, text] of [...all, ['admin loop', LOOP_USAGE]]) {
+      // The skills of `onebrain agents` are those a coding agent is given, and none of the gone ones.
+      const gone = name === 'agents' ? /draft|proposal|digest/i : /draft|proposal|skill|digest/i;
+      expect(text).not.toMatch(gone);
     }
   });
 });
@@ -77,6 +79,18 @@ const agentMe = {
   workspaces: [{ id: 'w1', slug: 'kenso', name: 'Kenso', role: 'editor' }],
   organizations: [],
 };
+
+describe('server --help', () => {
+  it('names the four flags of the orchestration part', async () => {
+    const t = testIo();
+    expect(await main(['server', '--help'], t.io, await loadCommands())).toBe(0);
+    const help = t.stdout();
+    expect(help).toMatch(/^ {2}--with orchestration {2,}\S/m);
+    expect(help).toContain('--without orchestration takes it off\n');
+    expect(help).toMatch(/^ {2}--owner <login> {2,}\S/m);
+    expect(help).toMatch(/^ {2}--orchestration-image <name> {2,}\S/m);
+  });
+});
 
 describe('whoami', () => {
   it('names the person an owned agent acts for', async () => {

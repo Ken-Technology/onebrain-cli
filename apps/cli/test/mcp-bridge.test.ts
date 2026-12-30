@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +19,7 @@ import { configDir } from '../src/config.ts';
 import { createCredentialStore } from '../src/credentials.ts';
 import { clearDevice, saveDevice } from '../src/device.ts';
 import { mailDir, makeMail, writeCard } from '../src/messages/mail.ts';
+import { LATE_COUNTS_MS, noteAnswer, noteBrief, noteNoAnswer } from '../src/start-late.ts';
 import { fakeFetch, homeVars, rotatingIssuer, serveFake } from './helpers.ts';
 import {
   askedOf,
@@ -682,6 +684,537 @@ describe('when One Brain is not reachable', () => {
     expect(await b.end()).toEqual([result(1, hello), result(2, { tools })]);
   });
 
+  // DEV-35560: every session that started while the server hung waited 3 seconds for its hello and 3
+  // more for its tools.
+  describe('since a start got no answer', () => {
+    const noted = (home: string) => join(configDir(home), 'capture-start.late.json');
+    const other = [...tools, { name: 'read', inputSchema: { type: 'object' } }];
+    /** A server that answers each request after `ms`, with a list that is not the copy's. */
+    const after =
+      (ms: number, list: unknown[] = other): Answer =>
+      async (sent) => {
+        await Promise.race([silent(sent), new Promise((resolve) => setTimeout(resolve, ms))]);
+        const { id, method } = sent.message;
+        return Response.json(result(id, method === 'initialize' ? hello : { tools: list }));
+      };
+    /** Waits on the faked clock until stdout holds `count` messages. */
+    async function until(b: ReturnType<typeof start>, count: number) {
+      for (let ms = 0; b.lines().length < count && ms < 15_000; ms += 10) {
+        await vi.advanceTimersByTimeAsync(10);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(b.lines().length).toBeGreaterThanOrEqual(count);
+      return b.lines();
+    }
+    /** What a session asks as it starts, one after the other, and how long each took in ms. */
+    async function begin(b: ReturnType<typeof start>) {
+      const from = performance.now();
+      b.write(initialize(1));
+      await until(b, 1);
+      const said = performance.now();
+      b.write(listTools(2));
+      const all = await until(b, 2);
+      const list = all.find((line) => line.id === 2)?.result as { tools: unknown[] } | undefined;
+      return { hello: said - from, list: performance.now() - said, tools: list?.tools };
+    }
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+    });
+
+    it('waits the 3 seconds once, and the starts after it get the copy at once', async () => {
+      const home = await usedHome();
+      const first = start(silent, home);
+      const one = await begin(first);
+      expect(one.hello).toBeGreaterThanOrEqual(3_000);
+      expect(one.list).toBeLessThan(500);
+      const b = start(silent, home);
+      const two = await begin(b);
+      expect(two.hello).toBeLessThan(500);
+      expect(two.list).toBeLessThan(150); // the hello had the time already
+      for (const { tools: list } of [one, two]) expect(list).toEqual(tools);
+      expect(b.lines()[0]).toEqual(result(1, hello));
+      // Asked all the same, each once.
+      expect(b.sent.map(({ message }) => message.method)).toEqual(['initialize', 'tools/list']);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(b.lines()).toHaveLength(2);
+      expect(b.stderr()).toBe('onebrain mcp: timeout\n'.repeat(2));
+      await Promise.all([first.end(), b.end()]);
+    });
+
+    it('is over for a start that waits already, once another found out', async () => {
+      const home = await usedHome();
+      const b = start(silent, home);
+      b.write(initialize(1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(b.lines()).toEqual([]);
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const from = performance.now();
+      await until(b, 1);
+      expect(performance.now() - from).toBeLessThan(500);
+      await b.end();
+    });
+
+    it('answers a start itself as soon as it is back, and the next ones as before', async () => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const b = start(after(100), home);
+      expect((await begin(b)).tools).toEqual(other);
+      await b.end();
+      expect(b.stderr()).toBe('');
+      const slow = start(after(2_000), home);
+      expect((await begin(slow)).hello).toBeGreaterThanOrEqual(2_000);
+      await slow.end();
+    });
+
+    it('answers the list itself when it came back after the hello', async () => {
+      const home = await usedHome();
+      let answer: Answer = silent;
+      const b = start((sent) => answer(sent), home);
+      b.write(initialize(1));
+      await until(b, 1);
+      answer = after(100);
+      b.write(listTools(2));
+      expect((await until(b, 2))[1]).toEqual(result(2, { tools: other }));
+      await b.end();
+    });
+
+    it('is back but slow: one start gets the copy, asks again for a list that changed, and ends the note', async () => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const b = start(after(550), home);
+      expect((await begin(b)).tools).toEqual(tools);
+      const all = await until(b, 3);
+      expect(all[2]).toEqual({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+      expect(JSON.parse(readFileSync(copyFile(home), 'utf8')).tools).toEqual(other);
+      b.write(listTools(3));
+      expect((await until(b, 4))[3]).toEqual(result(3, { tools: other }));
+      await b.end();
+      const next = start(after(550), home);
+      expect((await begin(next)).hello).toBeGreaterThanOrEqual(550);
+      expect(await next.end()).toHaveLength(2); // and no word of a change
+    });
+
+    it('says nothing of a list that is the same', async () => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const b = start(after(550, tools), home);
+      await begin(b);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await b.end()).toHaveLength(2);
+    });
+
+    it('leaves no tools with a session whose key the server refuses late', async () => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const b = start(async (sent) => {
+        await after(550)(sent);
+        return new Response(null, { status: 401 });
+      }, home);
+      expect((await begin(b)).tools).toEqual(tools);
+      expect((await until(b, 3))[2]).toMatchObject({ method: 'notifications/tools/list_changed' });
+      b.write(listTools(3));
+      expect((await until(b, 4))[3]).toEqual(result(3, { tools: [] }));
+      await b.end();
+    });
+
+    it('holds no process that is asked to end', async () => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const b = start(silent, home);
+      await begin(b);
+      const from = performance.now();
+      await b.end();
+      expect(performance.now() - from).toBeLessThan(100);
+    });
+
+    it.each<[string, (home: string) => Record<string, string>]>([
+      ['where every start is to wait', () => ({ ONEBRAIN_START_WAIT: 'Always' })],
+      ['with a setting it does not know', () => ({ ONEBRAIN_START_WAIT: 'maybe' })],
+      ['of another server', () => ({ ONEBRAIN_URL: 'https://other.test' })],
+      [
+        'that is two minutes old',
+        () => {
+          vi.setSystemTime(Date.now() + LATE_COUNTS_MS);
+          return {};
+        },
+      ],
+      [
+        'that is no note',
+        (home) => {
+          writeFileSync(noted(home), '{"server": "https://onebrain.test"');
+          return {};
+        },
+      ],
+    ])('waits the 3 seconds with a note %s', async (_name, how) => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const b = start(silent, home, how(home));
+      expect((await begin(b)).hello).toBeGreaterThanOrEqual(3_000);
+      await b.end();
+    });
+
+    it('notes nothing where every start is to wait, nor of a server that refuses', async () => {
+      const home = await usedHome();
+      const always = start(silent, home, { ONEBRAIN_START_WAIT: 'always' });
+      const { hello: first, list } = await begin(always);
+      expect(Math.min(first, list)).toBeGreaterThanOrEqual(3_000);
+      await always.end();
+      const refused = start(offline, home);
+      await begin(refused);
+      await refused.end();
+      expect(existsSync(noted(home))).toBe(false);
+    });
+
+    /** What the file says of the server: that it gave no answer, that it was heard after that, or nothing. */
+    const mark = (home: string) =>
+      existsSync(noted(home)) ? JSON.parse(readFileSync(noted(home), 'utf8')).heard : null;
+    /** A start that asks for its tools and its resources at once, `ms` for each, until both are answered. */
+    async function both(home: string, ms: { tools: number; resources: number }) {
+      const b = start(
+        (sent) => after(sent.message.method === 'tools/list' ? ms.tools : ms.resources)(sent),
+        home,
+      );
+      b.write(listTools(1));
+      b.write({ jsonrpc: '2.0', id: 2, method: 'resources/list' });
+      await until(b, 2);
+      await b.end();
+    }
+
+    it('notes no server that is slow, and answered this start something else meanwhile', async () => {
+      const home = await usedHome();
+      writeFileSync(copyFile(home), JSON.stringify({ initialize: hello, tools, resources: [] }));
+      await both(home, { tools: 3_500, resources: 200 });
+      expect(mark(home)).toBeNull();
+      await both(home, { tools: 3_500, resources: 3_500 });
+      expect(mark(home)).toBe(false);
+    });
+
+    it.each([
+      ['notes no server that is slow, and answered another process meanwhile', 800, true],
+      ['notes one that answered fast before it hung', 100, false],
+    ])('%s', async (_name, ms, heard) => {
+      const home = await usedHome();
+      const b = start(silent, home);
+      b.write(initialize(1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      noteAnswer({ env: {}, home }, `${URL_}/v1/context`, ms);
+      await until(b, 1);
+      expect(mark(home)).toBe(heard);
+      await b.end();
+    });
+
+    it('gives its answer on where nothing can be written, and ends the note there too', async () => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      mkdirSync(`${noted(home)}.${process.pid}.tmp`); // a folder in the way, which stays there
+      for (const ms of [100, 550]) {
+        const b = start(after(ms), home);
+        expect((await begin(b)).tools).toEqual(other);
+        expect(b.stderr()).toBe('');
+        await b.end();
+        expect(mark(home)).toBeNull();
+      }
+    });
+
+    /** The methods it was asked, in turn. */
+    const asked = (b: ReturnType<typeof start>) => b.sent.map(({ message }) => message.method);
+
+    it('notes no server of which only the hello is late: it answers a ping beside it', async () => {
+      const home = await usedHome();
+      const b = start(
+        (sent) => after(sent.message.method === 'initialize' ? 3_500 : 800)(sent),
+        home,
+      );
+      await begin(b);
+      expect(asked(b)).toEqual(['initialize', 'ping', 'tools/list']);
+      expect(mark(home)).toBe(true); // its answer took over 0.3 seconds, so it leaves word
+      expect((await b.end()).every(({ id }) => id === 1 || id === 2)).toBe(true);
+    });
+
+    it('asks no ping of a server that answers in time, is noted, or is waited for always', async () => {
+      const home = await usedHome();
+      const answers = start(after(1_400), home);
+      const hung = start(silent, home, { ONEBRAIN_START_WAIT: 'always' });
+      for (const b of [answers, hung]) await begin(b);
+      noteNoAnswer({ env: {}, home }, URL_, 0);
+      const noteds = start(silent, home);
+      await begin(noteds);
+      await vi.advanceTimersByTimeAsync(3_000);
+      for (const b of [answers, hung, noteds]) {
+        expect(asked(b)).toEqual(['initialize', 'tools/list']);
+        await b.end();
+      }
+    });
+
+    it('asks one ping for all that wait, and only for as long as they do', async () => {
+      const home = await usedHome();
+      const b = start(
+        (sent) => (sent.message.method === 'ping' ? silent(sent) : after(2_000)(sent)),
+        home,
+      );
+      b.write(listTools(1));
+      b.write({ jsonrpc: '2.0', id: 2, method: 'resources/list' });
+      await vi.advanceTimersByTimeAsync(1_900);
+      const pings = b.sent.filter(({ message }) => message.method === 'ping');
+      expect(pings.map(({ signal }) => signal.aborted)).toEqual([false]);
+      await until(b, 2);
+      expect(pings[0]?.signal.aborted).toBe(true);
+      await b.end();
+    });
+
+    it('asks a ping for a late request that was sent after the last one was answered', async () => {
+      const home = await usedHome();
+      const b = start((sent) => (sent.message.method === 'ping' ? after(100) : silent)(sent), home);
+      b.write(listTools(1));
+      await vi.advanceTimersByTimeAsync(1_700); // its ping has its answer
+      b.write({ jsonrpc: '2.0', id: 2, method: 'resources/list' });
+      await until(b, 2);
+      expect(asked(b)).toEqual(['tools/list', 'ping', 'resources/list', 'ping']);
+      expect(mark(home)).toBeNull();
+      await b.end();
+    });
+
+    it('notes a server that answers calls and briefs, and no start', async () => {
+      const home = await usedHome();
+      noteBrief({ env: {}, home }, `${URL_}/v1/context`, 100);
+      expect(mark(home)).toBeNull();
+      const first = start(silent, home);
+      await begin(first);
+      for (const ms of [100, 550]) noteBrief({ env: {}, home }, `${URL_}/v1/context`, ms);
+      expect(mark(home)).toBe(false);
+      const next = start(silent, home);
+      expect((await begin(next)).hello).toBeLessThan(500);
+      await Promise.all([first.end(), next.end()]);
+    });
+
+    it('notes no server that answered another request of this process meanwhile', async () => {
+      const home = await usedHome();
+      const b = start(
+        (sent) => (sent.message.method === 'tools/call' ? after(100)(sent) : silent(sent)),
+        home,
+      );
+      b.write(listTools(1));
+      await vi.advanceTimersByTimeAsync(2_000);
+      b.write(call(2, 'read'));
+      await until(b, 2);
+      expect(mark(home)).toBeNull();
+      await b.end();
+    });
+
+    it('notes a server whatever was heard from another one', async () => {
+      const home = await usedHome();
+      const b = start(silent, home);
+      b.write(initialize(1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      noteAnswer({ env: {}, home }, 'https://other.test/mcp', 800);
+      await until(b, 1);
+      const { server, heard } = JSON.parse(readFileSync(noted(home), 'utf8'));
+      expect({ server, heard }).toEqual({ server: URL_, heard: false });
+      await b.end();
+    });
+
+    it('leaves no file behind where a folder is in the place of the note', async () => {
+      const home = await usedHome();
+      mkdirSync(noted(home));
+      for (const answer of [silent, after(550)]) {
+        const b = start(answer, home);
+        await begin(b);
+        await b.end();
+      }
+      expect(readdirSync(configDir(home)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    });
+
+    it('goes on with a call whose stream says something just as its time ends', async () => {
+      const home = await usedHome();
+      let stream: ReadableStreamDefaultController | undefined;
+      const say = (message: unknown) =>
+        stream?.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(message)}\n\n`));
+      const b = start(
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                stream = controller;
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        home,
+      );
+      b.write(call(1, 'read'));
+      await vi.advanceTimersByTimeAsync(54_990);
+      setImmediate(() => say({ jsonrpc: '2.0', method: 'notifications/progress' }));
+      vi.advanceTimersByTime(10);
+      await until(b, 1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      say(result(1, { content: [] }));
+      stream?.close();
+      expect((await until(b, 2))[1]).toEqual(result(1, { content: [] }));
+      await b.end();
+    });
+
+    it('is not noted again by what was asked before it came back', async () => {
+      const home = await usedHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const hung = start(silent, home);
+      await begin(hung);
+      await vi.advanceTimersByTimeAsync(1_000);
+      const b = start(after(100), home);
+      await begin(b);
+      expect(mark(home)).toBe(true);
+      await vi.advanceTimersByTimeAsync(3_000); // the first one's requests run out of time
+      expect(mark(home)).toBe(true);
+      const next = start(after(550), home);
+      expect((await begin(next)).tools).toEqual(other);
+      // A server that hangs anew is noted as before.
+      const again = start(silent, home);
+      expect((await begin(again)).hello).toBeGreaterThanOrEqual(3_000);
+      expect(mark(home)).toBe(false);
+      await Promise.all([hung, b, next, again].map((each) => each.end()));
+    });
+
+    it('is not noted by a process that was stopped: it reads the answer that waits first', async () => {
+      const home = await usedHome();
+      let arrive = () => {};
+      const b = start(
+        (sent) =>
+          sent.message.id !== 1
+            ? silent(sent)
+            : new Promise((resolve) => {
+                arrive = () => resolve(Response.json(result(1, { tools: other })));
+              }),
+        home,
+      );
+      b.write(listTools(1));
+      await vi.advanceTimersByTimeAsync(2_990);
+      setImmediate(() => arrive()); // read from the connection after the timers, as Node does
+      vi.advanceTimersByTime(10);
+      expect((await until(b, 1))[0]).toEqual(result(1, { tools: other })); // not the copy's
+      expect(mark(home)).not.toBe(false);
+      await b.end();
+      rmSync(noted(home), { force: true });
+      // Stopped before its request had left: no answer waits.
+      const c = start(silent, home);
+      c.write(listTools(1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      const now = performance.now.bind(performance);
+      const stopped = vi.spyOn(performance, 'now').mockImplementation(() => now() + 1_500);
+      await until(c, 1);
+      stopped.mockRestore();
+      expect(mark(home)).toBeNull();
+      await c.end();
+    });
+
+    it('waits as before for what it has no copy of', async () => {
+      const home = newHome();
+      noteNoAnswer({ env: {}, home }, URL_, 3_000);
+      const b = start(silent, home);
+      expect((await begin(b)).hello).toBeGreaterThanOrEqual(10_000);
+      await b.end();
+    });
+
+    // Claude Code 2.1.358 gives a headless run no turn before it has these, and asks four times for a
+    // list that failed: 42 seconds of the 48 that a real start took while the server hung.
+    describe('what Claude Code asks beside its hello and its tools', () => {
+      const resources = [{ uri: 'onebrain://brief', name: 'brief' }];
+      const listResources = (id: number) => ({ jsonrpc: '2.0', id, method: 'resources/list' });
+      const discover = { jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: {} } };
+      const all: Answer = ({ message: { id, method } }) =>
+        Response.json(
+          result(
+            id,
+            method === 'initialize' ? hello : method === 'tools/list' ? { tools } : { resources },
+          ),
+        );
+      const ask = async (b: ReturnType<typeof start>, message: { id: number }, count: number) => {
+        const from = performance.now();
+        b.write(message);
+        const lines = await until(b, count);
+        return { ms: performance.now() - from, answer: lines[count - 1] };
+      };
+
+      it('has its resources from the copy: at once when noted or refused, else after 3 seconds', async () => {
+        const home = await usedHome();
+        const online = start(all, home);
+        await ask(online, listResources(1), 1);
+        await online.end();
+        expect(JSON.parse(readFileSync(copyFile(home), 'utf8'))).toEqual({
+          initialize: hello,
+          tools,
+          resources,
+        });
+        const answer = result(1, { resources });
+        const refused = start(offline, home);
+        const one = await ask(refused, listResources(1), 1);
+        await refused.end();
+        const first = start(silent, home);
+        const two = await ask(first, listResources(1), 1);
+        await first.end();
+        const next = start(silent, home);
+        const three = await ask(next, listResources(1), 1);
+        await next.end();
+        expect([one, two, three].map((each) => each.answer)).toEqual([answer, answer, answer]);
+        expect(one.ms).toBeLessThan(100);
+        expect(two.ms).toBeGreaterThanOrEqual(3_000);
+        expect(three.ms).toBeLessThan(500);
+      });
+
+      it('has no resources, and no reason to ask again, from a copy without them', async () => {
+        const b = start(offline, await usedHome());
+        b.write(listResources(1));
+        expect(await until(b, 1)).toEqual([result(1, { resources: [] })]);
+        await b.end();
+        const gone = start(() => new Response(null, { status: 401 }), await usedHome());
+        gone.write(listResources(1));
+        expect(await until(gone, 1)).toEqual([result(1, { resources: [] })]);
+        await gone.end();
+      });
+
+      it('waits for both as for any other request where every start is to wait', async () => {
+        const home = await usedHome();
+        writeFileSync(copyFile(home), JSON.stringify({ initialize: hello, tools, resources }));
+        for (const message of [discover, listResources(1)]) {
+          const b = start(silent, home, { ONEBRAIN_START_WAIT: 'always' });
+          const { ms, answer } = await ask(b, message, 1);
+          expect(answer).toEqual(unreachable(1));
+          expect(ms).toBeGreaterThanOrEqual(10_000);
+          await b.end();
+        }
+      });
+
+      it('hears that nobody answers its first question, and has its hello from the copy then', async () => {
+        const home = await usedHome();
+        const first = start(silent, home);
+        const waited = await ask(first, discover, 1);
+        expect(waited.answer).toEqual(unreachable(1));
+        expect(waited.ms).toBeGreaterThanOrEqual(3_000);
+        expect((await ask(first, initialize(2), 2)).ms).toBeLessThan(500);
+        await first.end();
+        const b = start(silent, home);
+        const { ms, answer } = await ask(b, discover, 1);
+        expect(answer).toEqual(unreachable(1));
+        expect(ms).toBeLessThan(500);
+        const said = await ask(b, initialize(2), 2);
+        expect(said.answer).toEqual(result(2, hello));
+        expect(said.ms).toBeLessThan(150);
+        await b.end();
+      });
+    });
+
+    it('blames no server for a slow sign-in', async () => {
+      const { home } = await saved(30_000);
+      mkdirSync(configDir(home), { recursive: true });
+      writeFileSync(copyFile(home), JSON.stringify({ initialize: hello, tools }));
+      const issuer = fakeFetch(rotatingIssuer({ delayMs: 2_000 }).routes);
+      const b = start(silent, home, noKey, issuer);
+      b.write(initialize(1));
+      await until(b, 1);
+      expect(b.sent).toHaveLength(1);
+      await b.end();
+      expect(existsSync(noted(home))).toBe(false);
+    });
+  });
+
   it.each([
     ['no copy', null],
     ['a broken copy', '{"tools": "x", "initialize"'],
@@ -1129,6 +1662,29 @@ describe('messages', () => {
       expect(offered(await down.until(3))).toEqual(['to', 'text', 'needs_reply']);
       await down.end();
       await server.start();
+    });
+
+    it('has none in the copy of a start that does not wait for a server that hangs, and gets its line', async () => {
+      const b = connect();
+      b.write(listTools(2));
+      await b.until(2);
+      await b.end();
+      const env = server.env(home);
+      noteNoAnswer({ env: {}, home }, env.ONEBRAIN_URL as string, 3_000);
+      const before = server.bodies('PUT agent-sessions').length;
+      const hangs = ((input: string, init: RequestInit) =>
+        String(input).endsWith('/mcp')
+          ? new Promise((_, reject) => {
+              init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            })
+          : fetch(input, init)) as typeof fetch;
+      const next = connect('claude-code', { fetch: hangs });
+      const from = performance.now();
+      next.write(listTools(3));
+      expect(offered(await next.until(3))).toEqual(['to', 'text', 'needs_reply']);
+      expect(performance.now() - from).toBeLessThan(2_000);
+      await vi.waitUntil(() => server.bodies('PUT agent-sessions').length > before);
+      await next.end();
     });
 
     it('keeps take where no hook shows a message: only a call brings them there', async () => {

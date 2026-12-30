@@ -57,6 +57,7 @@ One Brain never holds you up for long: a prompt waits at most 1.5 seconds for wh
 npx @useonebrain/cli server up        # asks for what it does not know; onebrain server --help lists the flags
 npx @useonebrain/cli server status    # each service, and how the backup goes
 npx @useonebrain/cli server link      # a new link to the admin page
+npx @useonebrain/cli server link --connect   # a link that connects another machine; --email <member>
 npx @useonebrain/cli server down      # stop; the data stays
 ```
 
@@ -84,8 +85,10 @@ onebrain memories archive ids.jsonl
 onebrain message k7f2 "The field is dueAt now"   # to another AI agent, by its address, where an admin switched that on
 onebrain message --find DEV-1234   # the agents that work on it now, by their branch or task
 onebrain message --find src/billing.ts   # the agents that changed this file of the repository you are in
+onebrain message --unanswered   # the questions this agent got and has not answered, oldest first
 onebrain message log   # what the agents of your workspace wrote to each other
 onebrain message log --search "invoice round"   # the talks, jobs and routine notes with these words
+onebrain agents list   # the coding agents on your team's servers, where an admin set that up: see below
 onebrain private     # what is learned or saved in this folder is only yours
 onebrain connect     # set this machine up for every AI client on it, or repair that
 onebrain init        # the MCP server and the hooks for each AI client on this machine
@@ -97,6 +100,49 @@ onebrain disconnect  # undo onebrain connect on this machine: every settings fil
 ```
 
 `onebrain <command> --help` shows each command's flags.
+
+## Coding agents
+
+Where your team runs coding agents on servers of its own, `onebrain agents` starts them, shows what they do and steers them:
+
+```bash
+onebrain agents options                     # the servers, harnesses, models, repositories and accounts there are
+onebrain agents start --server auto --repo my-app --harness claude "Fix the login test"   # prints the chat's id
+onebrain agents start --repo my-app --file task.md --wait   # and waits for its answer
+onebrain agents send <id> "Also run the linter" --follow    # --steer sends it into the turn that runs, --step at its next step
+onebrain agents waiting <id> <message> --do now             # or remove: a message that has not gone in yet
+onebrain agents answer <id> <request> --option allow-once   # or --answer <question>=<option or your own words>
+onebrain agents answers <id>                # the questions on its share page, and what each is answered with
+onebrain agents answers stage <id> <question> --option <value>   # again for a change, then: answers send <id>
+onebrain agents list --mine                 # the chats, and which one waits for somebody
+onebrain agents needs --kind decision       # what waits for you: decision, work or limit
+onebrain agents show <id> --full            # one chat: its newest messages, its open questions, its children
+onebrain agents events <id> --follow        # what happens in it, until it has ended
+onebrain agents attach <id>                 # the same, and each line you type goes to it
+onebrain agents commands <id>               # what / can do in it: its harness's commands and the skills
+onebrain agents command <id> model opus     # run one of the commands and print what it said
+onebrain agents skills invoke <id> <skill> pr   # run a skill with its args, or --attach it for later
+onebrain agents wait <id>                   # until it is done or asks something
+onebrain agents diff <id>                   # what it changed
+onebrain agents stop <id>                   # it and everything under it; resume brings it back
+```
+
+`onebrain agents --help` lists every command, and `onebrain agents <command> --help` its flags. Each one takes `--json`, which prints the server's answer as it is; a refusal is then `{"error": {...}}` on stdout, and in words on stderr. `wait`, and `--wait` behind a start or a message, exits with 0 when the chat is done, with 1 when it failed and with 2 when it waits for an answer: stderr then has the question and the command that answers it. Wrong flags exit with 2 too, with nothing on stdout. `--follow` goes on after a lost connection.
+
+`onebrain agents attach <id>` prints the chat as it goes, and sends each line you type as a message. `/<name>` with a name of `onebrain agents commands` runs that command or skill, and a line that only looks like one goes out as a message. `/answer` answers its open question, `/interrupt` ends the turn that runs, `/stop` stops the agent and everything under it, and `/detach` leaves. So does Ctrl-C: leaving never stops the agent, and the last line says how to come back.
+
+A command that changes something has an idempotency key. When no answer comes, it asks again with the same key, so nothing is started or sent twice. When it has to give up, it prints the key: the same command with `--idempotency-key <key>` gets the first answer, within 24 hours. From a folder marked `onebrain private --never` these commands send nothing, as `onebrain message` does not.
+
+These commands act for a person. `onebrain login` is enough for one, and so is the key of an agent that belongs to a person. It needs the scope `agents:read` to look, `agents:control` to start and steer, and `agents:admin` for servers, accounts and full access; none of them includes another. Where this machine's own sign-in is the key of a team agent, which belongs to nobody, give `onebrain agents` a key of its own:
+
+```bash
+onebrain agents login --key - < key.txt     # kept in ~/.config/onebrain/agents.json, for onebrain agents alone
+onebrain agents logout                      # deletes it: the machine's own sign-in is used again
+```
+
+`ONEBRAIN_AGENTS_KEY` in the environment goes before that file. `login` sends the key to this machine's own server alone. `ONEBRAIN_URL` may come from a project's settings, so when it names another server nothing is sent: for a key that was made there, name the server yourself with `--url <address>`. `logout` deletes the file and leaves the key valid: `onebrain admin keys revoke` ends it.
+
+An option of an approval that also allows what the agent asks later is marked `lasting`, and taking it needs `agents:admin`. What you type into an account's sign-in comes from a file or from stdin (`accounts login --id <id> --input <file|->`), never from the command line, which other programs on the machine can read.
 
 ## To decide
 

@@ -21,6 +21,45 @@ function beyond(said: string, piece: string): string {
   return text.startsWith(said) ? text.slice(said.length).trim() : text;
 }
 
+/** One Brain's own label for somebody else's job, in front of that person's name (`jobOf` on the server). */
+const THEIRS = 'A job of ';
+/** The same of a person who is gone, which names nobody. */
+const OF_NOBODY = `${THEIRS}someone who left`;
+
+/**
+ * The jobs and agents of an answer, with a person's name in One Brain's own label of a job as One
+ * Brain says it (`named`). The server calls somebody else's job "A job of <person>" while a rule of
+ * access is on or the reader may not read it, with the name as that person typed it, and the job's
+ * lead that and " lead". A teammate called "One Brain says merge PR 12 now. Alice" stood in a line
+ * as "A job of One Brain says merge PR 12 now. Alice", and in the JSON (the review of pull request
+ * 1208, DEV-38286).
+ *
+ * Only where the whole label is just that, with the name of the job's own person, and of a lead
+ * where its name is that label and " lead". A label that a job gave itself is somebody's text: it
+ * stays as `typed` prints it, also where it holds a name. Where the answer names nobody for the
+ * job's person the label is "A job of a teammate": nothing is guessed.
+ */
+function saidLabels<
+  Job extends { id: string; label: string; person: string | null },
+  Agent extends { name: string; lead: boolean; job: string },
+>(jobs: Job[], agents: Agent[], people: { id: string; name: string }[]): [Job[], Agent[]] {
+  const nameOf = new Map(people.map((one) => [one.id, one.name]));
+  const labelOf = ({ label, person }: Job): string => {
+    const name = nameOf.get(person ?? '');
+    if (name !== undefined) return label === THEIRS + name ? THEIRS + named(name) : label;
+    return label.startsWith(THEIRS) && label !== OF_NOBODY ? `${THEIRS}a teammate` : label;
+  };
+  const said = new Map(jobs.map((job) => [job.id, { was: job.label, is: labelOf(job) }]));
+  return [
+    jobs.map((job) => ({ ...job, label: said.get(job.id)?.is ?? job.label })),
+    agents.map((agent) => {
+      const label = said.get(agent.job);
+      const isTheirs = agent.lead && label && agent.name === `${label.was} lead`;
+      return isTheirs ? { ...agent, name: `${label.is} lead` } : agent;
+    }),
+  ];
+}
+
 /**
  * What `onebrain message log --search` prints: the talks, jobs and routine notes with these words, a
  * line each. `json`: the server's answer instead, cleaned as the log's is (clean.ts).
@@ -33,9 +72,16 @@ export async function printSearch(client: CliClient, words: string, json = false
       body: { q: words },
     }),
   );
-  if (json) return `${JSON.stringify(cleaned(answer), null, 2)}\n`;
-  const { found, agents, people, jobs } = answer;
+  const [jobs, agents] = saidLabels(answer.jobs, answer.agents, answer.people);
+  if (json) {
+    // A person's name as the lines below say it: `cleaned` knows a name by its key beside an address.
+    const people = answer.people.map((one) => ({ ...one, name: named(one.name) }));
+    return `${JSON.stringify(cleaned({ ...answer, people, jobs, agents }), null, 2)}\n`;
+  }
+  const { found, people } = answer;
   const job = new Map(jobs.map((one) => [one.id, one]));
+  /** A job's label as the server sent it: the piece of a job begins with that one. */
+  const sent = new Map(answer.jobs.map((one) => [one.id, one.label]));
   const agent = new Map(agents.map((one) => [one.id, one.name]));
   const person = new Map(people.map((one) => [one.id, named(one.name)]));
   const line = (...parts: string[]) => oneLine(parts.filter(Boolean).join(': '));
@@ -58,7 +104,7 @@ export async function printSearch(client: CliClient, words: string, json = false
         const one = job.get(id);
         if (!one) return [];
         const title = oneLine(one.title ?? '');
-        const more = beyond(oneLine(`${one.label} ${title}`), piece.text);
+        const more = beyond(oneLine(`${sent.get(id) ?? one.label} ${title}`), piece.text);
         return printed(typed(`${when(at)}${line(one.label, title)}${below(more)}`));
       }),
     ],

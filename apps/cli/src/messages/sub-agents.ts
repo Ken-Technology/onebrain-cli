@@ -319,10 +319,11 @@ export function endSubAgents(dir: string): void {
  * in two windows has one folder. It goes with one of them after a /clear, or stays with the other
  * (moved.ts), and so does the address. The sub-agents of the one that is left are agents of its new
  * session: each is registered again, told its new address, and gets here what it did not see. At its
- * old one it has ended, and who waits for its answer there is told so.
+ * old one it has ended, and who waits for its answer there is told so. `beside`: the only ones of
+ * those folders where one can be.
  */
-export function bringSubAgents(dir: string, claude: number): void {
-  for (const from of foldersBeside(dir)) {
+export function bringSubAgents(dir: string, claude: number, beside = foldersBeside(dir)): void {
+  for (const from of beside) {
     // Nor one in a folder that got no new file since then: a machine has those of a week.
     const { mtimeMs = 0 } = statSync(from, { throwIfNoEntry: false }) ?? {};
     if (mtimeMs < performance.timeOrigin) continue;

@@ -6,6 +6,9 @@
  */
 export const clock = { startedAt: -50 };
 
+/** The values of ONEBRAIN_RECALL_WAIT and ONEBRAIN_START_WAIT that leave their rule on: recall-late.ts, start-late.ts. */
+export const BY_RULE = ['', 'auto', '0', 'false', 'no', 'off'];
+
 /** Whether `args` are a hook that somebody waits for: the brief of a session, or a prompt's recall. */
 export const isWaitedFor = ([name, ...args]: string[]): boolean =>
   (name === 'recall' || name === 'context') && args.some((arg) => /^--hook(=|$)/.test(arg));
@@ -117,8 +120,8 @@ export const plain = (text: string): string =>
 
 const RAW = new RegExp(`${FLAG}|[\\x7f-\\x9f${UNSEEN}${TAGS}]`, 'gu');
 /** `value` as JSON to print. What JSON leaves as it is goes in as \uXXXX, which reads as the same value. */
-export const printedJson = (value: unknown): string =>
-  JSON.stringify(value, null, 2).replace(RAW, (character, flag?: string) =>
+export const printedJson = (value: unknown, indent = 2): string =>
+  JSON.stringify(value, null, indent).replace(RAW, (character, flag?: string) =>
     flag !== undefined
       ? flag
       : Array.from(

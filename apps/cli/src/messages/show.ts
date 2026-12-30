@@ -1,16 +1,7 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  atWorkOf,
-  atWorkWords,
-  type HookAnswer,
-  type HookCall,
-  startWords,
-  TOLD,
-} from './hooks.ts';
+import { type HookAnswer, type HookCall, startWords, TOLD } from './hooks.ts';
 import { type Mail, peekMail, readCard, takeMail } from './mail.ts';
-import { TASK, wordsIn } from './wake.ts';
 
 /**
  * The most a hook gives Claude Code. Over 10,000 it keeps the text in a file and shows the agent
@@ -49,40 +40,6 @@ export function shown(mails: Mail[]): string {
     .join('\n');
 }
 
-/**
- * A task by its letters and digits alone, as 16 hex digits, and '' for one with no letter: a copy of
- * sameTask in words.ts of the domain, which makes it of every task in the line. Both tests hold the
- * same example.
- */
-export function sameTask(task: string): string {
-  const letters = task.replace(/[^\p{L}\p{N}]+/gu, '');
-  return letters && createHash('sha256').update(letters).digest('hex').slice(0, 16);
-}
-
-/**
- * The introduction without the task of whoever has the agent's own: the line still says who is there.
- * Where several agents got one brief, it gave each of them that brief again, in One Brain's words, and
- * Haiku then kept to it against its orchestrator's correction: it followed that in 14 of 30 runs, and
- * without the line in 29 (DEV-37310). Here, and not where the line is made: a session asks who is at
- * work when it registers, and none of 25 headless ones had noted its own task by then. Its first
- * prompt does, which is over before a tool call is.
- *
- * Which task is the same, the server says for each (`same`), of the task as its agent typed it. The
- * line shows it with tags, images and our words for a sender taken out, so compared as shown, a
- * brief that names "(your orchestrator)" or holds an image was the agent's own and came again.
- *
- * Today's server names no task in the line, so nothing is left out here: this is for one that does.
- */
-function withoutOwnTask(dir: string, mail: Mail): Mail {
-  const { show } = mail;
-  const atWork = atWorkOf(mail.atWork);
-  const own = atWork.length > 0 ? sameTask(wordsIn(dir, TASK) ?? '') : '';
-  const line = atWorkWords(atWork);
-  if (own === '' || !show.endsWith(line)) return mail;
-  const left = atWork.map((one) => (one.same === own ? { who: one.who } : one));
-  return { ...mail, atWork: left, show: show.slice(0, -line.length) + atWorkWords(left) };
-}
-
 /** Takes the oldest messages for `agent` that `only` lets through and `shown` has room for (`held`: takeMail). */
 export function takeFitting(
   dir: string,
@@ -91,9 +48,7 @@ export function takeFitting(
   held?: string[],
 ): Mail[] {
   const fit = new Set(fitting(peekMail(dir, agent).filter(only)).map(({ id }) => id));
-  return takeMail(dir, agent, ({ id }) => fit.has(id), held).map((mail) =>
-    withoutOwnTask(dir, mail),
-  );
+  return takeMail(dir, agent, ({ id }) => fit.has(id), held);
 }
 
 /**

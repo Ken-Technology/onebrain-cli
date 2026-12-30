@@ -3,6 +3,7 @@ import { ANY_ADDRESS, RANDOM_ADDRESS } from '@useonebrain/sdk';
 import { refusal, whyPrivate } from '../capture/private.ts';
 import { type Command, type Io, unwrap } from '../client.ts';
 import { oneLine } from '../hook.ts';
+import { carryOver, unanswered } from '../messages/carried.ts';
 import { cleaned, named, printed, typed } from '../messages/clean.ts';
 import { withFiles } from '../messages/find-files.ts';
 import { mailDir, readCard } from '../messages/mail.ts';
@@ -14,10 +15,12 @@ const USAGE = `Usage: onebrain message <to> <text...|-> [--needs-reply] [--from 
        onebrain message --reply-to <id> <text...|-> [--from <address>]
        onebrain message --find [words...] [--json]
        onebrain message log [--with <address>] [--kind <kinds>] [--limit <n>] [--before <id>] [--json]
-       onebrain message log --search "<words>" [--json]`;
+       onebrain message log --search "<words>" [--json]
+       onebrain message --unanswered [--from <address>] [--json]
+       onebrain message --carry <session> --as <session>`;
 
 /**
- * The five forms, and the flags each takes. An answer may name who asked in front of --reply-to, as
+ * The seven forms, and the flags each takes. An answer may name who asked in front of --reply-to, as
  * agents write it: the server refuses it when that is anybody else (DEV-33777). It cannot ask.
  */
 const FLAGS = {
@@ -26,6 +29,8 @@ const FLAGS = {
   find: ['find', 'from', 'json'],
   log: ['with', 'kind', 'limit', 'before', 'json'],
   search: ['search', 'json'],
+  unanswered: ['unanswered', 'from', 'json'],
+  carry: ['carry', 'as'],
 };
 /**
  * What <to> can be. An address is k7f2, k7f2.1 for a sub-agent, or the fixed address of an agent,
@@ -61,6 +66,9 @@ const parse = (args: string[]) =>
       limit: { type: 'string' },
       before: { type: 'string' },
       search: { type: 'string' },
+      unanswered: { type: 'boolean' },
+      carry: { type: 'string' },
+      as: { type: 'string' },
     },
   });
 type Given = ReturnType<typeof parse>;
@@ -71,6 +79,8 @@ type Given = ReturnType<typeof parse>;
  * receiver: a fixed address is shaped like a word, and `confirmed --reply-to 4hzk` is an answer.
  */
 function formOf({ values, tokens }: Given): keyof typeof FLAGS {
+  if (values.unanswered) return 'unanswered';
+  if (values.carry !== undefined) return 'carry';
   const first = tokens.find(
     (token) =>
       token.kind === 'positional' ||
@@ -144,7 +154,8 @@ async function send(io: Io, { values, positionals }: Given, to: string | undefin
         noteAsked(here.dir, one.ref, one.to);
       } catch {} // a headless run then does not wait for this answer
     }
-    if (one.state === 'checking') {
+    if (one.note) io.stdout(`${one.note}.\n`);
+    else if (one.state === 'checking') {
       io.stdout(`To ${one.to}, once the access rules were asked.\n`);
     } else if (one.ref) io.stdout(`Asked ${one.to}. Its answer names ${one.ref}.\n`);
     else io.stdout(`Sent to ${one.to}.\n`);
@@ -276,6 +287,61 @@ async function search(io: Io, { values, positionals }: Given) {
   return 0;
 }
 
+/** The questions this agent got and has not answered, in the words they came in. */
+async function open(io: Io, { values, positionals }: Given) {
+  const from = values.from ?? sessionHere(io)?.address;
+  if (positionals.length > 0 || !from) {
+    io.stderr(
+      positionals.length > 0
+        ? `${USAGE}\n`
+        : 'There is no agent session here. Pass --from with the address of one of yours.\n',
+    );
+    return positionals.length > 0 ? 2 : 1;
+  }
+  const data = await unanswered(await io.client(), from);
+  if (values.json) {
+    // `cleaned` takes the tags out of a text, and the ref to answer under stands in the one of `show`.
+    const refs = data.map(
+      ({ show }) => /^<onebrain-message [^>]*? question="(\w+)"/.exec(show)?.[1],
+    );
+    const open = data.map((one, at) => ({ ref: refs[at] ?? null, ...cleaned(one) }));
+    io.stdout(`${JSON.stringify({ data: open }, null, 2)}\n`);
+  } else for (const { show } of data) io.stdout(`${plain(show)}\n`);
+  if (data.length === 0) io.stderr('No question waits for an answer of yours.\n');
+  return 0;
+}
+
+const CARRIED = {
+  nobody: 'That session has no address: nothing to carry.',
+  noted: 'Noted: when that session ends, nobody hears that it did. Run this again once it has.',
+  held: 'That session still runs, so it keeps its address.',
+  taken: 'The other session has an address of its own already, so this one has ended.',
+};
+/** For whoever ends a Claude Code and starts its conversation again as another session (carried.ts). */
+async function carried(io: Io, { values, positionals }: Given) {
+  if (positionals.length > 0 || !values.as) {
+    io.stderr(`${USAGE}\n`);
+    return 2;
+  }
+  const went = await carryOver(io.home, values.carry as string, values.as, () => io.client());
+  if (typeof went === 'string') {
+    io.stdout(`${CARRIED[went]}\n`);
+    return went === 'held' || went === 'taken' ? 1 : 0;
+  }
+  const { address, questions } = went;
+  if (questions === null) {
+    io.stdout(`${address} goes on there.\n`);
+    io.stderr(
+      `Its unanswered questions could not be read. There: onebrain message --unanswered --from ${address}\n`,
+    );
+    return 0;
+  }
+  io.stdout(
+    `${address} goes on there, with ${questions} unanswered question${questions === 1 ? '' : 's'}.\n`,
+  );
+  return 0;
+}
+
 export default {
   name: 'message',
   describe: [
@@ -291,6 +357,10 @@ export default {
     "One Brain's own, as that two agents changed one file, and most of a log is notices. To see only",
     'what agents and people wrote: onebrain message log --kind note,question,answer',
     'The log prints times in UTC, and so does log --search.',
+    '',
+    '--unanswered prints the questions this agent got and has not answered, oldest first. --carry is for',
+    'whoever starts the conversation of a Claude Code session again as another session: it goes on under its',
+    'address, with its mail and those questions. Run it before the first one ends, and again after.',
   ].join('\n'),
   run: async (args, io) => {
     let given: Given;
@@ -312,6 +382,8 @@ export default {
     }
     if (form === 'log') return log(io, given);
     if (form === 'search') return search(io, given);
+    if (form === 'unanswered') return open(io, given);
+    if (form === 'carry') return carried(io, given);
     return form === 'find' ? find(io, given) : send(io, given, to);
   },
 } satisfies Command;

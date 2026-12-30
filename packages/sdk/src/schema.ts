@@ -1129,6 +1129,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/agent-messages/unanswered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The questions a session of the caller got and has not answered, oldest first, at most 100, with those of its sub-agents that ended. For an agent that goes on after it was stopped: each is handed out once by agent-messages/waiting and never again. It changes nothing. 404 while the workspace's agentMessages is off. */
+        get: operations["listUnansweredAgentMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/agent-messages/received": {
         parameters: {
             query?: never;
@@ -2013,6 +2030,788 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/coding-agents/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What a new chat may pick from: harnesses, models, accounts, repositories and servers. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Which server and which account a start would take, and why. It starts nothing. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsPick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Every server: its health, CPU, memory, disk, agents, free slots, repositories, harnesses and accounts. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsServers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The accounts the agents run under, where each is signed in, and how much of each is used. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsAccounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The branches of a repository. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsBranches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The worktrees of a repository a chat can start in. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsWorktrees"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The chats, the one that changed last first. Filter them, and page through them. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/needs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What needs you: chats that wait or failed. With agents:admin also open questions and terminals. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsNeeds"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description One chat: its state, server, account, model, worktree and pull requests, and its children. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsGet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A snapshot of a thread: its messages, open requests and children, with a cursor for agent_events. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What happened in a thread after a cursor. It can wait for the next thing to happen. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsEvents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/tool_output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description All that a tool call was given or gave back, in pages. An event has only the start of it. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsToolOutput"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What the runner, the adapter or the session wrote down, in pages, without secrets. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsLogs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What a chat changed: the whole of it or one turn, every file or one. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsDiff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A chat and everything under it, with the sub-agents its vendor's own tool started. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsTree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Waits until a chat, any child of it or all of them are done or need somebody. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsWait"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The tokens, context and cost of a chat, a turn or a tree, or how much of the accounts is used. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsUsage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A chat's share page: its address and its files, or the text of one file. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/page_answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The questions on a chat's share page, and what each is answered with: open, staged or sent. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsPageAnswers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/screen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What a chat's terminal shows now, as text. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsScreen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The skills an agent can be given, by source, server, repository, harness or words. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsSkills"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description One skill: what it is, the text of its SKILL.md or of another file, and its files. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsSkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What the / menu of a chat has: its harness's commands and the skills, and which can run now. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsCommands"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Start a coding agent on one of our servers. Pass an idempotency_key: a second try then starts no second agent. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/subagent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Start a sub-agent of a chat, on the same server or another. It may do no more than its parent. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsSubagent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Send a chat a message: after the turn that runs, or into it. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Send a message that still waits in a chat now, which ends the turn that runs, or take it out. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsWaiting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/skill_invoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Run a skill in a chat that runs, as picking it in the / menu does, or attach it for later. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsSkillInvoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/command_run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Run a command of a chat's harness, like compact or model. agent_commands lists them. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsCommandRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Answer a question or an approval of a chat. It takes one answer only. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/page_answer_stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stage an answer to a question on a chat's share page, or change one that went. It goes with agent_page_answer_send, or in 5 minutes. An agent in a chat may not. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsPageAnswerStage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/page_answer_send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Send every staged answer of a chat's share page together, with its notes. An agent in a chat may not. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsPageAnswerSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Press keys in a chat's terminal, for a dialog that is no question. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/interrupt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description End the turn that runs. The agent stays, and takes the next message. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsInterrupt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description End an agent and everything under it. agent_resume brings it back. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Bring back an agent that ended, with its session. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsResume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/configure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change a chat's title, model, effort or mode, or the limits of the agents under it. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsConfigure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Open a side chat that knows what the chat knows, in the same worktree. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsFork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Let a chat go on under another account, as when its own is used up. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsHandoff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Mark a chat as read up to an event. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsSeen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Put a chat away as settled, or take it back. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsSettle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/server_manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Add or remove a server, turn it on or off, drain it, or say how many agents it takes. Needs the agents:admin scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsServerManage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/account_manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sign an account in on a server, check whether it is signed in, or remove it. Needs the agents:admin scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsAccountManage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Whether a chat whose account is used up goes on under another by itself: read it or set it. Needs the agents:admin scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsLimits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The addresses that are called when something happens in a chat: list, set, remove or test them. Needs the agents:admin scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsWebhooks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What happens in a chat of the coding agents, as server-sent events that go on until the reader leaves. `event` is an event's type, `data` the event as codingAgentsEvents gives it, and `id` the cursor after it: a reader that comes back with it as Last-Event-ID, or as `cursor`, gets everything after it once. Without either, the first event is a `snapshot`, the answer of codingAgentsRead. Three more events are the stream's own. `stale_cursor`: the cursor is no good, and the stream ends; open it without one. `missing`: the chats under this one whose server does not answer, and an empty list once all do. `unavailable`: the coding agents do not answer, and the stream goes on once they do. A comment every 25 seconds keeps it open. It ends within a minute after its key is revoked or loses the scope. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        get: operations["codingAgentsStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/context": {
         parameters: {
             query?: never;
@@ -2172,7 +2971,7 @@ export interface components {
                  * @description On 409 forgotten: the forgotten memory the save matches
                  */
                 forgottenId?: string;
-                /** @description On 409 already_known: the file that already says it */
+                /** @description On 409 already_known: the file that already says it. A key without the read scope gets the code and the message only */
                 duplicateOf?: {
                     /** @enum {string} */
                     kind: "file";
@@ -3193,7 +3992,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             keyId: string;
-            scopes: ("read" | "write" | "remember")[];
+            scopes: ("read" | "write" | "remember" | "agents:read" | "agents:control" | "agents:admin")[];
             pathPrefix: string | null;
             /** Format: date-time */
             expiresAt: string | null;
@@ -3216,7 +4015,8 @@ export interface components {
             key: string;
         };
         CreateKeyBody: {
-            scopes?: ("read" | "write" | "remember")[];
+            /** @description Without it: read, write and remember. agents:read is for a key of an agent somebody owns, agents:control and agents:admin for a workspace admin's own agent */
+            scopes?: ("read" | "write" | "remember" | "agents:read" | "agents:control" | "agents:admin")[];
             pathPrefix?: string;
             /** Format: date-time */
             expiresAt?: string;
@@ -3307,6 +4107,8 @@ export interface components {
             state: "sent" | "checking";
             /** @description A question's short name, which its answer gives in replyTo */
             ref: string | null;
+            /** @description Only for an answer to an agent that has ended: it settled the question, and who can still be told */
+            note?: string;
         };
         SendAgentMessageBody: {
             /** @description The sender's own address */
@@ -3924,7 +4726,7 @@ export interface components {
             } | null;
             keys: {
                 keyId: string;
-                scopes: ("read" | "write" | "remember")[];
+                scopes: ("read" | "write" | "remember" | "agents:read" | "agents:control" | "agents:admin")[];
                 pathPrefix: string | null;
                 /** @enum {string} */
                 state: "active" | "expired" | "revoked" | "paused";
@@ -6168,7 +6970,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The node as it is now */
+            /** @description The node as it is now. A key without the read scope gets the tags and the description it sent, and every other stored field empty */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6815,7 +7617,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The file at its new version */
+            /** @description The file at its new version. A key without the read scope gets it with an empty body */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7228,7 +8030,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The same memory already existed */
+            /** @description The same memory already existed. A key without the read scope gets it with the text it sent, no source and no name but its own and its person's */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7688,7 +8490,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The retired memory and the correction that replaces it */
+            /** @description The retired memory and the correction that replaces it. A key without the read scope gets the retired memory with an empty text, no source and no name but its own and its person's, and of the replacement the correction it sent */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7969,7 +8771,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The restored memory */
+            /** @description The restored memory. A key without the read scope gets it with an empty text, no source and no name but its own and its person's */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13289,6 +14091,89 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["IncomingAgentMessage"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listUnansweredAgentMessages: {
+        parameters: {
+            query: {
+                session: string;
+            };
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The questions */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -19059,6 +19944,6592 @@ export interface operations {
                 headers: {
                     /** @description Seconds to wait */
                     "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsOptions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The harnesses, and what each can do */
+                        harnesses?: unknown;
+                        /** @description The models, with their efforts */
+                        models?: unknown;
+                        /** @description The accounts, with their use and their servers */
+                        accounts?: unknown;
+                        /** @description The servers, and whether each answered */
+                        boxes?: unknown;
+                        /** @description The repositories */
+                        repos?: unknown;
+                        /** @description What auto would take */
+                        auto?: unknown;
+                        /** @description When this was read, in epoch seconds */
+                        read_at?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsPick: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description claude, codex, grok, cursor or opencode */
+                    harness?: string;
+                    /** @description An account of agent_accounts, or auto: the one with the most use left */
+                    account?: string;
+                    /** @description A repository, by its name in agent_options */
+                    repo?: string;
+                    /** @description A server, by its name in agent_servers, or auto. A named one is never replaced but by a fallback */
+                    box?: string;
+                    /** @description The only servers auto and a fallback may take */
+                    allowed_boxes?: string[];
+                    /** @description Servers it must not run on */
+                    excluded_boxes?: string[];
+                    /**
+                     * @description When there is no free slot: fail (as without this), queue the start, or fallback to another of allowed_boxes
+                     * @enum {string}
+                     */
+                    on_capacity?: "fail" | "queue" | "fallback";
+                    /** @description A model, by its id in agent_options */
+                    model?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The server and the reason */
+                        box?: unknown;
+                        /** @description The account, the reason and the next best */
+                        account?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsServers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description This server alone */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The servers */
+                        servers?: unknown;
+                        /** @description When this was read, in epoch seconds */
+                        read_at?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsAccounts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The vendors */
+                        providers?: unknown;
+                        /** @description The accounts, with their sign-ins and their use */
+                        accounts?: unknown;
+                        /** @description Whether you may change them */
+                        can_act?: unknown;
+                        /** @description When this was read, in epoch seconds */
+                        read_at?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsBranches: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A repository, by its name in agent_options */
+                    repo: string;
+                    /** @description A server, by its name in agent_servers. Without one: every server */
+                    box?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description Each with its name and its age in days */
+                        branches?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsWorktrees: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A repository, by its name in agent_options */
+                    repo: string;
+                    /** @description A server, by its name in agent_servers. Without one: every server */
+                    box?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The worktrees, the one used last first */
+                        worktrees?: unknown;
+                        /** @description The servers that did not answer, and why */
+                        errors?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsList: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description This chat and everything under it */
+                    root?: string;
+                    /** @description starting, queued, idle, busy, waiting_approval, waiting_question, waiting_dialog, unreachable, error or ended */
+                    state?: string;
+                    /**
+                     * @description Only those that wait, as in agent_needs
+                     * @enum {string}
+                     */
+                    needs_kind?: "decision" | "work" | "limit";
+                    /** @description Only those you started */
+                    mine?: boolean;
+                    /** @description A repository, by its name in agent_options */
+                    repo?: string;
+                    /** @description A server, by its name in agent_servers. Without one: every server */
+                    box?: string;
+                    /** @description How many at most */
+                    limit?: number;
+                    /** @description Where to go on: `next` of the answer before */
+                    cursor?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chats */
+                        chats?: unknown;
+                        /** @description The cursor of the next page */
+                        next?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsNeeds: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description An answer, a task, or a stop at a usage limit
+                     * @enum {string}
+                     */
+                    kind?: "decision" | "work" | "limit";
+                    /** @description Also those older than a day */
+                    older?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description Whose list it is: yours */
+                        person?: unknown;
+                        /** @description Whether it has more than the chats */
+                        whole?: unknown;
+                        /** @description How many of each kind: new, and older than a day, also when those are left out */
+                        counts?: unknown;
+                        /** @description The items, decisions first, each the longest waiting first */
+                        items?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsGet: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                        /** @description The chats under it */
+                        children?: unknown;
+                        /** @description The pull requests of its branch */
+                        pull_requests?: unknown;
+                        /** @description When GitHub was last asked, and why it did not answer */
+                        pull_requests_read?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsRead: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description How many messages, the newest */
+                    messages?: number;
+                    /** @description Only the messages before this one: `before` of the answer before */
+                    before?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                        /** @description The messages, as events, the oldest first. Each has its chat as `chat_id` */
+                        messages?: unknown;
+                        /** @description What waits for an answer, that of a child too. Each has its chat as `chat_id` */
+                        requests?: unknown;
+                        /** @description The chats under it */
+                        children?: unknown;
+                        /** @description Where agent_events goes on from */
+                        cursor?: unknown;
+                        /** @description Where the messages before these are, null at the start */
+                        before?: unknown;
+                        /** @description Only when a server did not answer: its chats, by `chat_id`, and why */
+                        missing?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description Where to go on from: `cursor` of agent_read or of the answer before */
+                    cursor?: string;
+                    /** @description Or the number of an event of this chat, for those after it. Not with cursor */
+                    since?: number;
+                    /** @description How many at most */
+                    limit?: number;
+                    /** @description Seconds to wait for a first one, 25 at most */
+                    wait?: number;
+                    /** @description Only these types, with commas between, like text,tool.end */
+                    types?: string;
+                    /** @description With those of its sub-agents */
+                    descendants?: boolean;
+                    /** @description With a cursor for each event, to go on from right after it */
+                    cursors?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The events, the oldest first. Each has its chat as `chat_id` */
+                        events?: unknown;
+                        /** @description Where to go on from */
+                        cursor?: unknown;
+                        /** @description When asked for: as many as `events`, each right after its event */
+                        cursors?: unknown;
+                        /** @description Whether there are more now */
+                        more?: unknown;
+                        /** @description The state of the chat now */
+                        state?: unknown;
+                        /** @description Only when a server did not answer: its chats, by `chat_id`, and why */
+                        missing?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsToolOutput: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The tool call, by the id its events have */
+                    item: string;
+                    /**
+                     * @description output, as without this
+                     * @enum {string}
+                     */
+                    side?: "input" | "output";
+                    /** @description Where to go on: `next` of the answer before. 0 is the start */
+                    offset?: number;
+                    /** @description How much at most */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The tool call */
+                        item?: unknown;
+                        /** @description input or output */
+                        side?: unknown;
+                        /** @description This page, without the lines that look like a secret */
+                        text?: unknown;
+                        /** @description Where this page starts */
+                        offset?: unknown;
+                        /** @description Where the next page starts, null at the end */
+                        next?: unknown;
+                        /** @description The characters there are */
+                        size?: unknown;
+                        /** @description Whether everything was kept */
+                        whole?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsLogs: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /**
+                     * @description runner, as without this
+                     * @enum {string}
+                     */
+                    source?: "runner" | "adapter" | "session";
+                    /** @description Where to go on: `next` of the answer before. 0 is the start */
+                    offset?: number;
+                    /** @description How much at most */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description Whose log this is */
+                        source?: unknown;
+                        /** @description The lines */
+                        lines?: unknown;
+                        /** @description Where the next page starts, null at the end */
+                        next?: unknown;
+                        /** @description Whether there is such a log */
+                        available?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsDiff: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description What this turn changed, and not the whole chat */
+                    turn?: number;
+                    /** @description This file or folder alone, as `stat` names it */
+                    path?: string;
+                    /** @description Where to go on: `next` of the answer before. 0 is the start */
+                    offset?: number;
+                    /** @description How much at most */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The commit it is compared with */
+                        base?: unknown;
+                        /** @description The files, with the lines added and removed */
+                        stat?: unknown;
+                        /** @description The patch, or this page of it */
+                        patch?: unknown;
+                        /** @description Whether there is more */
+                        truncated?: unknown;
+                        /** @description Where the next page starts, null at the end */
+                        next?: unknown;
+                        /** @description The turn */
+                        turn?: unknown;
+                        /** @description The turns that can be asked for */
+                        turns?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsTree: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The first chat of its tree, as a node with its children. A sub-agent of the vendor has no id */
+                        root?: unknown;
+                        /** @description The chats whose server did not answer, each with why */
+                        missing?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsWait: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /**
+                     * @description turn, as without this: the turn of the chat itself
+                     * @enum {string}
+                     */
+                    for?: "turn" | "any_child" | "all_children";
+                    /** @description Seconds to wait, 45 at most. Call again to go on waiting */
+                    timeout?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description false: nothing happened in time, so ask again */
+                        done?: unknown;
+                        /** @description Each with its state, why its turn ended, its last text and what waits for an answer */
+                        chats?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsUsage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id?: string;
+                    /** @description This turn alone */
+                    turn?: number;
+                    /** @description With the sum of the chat and its sub-agents */
+                    tree?: boolean;
+                    /**
+                     * @description Not a chat's use but that of the plans: every account, or one with its history
+                     * @enum {string}
+                     */
+                    action?: "accounts" | "account";
+                    /** @description With account: its harness */
+                    harness?: string;
+                    /** @description With account: its name */
+                    account?: string;
+                    /**
+                     * @description With accounts or account: how far back
+                     * @enum {string}
+                     */
+                    range?: "24h" | "7d" | "30d";
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The whole chat. Each figure says if it is reported, estimated or unavailable */
+                        thread?: unknown;
+                        /** @description Each turn */
+                        turns?: unknown;
+                        /** @description The sum with its sub-agents */
+                        tree?: unknown;
+                        /** @description Its sub-agents */
+                        children?: unknown;
+                        /** @description What the cost is in */
+                        currency?: unknown;
+                        /** @description The accounts, with what is used */
+                        accounts?: unknown;
+                        /** @description The history of one account */
+                        samples?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsShare: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The text of this file, by its path in `files` */
+                    file?: string;
+                    /** @description Where to go on: `next` of the answer before. 0 is the start */
+                    offset?: number;
+                    /** @description How much at most */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The address, null without a share page */
+                        url?: unknown;
+                        /** @description Its files: path, kind and when each changed */
+                        files?: unknown;
+                        /** @description With file: its path */
+                        file?: unknown;
+                        /** @description With file: its text from offset on */
+                        text?: unknown;
+                        /** @description Where this starts */
+                        offset?: unknown;
+                        /** @description The offset of the next page, null at the end */
+                        next?: unknown;
+                        /** @description How long all of it is */
+                        size?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsPageAnswers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The questions: id, question, options, state and answer. `id` is what a stage takes */
+                        questions?: unknown;
+                        /** @description How many there are */
+                        total?: unknown;
+                        /** @description How many have an answer, staged or sent */
+                        answered?: unknown;
+                        /** @description How many answers wait to be sent */
+                        staged?: unknown;
+                        /** @description The seconds until the staged ones go by themselves. null: none waits */
+                        goes_out_in?: unknown;
+                        /** @description The server the page is on */
+                        box?: unknown;
+                        /** @description The folder of the page */
+                        folder?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsScreen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The screen */
+                        text?: unknown;
+                        /** @description Which window it is */
+                        window?: unknown;
+                        /** @description When, in epoch seconds */
+                        at?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsSkills: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Where they come from
+                     * @enum {string}
+                     */
+                    source?: "ken-plugins" | "onebrain" | "repo";
+                    /** @description Those that are on this server */
+                    server?: string;
+                    /** @description A repository, by its name in agent_options */
+                    repo?: string;
+                    /** @description Those this harness loads by itself */
+                    harness?: string;
+                    /** @description Words of the name or the description */
+                    q?: string;
+                    /** @description How many at most */
+                    limit?: number;
+                    /** @description Where to go on: `next` of the answer before */
+                    cursor?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The skills, by id */
+                        skills?: unknown;
+                        /** @description The cursor of the next page */
+                        next?: unknown;
+                        /** @description What could not be read */
+                        errors?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsSkill: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The skill, by its id, or by its name when one skill has it */
+                    id: string;
+                    /** @description This file of it, and not SKILL.md */
+                    file?: string;
+                    /** @description This version */
+                    version?: string;
+                    /** @description As it is on this server */
+                    server?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description Its id */
+                        id?: unknown;
+                        /** @description Its name */
+                        name?: unknown;
+                        /** @description What it is for */
+                        description?: unknown;
+                        /** @description Where it comes from */
+                        source?: unknown;
+                        /** @description Its version */
+                        version?: unknown;
+                        /** @description The server it was read on */
+                        server?: unknown;
+                        /** @description Its files */
+                        files?: unknown;
+                        /** @description The file asked for, with its text */
+                        file?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsCommands: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description Words of the name or of what it does */
+                    q?: string;
+                    /**
+                     * @description These alone
+                     * @enum {string}
+                     */
+                    kind?: "commands" | "skills";
+                    /** @description Of each only its name, whether it can run, and why not */
+                    brief?: boolean;
+                    /** @description How many at most */
+                    limit?: number;
+                    /** @description Where to go on: `next` of the answer before */
+                    cursor?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The harness of the chat */
+                        harness?: unknown;
+                        /** @description Its version */
+                        version?: unknown;
+                        /** @description Its commands, for agent_command_run: what each takes, `can` for whether it can run, `why` when it cannot or has to wait for its turn, and `needs` */
+                        commands?: unknown;
+                        /** @description The skills, for agent_skill_invoke, with the same fields and an id */
+                        skills?: unknown;
+                        /** @description What you ran last in any chat, by name or skill id, the newest first */
+                        recent?: unknown;
+                        /** @description The cursor of the next page, null at the end */
+                        next?: unknown;
+                        /** @description What could not be read, and why */
+                        errors?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsCreate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description What the agent is to do. Only with a skill to invoke, or with files, can it be left out */
+                    prompt?: string;
+                    /** @description claude, codex, grok, cursor or opencode */
+                    harness?: string;
+                    /** @description An account of agent_accounts, or auto: the one with the most use left */
+                    account?: string;
+                    /** @description A repository, by its name in agent_options */
+                    repo?: string;
+                    /** @description A server, by its name in agent_servers, or auto. A named one is never replaced but by a fallback */
+                    box?: string;
+                    /** @description The only servers auto and a fallback may take */
+                    allowed_boxes?: string[];
+                    /** @description Servers it must not run on */
+                    excluded_boxes?: string[];
+                    /**
+                     * @description When there is no free slot: fail (as without this), queue the start, or fallback to another of allowed_boxes
+                     * @enum {string}
+                     */
+                    on_capacity?: "fail" | "queue" | "fallback";
+                    /** @description A model, by its id in agent_options */
+                    model?: string;
+                    /** @description How hard the model thinks, one of those agent_options has for it */
+                    effort?: string;
+                    /**
+                     * @description auto asks a person before what needs one. bypass is full access: only with agents:admin
+                     * @enum {string}
+                     */
+                    mode?: "auto" | "bypass";
+                    /** @description A title. Without one it is made from the prompt */
+                    title?: string;
+                    /** @description The provider of the model, where a harness has several */
+                    provider?: string;
+                    /** @description The branch a new worktree is cut from */
+                    base?: string;
+                    /**
+                     * @description new: one of its own. existing: the one at cwd. shared: its parent's. none: no repository
+                     * @enum {string}
+                     */
+                    worktree?: "new" | "existing" | "shared" | "none";
+                    /** @description A name for a new worktree and its branch */
+                    worktree_name?: string;
+                    /** @description The folder of an existing worktree on the server */
+                    cwd?: string;
+                    /** @description Skills it gets, by their ids in agent_skills_list. One of them can be invoked */
+                    skills?: {
+                        /** @description Like ken-plugins:<plugin>:<skill>, onebrain:<path> or repo:<repo>:<skill> */
+                        id: string;
+                        /**
+                         * @description attach (as without this): it is there to use. invoke: run it at once
+                         * @enum {string}
+                         */
+                        mode?: "attach" | "invoke";
+                        /** @description What to run it with */
+                        args?: string;
+                        /** @description A version to pin */
+                        version?: string;
+                    }[];
+                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    files?: string[];
+                    /** @description A share page to go on with, or new */
+                    share?: string;
+                    /** @description The Linear issue it works on, like DEV-123 */
+                    linear?: string;
+                    /** @description Limits for it and everything under it. Without them there are none */
+                    limits?: {
+                        /** @description How deep sub-agents may start sub-agents. 0: no sub-agents */
+                        max_depth?: number;
+                        /** @description How many sub-agents may run at once */
+                        max_children?: number;
+                        /** @description How many tokens the whole tree may use */
+                        max_tokens?: number;
+                    };
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                        /** @description The server and the account it took, and why */
+                        picked?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsSubagent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat it belongs to, by its id */
+                    parent: string;
+                    /** @description What the agent is to do. Only with a skill to invoke, or with files, can it be left out */
+                    prompt?: string;
+                    /** @description claude, codex, grok, cursor or opencode */
+                    harness?: string;
+                    /** @description An account of agent_accounts, or auto: the one with the most use left */
+                    account?: string;
+                    /** @description A server, by its name in agent_servers, or auto. A named one is never replaced but by a fallback */
+                    box?: string;
+                    /** @description The only servers auto and a fallback may take */
+                    allowed_boxes?: string[];
+                    /** @description Servers it must not run on */
+                    excluded_boxes?: string[];
+                    /**
+                     * @description When there is no free slot: fail (as without this), queue the start, or fallback to another of allowed_boxes
+                     * @enum {string}
+                     */
+                    on_capacity?: "fail" | "queue" | "fallback";
+                    /** @description A model, by its id in agent_options */
+                    model?: string;
+                    /** @description How hard the model thinks, one of those agent_options has for it */
+                    effort?: string;
+                    /**
+                     * @description auto asks a person before what needs one. bypass is full access: only with agents:admin
+                     * @enum {string}
+                     */
+                    mode?: "auto" | "bypass";
+                    /** @description A title. Without one it is made from the prompt */
+                    title?: string;
+                    /** @description The provider of the model, where a harness has several */
+                    provider?: string;
+                    /**
+                     * @description new: one of its own. existing: the one at cwd. shared: its parent's. none: no repository
+                     * @enum {string}
+                     */
+                    worktree?: "new" | "existing" | "shared" | "none";
+                    /** @description A name for a new worktree and its branch */
+                    worktree_name?: string;
+                    /** @description The folder of an existing worktree on the server */
+                    cwd?: string;
+                    /** @description Skills it gets, by their ids in agent_skills_list. One of them can be invoked */
+                    skills?: {
+                        /** @description Like ken-plugins:<plugin>:<skill>, onebrain:<path> or repo:<repo>:<skill> */
+                        id: string;
+                        /**
+                         * @description attach (as without this): it is there to use. invoke: run it at once
+                         * @enum {string}
+                         */
+                        mode?: "attach" | "invoke";
+                        /** @description What to run it with */
+                        args?: string;
+                        /** @description A version to pin */
+                        version?: string;
+                    }[];
+                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    files?: string[];
+                    /** @description The Linear issue it works on, like DEV-123 */
+                    linear?: string;
+                    /** @description Leave it up after its answer */
+                    keep?: boolean;
+                    /** @description Seconds it may take */
+                    timeout?: number;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                        /** @description The server and the account it took, and why */
+                        picked?: unknown;
+                        /** @description On another server: what its parent has not pushed or committed, so it is not there */
+                        notice?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsSend: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The message */
+                    text: string;
+                    /**
+                     * @description queue, as without this: after the turn that runs. step: at its next step. steer: into it
+                     * @enum {string}
+                     */
+                    delivery?: "queue" | "step" | "steer";
+                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    files?: string[];
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said. `cmd` is the id of the message, for agent_waiting */
+                        done?: unknown;
+                        /** @description With files: the message as it went out */
+                        text?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsWaiting: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description Its id: `done.cmd` of agent_send, or `id` in the newest `queue` event */
+                    message: string;
+                    /**
+                     * @description now also says no to a question that is open
+                     * @enum {string}
+                     */
+                    do: "now" | "remove";
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said: it took the command */
+                        done?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsSkillInvoke: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The skill, by its id, or by its name when one skill has it */
+                    skill: string;
+                    /**
+                     * @description invoke, as without this: run it now
+                     * @enum {string}
+                     */
+                    mode?: "invoke" | "attach";
+                    /** @description What to run it with */
+                    args?: string;
+                    /** @description This version */
+                    version?: string;
+                    /**
+                     * @description queue, as without this: after the turn that runs. steer: into it
+                     * @enum {string}
+                     */
+                    delivery?: "queue" | "steer";
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said: it took the command */
+                        done?: unknown;
+                        /** @description The skill it got, by its id, name and version */
+                        skill?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsCommandRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The command, by its name in agent_commands */
+                    name: string;
+                    /** @description What to run it with, like the model for model */
+                    args?: string;
+                    /**
+                     * @description Either way it goes between two turns
+                     * @enum {string}
+                     */
+                    delivery?: "queue" | "steer";
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description false: it did not work, and `result` says why */
+                        done?: unknown;
+                        /** @description The command, by its name */
+                        command?: unknown;
+                        /** @description harness: its own CLI ran it. one_brain: One Brain did what it stands for */
+                        how?: unknown;
+                        /** @description What it said, as `text`, or null */
+                        result?: unknown;
+                        /** @description true: no result yet. It comes as the event command.result */
+                        waits?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsAnswer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The request, by the id its event has */
+                    request: string;
+                    /** @description For a request of a chat under this one: the `chat_id` it has */
+                    chat_id?: string;
+                    /** @description For an approval: the id of the option */
+                    option?: string;
+                    /** @description For questions: by the id of each, the ids of the options or your own words */
+                    answers?: {
+                        [key: string]: string[];
+                    };
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said: it took the command */
+                        done?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsPageAnswerStage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The question, by its id in agent_page_answers */
+                    question: string;
+                    /** @description The values of the options. One, unless the question takes several */
+                    options?: string[];
+                    /** @description Your own words, where an option has own_words */
+                    other?: string;
+                    /** @description A note that goes with the answer. It replaces the one that is staged */
+                    note?: string;
+                    /** @description Skip the question: the agent goes with its recommendation */
+                    skip?: boolean;
+                    /** @description Take back what is staged. What went before stays */
+                    clear?: boolean;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The questions, each with what it is answered with now */
+                        questions?: unknown;
+                        /** @description How many answers wait to be sent */
+                        staged?: unknown;
+                        /** @description The seconds until they go by themselves */
+                        goes_out_in?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsPageAnswerSend: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description Whether something went */
+                        sent?: unknown;
+                        /** @description How many answers went */
+                        answers?: unknown;
+                        /** @description Whether an agent has them, waits for them, or none listens */
+                        delivery?: unknown;
+                        /** @description Why nobody reads them soon, when that is so */
+                        warning?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsKeys: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description Names of keys as tmux has them, like 1, Enter or Escape */
+                    keys: string[];
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said: it took the command */
+                        done?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsInterrupt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description With everything under it, not this one alone */
+                    tree?: boolean;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said: it took the command */
+                        done?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsStop: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description This one alone, and nothing under it */
+                    only?: boolean;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said: it took the command */
+                        done?: unknown;
+                        /** @description The chats it was about: id, server, state, and why one did not end */
+                        chats?: unknown;
+                        /** @description The chats of a server that did not answer, each with why. They may still run */
+                        pending?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsResume: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                        /** @description An answer that waited for it and went to it now */
+                        sent?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsConfigure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description Its new title */
+                    title?: string;
+                    /** @description Only those named change. null takes a limit away */
+                    limits?: {
+                        /** @description How deep sub-agents may start sub-agents. 0: no sub-agents */
+                        max_depth?: number | null;
+                        /** @description How many sub-agents may run at once */
+                        max_children?: number | null;
+                        /** @description How many tokens the whole tree may use */
+                        max_tokens?: number | null;
+                    };
+                    /** @description A model, by its id in agent_options */
+                    model?: string;
+                    /** @description How hard the model thinks, one of those agent_options has for it */
+                    effort?: string;
+                    /**
+                     * @description auto asks a person before what needs one. bypass is full access: only with agents:admin
+                     * @enum {string}
+                     */
+                    mode?: "auto" | "bypass";
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What changed, by its name */
+                        took?: unknown;
+                        /** @description What did not, each with why. The rest changed all the same */
+                        refused?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsFork: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The first message of the side chat */
+                    prompt: string;
+                    /** @description A title */
+                    title?: string;
+                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    files?: string[];
+                    /** @description A model, by its id in agent_options */
+                    model?: string;
+                    /** @description How hard the model thinks, one of those agent_options has for it */
+                    effort?: string;
+                    /**
+                     * @description auto asks a person before what needs one. bypass is full access: only with agents:admin
+                     * @enum {string}
+                     */
+                    mode?: "auto" | "bypass";
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsHandoff: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description This account, or auto as without this */
+                    account?: string;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                        /** @description From which account to which, and why */
+                        handoff?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsSeen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description The number of the last event you read */
+                    seq: number;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsSettle: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description true: settled. false: open again */
+                    settled: boolean;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The chat */
+                        chat?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsServerManage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description What to do with it
+                     * @enum {string}
+                     */
+                    action: "add" | "set" | "remove";
+                    /** @description The server, by its name */
+                    name: string;
+                    /** @description With add: how ssh reaches it */
+                    ssh?: string;
+                    /** @description false: it takes no new agent, and those on it go on */
+                    enabled?: boolean;
+                    /** @description true: the same, for a server on its way out or back */
+                    draining?: boolean;
+                    /** @description How many agents it takes at once. null: no limit */
+                    max_agents?: number | null;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsAccountManage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description login starts a sign-in, login_read shows it, login_input types into it, login_cancel ends it
+                     * @enum {string}
+                     */
+                    action: "login" | "login_read" | "login_input" | "login_cancel" | "check" | "remove";
+                    /** @description With login, check and remove: claude, codex, grok, cursor or opencode */
+                    harness?: string;
+                    /** @description With login, check and remove: the account */
+                    account?: string;
+                    /** @description The server, by its name */
+                    server?: string;
+                    /** @description With login_read, login_input and login_cancel: the sign-in, by its id */
+                    id?: string;
+                    /** @description With login_input: what to type */
+                    text?: string;
+                    /** @description With login: also when it is signed in there */
+                    again?: boolean;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description Whether it is signed in */
+                        state?: unknown;
+                        /** @description The server */
+                        server?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsLimits: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Read it or set it
+                     * @enum {string}
+                     */
+                    action: "get" | "set";
+                    /** @description With set: true for by itself */
+                    auto?: boolean;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description Whether it does */
+                        auto?: unknown;
+                        /** @description The servers that were not told, and why */
+                        boxes?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsWebhooks: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description What to do
+                     * @enum {string}
+                     */
+                    action: "list" | "set" | "remove" | "test";
+                    /** @description With set, remove and test: the webhook, by its id. set without one makes one */
+                    id?: string;
+                    /** @description With set: a public https address */
+                    url?: string;
+                    /** @description With set: what it is called for */
+                    events?: ("turn.completed" | "approval.requested" | "question.requested" | "agent.error" | "pr.updated")[];
+                    /** @description With set: only this chat and those under it. null: no longer */
+                    root?: string | null;
+                    /** @description With set, not with root: only the chats of this repository. null: no longer */
+                    repo?: string | null;
+                    /** @description With set. false: it is not called, and is not told later what happened meanwhile */
+                    on?: boolean;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The webhooks, each with its last deliveries */
+                        webhooks?: unknown;
+                        /** @description With a new one: its secret, shown this once */
+                        secret?: unknown;
+                        /** @description With test: how the call went, as id, status and error */
+                        delivery?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    codingAgentsStream: {
+        parameters: {
+            query?: {
+                /** @description Where to go on from: `cursor` of an answer, or the `id` of an event here */
+                cursor?: string;
+                /** @description Only these types, with commas between, like text,tool.end */
+                types?: string;
+                descendants?: boolean;
+            };
+            header?: {
+                /** @description The `id` of the last event a reader got, as a browser sends it. Before `cursor` */
+                "last-event-id"?: string;
+                /** @description The chat this call comes from, by its id, when an agent in one makes it */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                /** @description The chat, by its id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stream. It stays open */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

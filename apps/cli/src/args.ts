@@ -1,11 +1,18 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-/** Takes the global `--workspace <slug>` / `--workspace=<slug>` flag out of `argv`. */
+/** `args` without `--` and what stands behind it: those are words, also where they look like a flag. */
+export function beforeWords(args: string[]): string[] {
+  const at = args.indexOf('--');
+  return at < 0 ? args : args.slice(0, at);
+}
+
+/** Takes the global `--workspace <slug>` / `--workspace=<slug>` flag out of `argv`, up to a `--`. */
 export function splitGlobalFlags(argv: string[]): { args: string[]; workspace: string | null } {
   const args: string[] = [];
   let workspace: string | null = null;
-  for (let i = 0; i < argv.length; i++) {
+  const flags = beforeWords(argv).length;
+  for (let i = 0; i < flags; i++) {
     const arg = argv[i] as string;
     if (arg === '--workspace') {
       workspace = argv[++i] ?? null;
@@ -15,7 +22,7 @@ export function splitGlobalFlags(argv: string[]): { args: string[]; workspace: s
       args.push(arg);
     }
   }
-  return { args, workspace };
+  return { args: [...args, ...argv.slice(flags)], workspace };
 }
 
 /**

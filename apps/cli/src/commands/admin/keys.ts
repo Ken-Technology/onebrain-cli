@@ -3,22 +3,43 @@ import { ApiError, CliError, type Io, unwrap } from '../../client.ts';
 import { findAgent, pick, table, usage } from './shared.ts';
 
 const USAGE = `Usage: onebrain admin keys list <agent> [--json]
-       onebrain admin keys create <agent> [--scope read|write|remember]... [--path-prefix <path>] [--expires <ISO date>]
+       onebrain admin keys create <agent> [--scope <scope>]... [--path-prefix <path>] [--expires <ISO date>]
        onebrain admin keys revoke <agent> <key id>
        onebrain admin keys resume <agent> <key id>
+
+Scopes, any number of them:
+  read             Search and read files, skills and memories
+  write            Change files and skills
+  remember         Save memories and sessions
+  agents:read      See coding agents
+  agents:control   Start and steer coding agents
+  agents:admin     Manage servers, accounts and full access
+Without --scope a key gets read, write and remember. The agents: scopes are for a key of an agent
+somebody owns, and only a workspace admin can give agents:control and agents:admin.
 
 Only the agent's owner can create its keys. An admin can list and revoke any agent's keys, and
 resume a key that was paused after large deletions. The last column of the list is when a key was
 paused.`;
 
-const SCOPES = ['read', 'write', 'remember'] as const;
+const SCOPES = [
+  'read',
+  'write',
+  'remember',
+  'agents:read',
+  'agents:control',
+  'agents:admin',
+] as const;
 
-/** Says who may mint keys when the API answers 403, then lets the error through. */
-async function hintOn403<T>(io: Io, call: () => Promise<T>): Promise<T> {
+/**
+ * Says who may mint keys when the API answers 403, then lets the error through. Not when a scope over
+ * the coding agents was asked for: a refusal may be about that one, and its own message says which.
+ */
+async function hintOn403<T>(io: Io, scopes: string[], call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
-    if (error instanceof ApiError && error.status === 403) {
+    const overAgents = scopes.some((scope) => scope.startsWith('agents:'));
+    if (error instanceof ApiError && error.status === 403 && !overAgents) {
       io.stderr("Only the agent's owner can create its keys.\n");
     }
     throw error;
@@ -76,7 +97,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     }
     const { api, workspace } = await io.client();
     const agent = await findAgent(api, workspace, agentName);
-    const created = await hintOn403(io, async () =>
+    const created = await hintOn403(io, scopes, async () =>
       unwrap(
         await api.POST('/v1/workspaces/{workspace}/agents/{id}/keys', {
           params: { path: { workspace, id: agent.id } },

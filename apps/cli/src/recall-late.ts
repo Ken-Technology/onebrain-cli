@@ -2,7 +2,7 @@ import { linkSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir, ensureConfigDir, readText } from './config.ts';
 import { writePrivate } from './device.ts';
-import { oneLine } from './hook.ts';
+import { BY_RULE, oneLine } from './hook.ts';
 
 // A server that hangs, or a network too slow for it, held every prompt for the whole 1.5 seconds and
 // then said nothing, for as long as it lasted (DEV-35560). So a recall that ran out of time is noted,
@@ -36,7 +36,6 @@ const PLACE_MS = UNWAITED_ENDS_MS + 1_000;
 /** In the hook's environment: `always` and every prompt asks and waits, and nothing is noted. */
 const WAIT = 'ONEBRAIN_RECALL_WAIT';
 const ALWAYS = ['always', '1', 'true', 'yes', 'on'];
-const BY_RULE = ['', 'auto', '0', 'false', 'no', 'off'];
 /**
  * In the environment of the recall that nobody waits for: it asks, whatever is noted, and starts no
  * other. Its value is the mark of the place it holds.

@@ -217,6 +217,39 @@ describe('a hook is gone in time, with exit code 0', () => {
     await bothEnd(() => ({ ...how(servers.ok), stdin: 'open' }));
   });
 
+  it('still fails open when a 503 asks it to send again in three seconds', async () => {
+    let requests = 0;
+    const unavailable = await new Promise<ReturnType<typeof createServer>>((resolve) => {
+      const server = createServer((_req, res) => {
+        requests += 1;
+        res.writeHead(503, {
+          'Content-Type': 'application/json',
+          'Retry-After': '3',
+        });
+        res.end(
+          JSON.stringify({
+            error: {
+              code: 'busy',
+              message:
+                'The database cannot be reached right now. Send the request again in a few seconds.',
+              retryAfterSeconds: 3,
+            },
+          }),
+        );
+      }).listen(0, '127.0.0.1', () => resolve(server));
+    });
+    const url = `http://127.0.0.1:${(unavailable.address() as AddressInfo).port}`;
+    try {
+      await bothEnd(() => ({ env: known(url) }));
+      await bothEnd(() => ({ env: firstUse(url) }));
+    } finally {
+      unavailable.closeAllConnections();
+      await new Promise<void>((resolve) => unavailable.close(() => resolve()));
+    }
+    // Known workspace: the two command calls. Unknown workspace: only the two /me lookups.
+    expect(requests).toBe(4);
+  });
+
   it('with a proxy that hangs', async () => {
     const proxy = { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: `http://${servers.mute}` };
     await bothEnd(() => ({ env: { ...known('https://brain.test'), ...proxy } }));

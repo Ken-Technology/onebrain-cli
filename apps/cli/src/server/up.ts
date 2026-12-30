@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
@@ -10,7 +10,15 @@ import { SELF } from './dir.ts';
 import { composeIn, docker, lastLines, must, noAnswer, type Run } from './docker.ts';
 import { type Found, lastLook } from './last-look.ts';
 import { type Lock, mustBeAlone, takeLock } from './lock.ts';
-import { orchestration, orchestrationAddress, orchestrationImage } from './orchestration.ts';
+import {
+  adminIn,
+  isName,
+  NO_ADMIN,
+  orchestration,
+  orchestrationAddress,
+  orchestrationImage,
+  type Setup,
+} from './orchestration.ts';
 import { program } from './program.ts';
 import { createSecrets, readSecrets } from './secrets.ts';
 import {
@@ -187,13 +195,14 @@ const MODEL_READY =
   "fetch('http://127.0.0.1:8788/embed', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.WORKER_EMBED_TOKEN }, body: JSON.stringify({ text: 'ready', kind: 'query' }) }).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))";
 
 /** Runs a script of the server image once, beside the services. No argument may be a secret. */
-export const once = (compose: Run, service: string, script: string, ...args: string[]) =>
-  must(
-    compose(
-      ...['run', '--rm', '--no-deps', '--no-TTY', '--workdir', '/app/packages', service],
-      ...['node', `domain/src/${script}`, ...args],
-    ),
+const script = (compose: Run, service: string, name: string, ...args: string[]) =>
+  compose(
+    ...['run', '--rm', '--no-deps', '--no-TTY', '--workdir', '/app/packages', service],
+    ...['node', `domain/src/${name}`, ...args],
   );
+/** What it printed. One that fails is a CliError with its last lines: not for a script that prints a key. */
+export const once = (compose: Run, service: string, name: string, ...args: string[]) =>
+  must(script(compose, service, name, ...args));
 
 /** A new one-time link for a person of the server's team. Without an email: its one admin. */
 export const makeLink = async (
@@ -222,9 +231,12 @@ export const servicesOf = ({ domain }: Pick<Saved, 'domain'>) => [
   ...(domain === null ? [] : ['caddy']),
 ];
 
-/** Every file of the server's folder. Throws a CliError for a setting that is not valid. */
-export const filesOf = ({ settings, saved, secrets }: Recovery): Files => ({
-  ...renderServer(settings, secrets),
+/**
+ * Every file of the server's folder. Throws a CliError for a setting that is not valid. `board`: the
+ * address of the orchestration part, which only `server up` knows.
+ */
+export const filesOf = ({ settings, saved, secrets }: Recovery, board?: string): Files => ({
+  ...renderServer(settings, secrets, board),
   [SETTINGS_FILE]: { content: `${JSON.stringify(saved, null, 2)}\n`, secret: false },
 });
 
@@ -427,12 +439,27 @@ async function bring(
   const part = orchestration(run, io, around, () => [dir], old?.orchestration?.at, left);
   /** A run before this one was killed: Docker may still be at what it asked for. */
   let cutOff = false;
+  /**
+   * Whether this run took an address of the part off the tailnet, or out of what earlier runs wrote
+   * down of the tailnet in this folder: it then changed something.
+   */
+  let narrowed = false;
   // First of all. The part is never open wider than One Brain itself, and this server answers on this
   // machine alone: what the tailnet still has of the part (a run of an earlier version left it there,
   // or a hand in settings.json) goes before this run looks at anything else, or can fail on it.
   if (old?.domain === null && part.noted()) {
     const early = await takeLock(run, dir);
     cutOff = early.cutOff; // letting go takes the marks of that run with it
+    /** What earlier runs wrote down of the tailnet, as it stands (tailnet.ts). Null for none. */
+    const file = join(dir, 'tailnet.json');
+    const note = () => {
+      try {
+        return readFileSync(file, 'utf8');
+      } catch {
+        return null;
+      }
+    };
+    const noted = note();
     try {
       const narrow = stepper(say, compose, '', () => part.where('.'));
       const off = await narrow(
@@ -440,7 +467,11 @@ async function bring(
         [],
         part.leave,
       );
+      // The look itself takes an address out of the file when the tailnet has it no more.
+      const forgot = !off.length && note() !== noted;
       if (off.length) say(`  Took ${off.join(' and ')} off it.`);
+      if (forgot) say(`  What ${file} said of addresses that your tailnet has no more is deleted.`);
+      narrowed = off.length > 0 || forgot;
     } finally {
       await early.release();
     }
@@ -477,7 +508,9 @@ async function bring(
   let recoveryKey: string | null = null;
   if (!secrets) ({ secrets, recoveryPrivateKey: recoveryKey } = createSecrets());
   const all: Recovery = { settings: { ...plan.settings, memory }, saved, secrets };
-  const files = () => filesOf(all);
+  /** Where the server is told that the orchestration part is: `BOARD_URL`. Nowhere without the part. */
+  let board: string | undefined;
+  const files = () => filesOf(all, board);
   files(); // A value that is not valid stops here, before anything is shown or written.
   // Whose the tailnet's https port is, the folder says: the settings in it, the ones that ran before an
   // update that was cut off, and what an earlier run wrote down when it told Tailscale.
@@ -501,8 +534,28 @@ async function bring(
   }
   const checkPart = (by: Step) =>
     by('Looking at what the orchestration part needs', [], () => part.check(saved));
+  /** Gets the part's image, which holds its code. */
+  const getPart = (by: Step) => {
+    const image = orchestrationImage(saved);
+    const from = { version: saved.version, images: saved.orchestration?.image };
+    return by(`Getting ${image}`, [], () => pullImage(run, image, from));
+  };
   // Only the run that adds it stops here, with nothing made. After that the server starts without it.
   const adds = has && !old?.orchestration ? await checkPart(step) : null;
+  if (adds) {
+    // Its image too, while nothing is written: a server from before the part has none. A run that
+    // learned that at its end had the part in the settings by then, and every later run stopped there.
+    const newer = saved.orchestration?.image
+      ? ''
+      : " When this server's version is from before the orchestration part, add --version <x.y.z> with a newer one: the same run then updates the server.";
+    await getPart(
+      stepper(say, compose, `\n\nNothing ${narrowed ? 'else ' : ''}was changed.${newer}`),
+    );
+  }
+  // Under the name that it has, or is to get in this run. The one of today is known at the end, and
+  // so is the right one when a hand wrote into the settings what is no name.
+  const boardAt = has ? (adds?.at ?? saved.orchestration?.at) : undefined;
+  if (boardAt && isName(boardAt)) board = orchestrationAddress(boardAt);
   if (plan.newBackup) {
     await step('Looking at the place for the backups', [], () =>
       mustBeFree(plan.settings.backup, all.secrets, around),
@@ -574,6 +627,48 @@ async function bring(
   if (has || drops) partGuard = () => partStands(drops ? '.' : ' until then.');
   /** Whether --without still has something to take off this machine: also its socket alone. */
   let leaves = drops && (saved.orchestration !== undefined || (await part.isAround()));
+  /** Whether --without has keys to the memory to end: also after a run that was cut off before that. */
+  const ends = drops && (saved.orchestration !== undefined || part.hasKeys());
+  /**
+   * For a server whose first admin is no admin of the team any more, or not on it: asks who the admin
+   * is that has been on the team longest, and has the scripts act as them from now on. This command
+   * acts for any admin already (`link`), so that is no new right: only the name in the audit log is
+   * another, and is said. Asked of the migrate service, as `link`: the API's own connection sees no
+   * team that the person it acts for is not on. False when the admin is the one that is saved.
+   */
+  const adminOfToday = async (): Promise<boolean> => {
+    const now = adminIn(
+      await once(
+        compose,
+        'migrate',
+        'orchestration-setup.ts',
+        ...[`--workspace=${saved.workspace}`, '--admin'],
+      ),
+    );
+    if (!now) throw new CliError('The server did not say who is an admin of the team now.');
+    if (now.admin === saved.admin) return false;
+    saved.admin = now.admin;
+    save();
+    say(
+      `  The first admin of this server is no admin of the team any more: this command now acts as ${now.email}, the admin who has been on the team longest, and the audit log names them for what it changes.`,
+    );
+    return true;
+  };
+  /**
+   * What gives the part its place in the memory and takes it back, as the server's admin. When they
+   * are none any more, the script says so and changes nothing, and it is asked again as today's.
+   */
+  const setup: Setup = async (...args) => {
+    const ask = () =>
+      script(
+        compose,
+        'api',
+        'orchestration-setup.ts',
+        ...[`--workspace=${saved.workspace}`, `--principal=${saved.admin}`, ...args],
+      );
+    const answer = await ask();
+    return answer.code === NO_ADMIN && (await adminOfToday()) ? ask() : answer;
+  };
   const takePartOff = async (by: Step) => {
     await by('Taking the orchestration part off this machine', [], part.remove);
     leaves = false;
@@ -713,18 +808,25 @@ async function bring(
   const { cap } = saved;
   if (!cap || plan.learn || plan.capCents !== null || (saved.model && !cap.chosen)) {
     await step(plan.learn ? 'Switching learning on' : 'Setting the monthly cap', [], async () => {
-      const set = await once(
-        compose,
-        'api',
-        'loop-setup.ts',
-        ...[`--workspace=${saved.workspace}`, `--principal=${saved.admin}`],
-        ...(plan.capCents !== null
-          ? [`--cap-cents=${plan.capCents}`]
-          : cap && !cap.chosen
-            ? [`--worked-out=${cap.cents}`]
-            : []),
-        ...(plan.learn ? ['--on'] : []),
-      );
+      const ask = () =>
+        script(
+          compose,
+          'api',
+          'loop-setup.ts',
+          ...[`--workspace=${saved.workspace}`, `--principal=${saved.admin}`],
+          ...(plan.capCents !== null
+            ? [`--cap-cents=${plan.capCents}`]
+            : cap && !cap.chosen
+              ? [`--worked-out=${cap.cents}`]
+              : []),
+          ...(plan.learn ? ['--on'] : []),
+        );
+      // This script is refused too when the server's first admin is none any more, and it runs before
+      // the part: it then ends as the part's does, and is asked again as today's admin. Any other
+      // failure is told as it is, and nobody is asked who the admin is: the saved one stays.
+      const first = await ask();
+      const again = first.code === NO_ADMIN && (await adminOfToday().catch(() => false));
+      const set = await must(again ? ask() : Promise.resolve(first));
       const { enabled, monthlyCapCents, capChosen } = JSON.parse(set) as {
         enabled: boolean;
         monthlyCapCents: number;
@@ -755,6 +857,13 @@ async function bring(
         return error.message;
       },
     );
+    // It is still here then, and people sign in to One Brain from it: the server, which this run's
+    // files do not tell of it, knows where it is again before the API starts, below.
+    const at = saved.orchestration?.at;
+    if (stays !== null && at && isName(at)) {
+      board = orchestrationAddress(at);
+      save();
+    }
   }
   if (drops) {
     partGuard =
@@ -797,22 +906,61 @@ async function bring(
         `${stays}\n\nOne Brain itself is up at ${address}. Once that is mended, this takes the orchestration part off this machine: ${command('up')} --without orchestration${await partStands('.').catch(() => '')}`,
       );
     }
+    const mended = `\n\nOne Brain itself is up at ${address}. Once that is mended, this`;
+    if (ends) {
+      // The part is off this machine by now. What it saved stays in the memory.
+      const last = stepper(
+        say,
+        compose,
+        `${mended} ends them: ${command('up')} --without orchestration`,
+      );
+      const left = await last('Ending the keys of the orchestration part to the memory', [], () =>
+        part.forget(setup, saved),
+      );
+      if (left > 0) {
+        say(
+          `  ${left === 1 ? '1 key of its agent pulse that this command did not make still works' : `${left} keys of its agent pulse that this command did not make still work`}: \`onebrain admin keys list pulse\` shows ${left === 1 ? 'it' : 'them'}, and \`onebrain admin keys revoke pulse <key id>\` ends one.`,
+        );
+      }
+    }
     const { orchestration: its } = saved;
     if (!its || !has) return;
-    const after = `\n\nOne Brain itself is up at ${address}. Once that is mended, this tries the orchestration part again: ${command('up')}`;
+    const after = `${mended} tries the orchestration part again: ${command('up')}`;
     const own = stepper(say, compose, after, () => partStands(' until then.'));
     say('');
     const place = adds ?? (await checkPart(own));
-    const image = orchestrationImage(saved);
-    await own(`Getting ${image}`, [], () =>
-      pullImage(run, image, { version: saved.version, images: its.image }),
+    if (!adds) await getPart(own); // the run that adds it has it from before its first change
+    const at = orchestrationAddress(place.at);
+    if (board !== at) {
+      // The API was started with another address of the part, or with none: this machine has a new
+      // name on the tailnet, or the run that added the part ended before it had a place.
+      board = at;
+      // The API starts again here, so a failure does not say that One Brain is up.
+      const told = stepper(
+        say,
+        compose,
+        `\n\nOne Brain may not answer until that is mended. This starts it again, and tries the orchestration part: ${command('up')}`,
+        () => partStands(' until then.'),
+      );
+      await told(`Telling One Brain that the orchestration part is at ${at}`, ['api'], async () => {
+        save();
+        await must(compose('up', '--detach', '--no-deps', '--force-recreate', 'api'));
+        await waitFor('api', 3, machine, () => answersIn(compose, 'api', API_READY));
+      });
+    }
+    // Before it starts, so that its first save finds the keys.
+    const first = await own('Giving the orchestration part its folders in the memory', [], () =>
+      part.remember(setup, saved),
     );
     await part.start(own, saved, place);
     its.at = place.at;
     save();
     say(
-      `\nThe orchestration part is at ${orchestrationAddress(place.at)}, for ${its.owner} on a phone or computer of their own.`,
+      `\nThe orchestration part is at ${at}, for ${its.owner} on a phone or computer of their own.`,
     );
+    if (first) {
+      say('Its tickets and pages are saved in the folders linear and pages of your memory.');
+    }
   };
 
   say(`\nOne Brain ${saved.version} runs at ${address}.`);

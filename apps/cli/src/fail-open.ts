@@ -3,9 +3,16 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { type CliClient, type Io, RenewalNeeded } from './client.ts';
 import { clock } from './hook.ts';
+import { noteBrief, quitWhenNoted } from './start-late.ts';
 
 /** D32: context gives up 3,000 ms after the process started, recall sooner (recall-ask.ts). */
 export const CONTEXT_BUDGET_MS = 3_000;
+/**
+ * What a request of the brief gets, in ms, from a server that is noted to give starts no answer
+ * (start-late.ts). More than `onebrain mcp` gives its own (commands/mcp.ts): no saved copy stands in for a
+ * brief, so a server that is back and slow should still be heard.
+ */
+export const NOTED_BRIEF_MS = 700;
 
 /**
  * The CLI's entry, which the hooks `onebrain init` writes and the background jobs start:
@@ -33,6 +40,8 @@ export const refresher = {
   },
 };
 
+type ClientOptions = { needWorkspace?: boolean; notedMs?: number };
+
 /**
  * Runs `work` and prints what it answers, or nothing: on any error, and when the budget runs out.
  * Every request goes through one fetch that is aborted then, and a keychain read is killed then,
@@ -42,31 +51,47 @@ export const refresher = {
  * reach the person, and an error message could hold what the server said. The sign-in is never
  * refreshed here: the shared refresh lock can be held for 15 s and a timer cannot stop that wait,
  * and an abort could cut a token exchange off after the issuer rotated the refresh token. A login
- * that needs a refresh starts one refresher instead.
+ * that needs a refresh starts one refresher instead. A client made with `notedMs` gives up sooner: when a
+ * request of it had that long from a server that is noted to give starts no answer (start-late.ts).
  */
 export async function failOpen(
   io: Io,
   budgetMs: number,
-  work: (client: (options?: { needWorkspace?: boolean }) => Promise<CliClient>) => Promise<string>,
+  work: (client: (options?: ClientOptions) => Promise<CliClient>) => Promise<string>,
 ): Promise<number> {
   const left = Math.max(0, budgetMs - (performance.now() - clock.startedAt));
   const controller = new AbortController();
   const bounded = ((input: string | URL | Request, init?: RequestInit) =>
     fetch(input, { ...init, signal: controller.signal })) as typeof fetch;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let giveUp = () => {};
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
+    giveUp = () => {
       controller.abort();
       resolve(null);
-    }, left);
+    };
+    timer = setTimeout(giveUp, left);
   });
+  const sooner = (ms: number) =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const asked = input instanceof Request ? input.url : String(input);
+      const at = performance.now();
+      const heard = quitWhenNoted(io, asked, ms, giveUp);
+      try {
+        const response = await bounded(input, init);
+        noteBrief(io, asked, performance.now() - at);
+        return response;
+      } finally {
+        heard();
+      }
+    }) as typeof fetch;
   try {
     // Never a 503 busy again either, the workspace lookup included: its Retry-After does not fit
     // the budget.
-    const client = (options: { needWorkspace?: boolean } = {}) =>
+    const client = ({ notedMs, ...options }: ClientOptions = {}) =>
       io.client({
         ...options,
-        fetch: bounded,
+        fetch: notedMs === undefined ? bounded : sooner(notedMs),
         signal: controller.signal,
         renew: false,
         retryBusy: false,

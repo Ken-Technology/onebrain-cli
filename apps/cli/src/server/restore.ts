@@ -37,7 +37,7 @@ import {
 } from './copies.ts';
 import { serverDir } from './dir.ts';
 import { composeIn, docker, lastLines, must, type Run } from './docker.ts';
-import { lastLook } from './last-look.ts';
+import { type Found, lastLook } from './last-look.ts';
 import { takeLock } from './lock.ts';
 import { NOT_THERE, orchestration } from './orchestration.ts';
 import { program } from './program.ts';
@@ -213,12 +213,18 @@ const read = (args: string[]) => parseArgs({ args, options: FLAGS }).values;
 
 /** onebrain server restore, with the last look at the tailnet that every command of the server has. */
 export const restore = (args: string[], io: Io, around: Around): Promise<number> =>
-  lastLook(args, io, around, () => restoreFrom(args, io, around));
+  lastLook(args, io, around, (found) => restoreFrom(args, io, around, found));
 
-async function restoreFrom(args: string[], io: Io, around: Around): Promise<number> {
+/** `forLook` hears which server this machine runs, each time the run knows it anew: the last look goes by it. */
+async function restoreFrom(
+  args: string[],
+  io: Io,
+  around: Around,
+  forLook: Found,
+): Promise<number> {
   const flags = read(args);
   notOnWindows(around);
-  if (flags.back) return goBack(flags.dir, io, around);
+  if (flags.back) return goBack(flags.dir, io, around, forLook);
   if (!flags.from) throw usageError('Give --from <folder | s3://bucket>: where the backups are.');
   if (!flags['recovery-key'])
     throw usageError('Give --recovery-key <file>, or - for standard input.');
@@ -236,7 +242,7 @@ async function restoreFrom(args: string[], io: Io, around: Around): Promise<numb
   const stop = stopper((line) => io.stderr(`${line}\n`));
   const lock = await takeLock(run, serverDir(io.home, flags.dir));
   try {
-    return await rebuild({ ...flags, from: flags.from }, to, run, stop, io, around);
+    return await rebuild({ ...flags, from: flags.from }, to, run, stop, io, around, forLook);
   } finally {
     stop.end();
     await lock.release();
@@ -250,6 +256,7 @@ async function rebuild(
   stop: ReturnType<typeof stopper>,
   io: Io,
   real: Around,
+  forLook: Found,
 ): Promise<number> {
   const { signal } = stop;
   const around: Around = {
@@ -378,19 +385,22 @@ async function rebuild(
         await makeVolume(run, image);
       }
       const { named, held, left } = await lookHere(run, dir, { alone: true, image });
+      const at = folder ?? [dir, serverDir(io.home)].find(holdsServer);
+      const { files: was, data } = named ?? { files: at ?? serverDir(io.home), data: 'pgdata' };
+      // The server that is here, until the restored one has its place: the last look goes by it,
+      // also when this run ends at the next line.
+      if (held) forLook.dir = was;
       if (held && !flags.replace) {
         throw new CliError(
           `This machine holds the data of a One Brain server already, in the volume ${DATA_VOLUME}. With --replace the restored one runs in its place, and nothing of it is changed or deleted.`,
         );
       }
-      const at = folder ?? [dir, serverDir(io.home)].find(holdsServer);
       // The way back to it needs its files. With --dir a person goes on without them: they may be lost.
       if (held && !named && !at && flags.dir === undefined) {
         throw new CliError(
           `${notItsFolder(dir)} If that folder is lost, name a new one with --dir, for the restored server.`,
         );
       }
-      const { files: was, data } = named ?? { files: at ?? serverDir(io.home), data: 'pgdata' };
       if (held) old.former = { files: was, data };
       used = [data, named?.former?.data ?? data];
       for (const problem of await removeLeft(run, image, left)) {
@@ -660,6 +670,7 @@ exec pgbackrest "$@" restore`;
       signal.throwIfAborted();
       await switchTo(run, image, name);
     });
+    forLook.dir = files;
   } catch (error) {
     const { message } = error as Error;
     const { former } = old;
@@ -670,6 +681,7 @@ exec pgbackrest "$@" restore`;
       if (did.mark) {
         taken = (await lookHere(run, dir, { alone: true, image })).named?.data === name;
       }
+      if (taken) forLook.dir = files;
     } catch {
       throw new CliError(
         `${message}\n\nDocker does not answer any more, so everything is left as it is. Once it does, ${start ? `start the server that was here, which is whole: ${start}` : 'run this again.'}`,
@@ -850,7 +862,12 @@ async function leave(
  * Has this machine run the server again that it ran before the last restore. It holds what it held
  * when it stopped. The other one stays as it is, so the same command goes to that one again.
  */
-async function goBack(flag: string | undefined, io: Io, around: Around): Promise<number> {
+async function goBack(
+  flag: string | undefined,
+  io: Io,
+  around: Around,
+  forLook: Found,
+): Promise<number> {
   const run = docker(io.env);
   const say = (line: string) => io.stdout(`${line}\n`);
   const given = serverDir(io.home, flag);
@@ -865,6 +882,7 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
   const goTo = (what: string, folder: string) => commandFor(what, folder, io.home);
   try {
     const { named, image, dir } = await lookHere(run, given, { alone: true });
+    forLook.dir = dir; // the one that is here
     if (!named?.former || image === null) {
       throw new CliError(
         `There is no server to go back to: no restore put one in the place of another here. Start the one that is here: ${goTo('up', dir)}`,
@@ -966,6 +984,7 @@ async function goBack(flag: string | undefined, io: Io, around: Around): Promise
   } finally {
     await lock.release();
   }
+  forLook.dir = files; // the one that this machine runs from here on
   try {
     await up(['--dir', files], io, around, { looked: true });
   } catch (error) {

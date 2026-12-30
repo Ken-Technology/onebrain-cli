@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs';
-import { splitGlobalFlags } from './args.ts';
+import { beforeWords, splitGlobalFlags } from './args.ts';
 import { ApiError, CliError, type Command, getClient, type Io, noAnswer } from './client.ts';
 import { notOurs } from './config.ts';
 import { isWaitedFor } from './hook.ts';
@@ -68,8 +68,9 @@ export async function main(argv: string[], io: Io, commands: Command[]): Promise
     io.stderr(`error: unknown command ${name}\n`);
     return 2;
   }
-  if (rest.includes('--help') || rest.includes('-h')) {
-    io.stdout(`${command.describe}\n`);
+  const flags = beforeWords(rest);
+  if (flags.includes('--help') || flags.includes('-h')) {
+    io.stdout(`${command.help?.(flags) ?? command.describe}\n`);
     return 0;
   }
   try {

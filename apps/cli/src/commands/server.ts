@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { CliError, type Command, type Io } from '../client.ts';
+import { SELF } from '../server/dir.ts';
 import { composeIn, docker, lastLines, must, type Run } from '../server/docker.ts';
 import { type Found, lastLook } from '../server/last-look.ts';
 import { mustBeAlone, takeLock } from '../server/lock.ts';
@@ -20,6 +21,7 @@ const USAGE = `Run your team's own One Brain server on this machine, with Docker
 Usage: onebrain server up [flags]     make the server, or change what the flags say and restart it
        onebrain server status         each service, and how the backup goes
        onebrain server link           a new link to the admin page (--email <admin> when there are several)
+       onebrain server link --connect a link that connects another machine (--email <member>)
        onebrain server down           stop it. The data stays
        onebrain server restore        build it again from its backups and its recovery key
 
@@ -42,8 +44,12 @@ The first up asks for what it does not know. Without a terminal it needs --email
   --recovery-key-file <path>          write the recovery key there, do not show it
   --version <x.y.z>                   update to this version
   --server-image, --postgres-image    images of your own registry
+  --with orchestration                the board where your agents ask and you answer, on your tailnet.
+                                      Linux only, with Tailscale. --without orchestration takes it off
+  --owner <login>                     who it acts for: a login on your tailnet. Default: the admin's email
+  --orchestration-image <name>        its image in your own registry
   --dir <folder>                      the server's folder (~/.onebrain-server), for every command
-Restore, on a machine with Docker. It also takes the --s3-* and image flags above:
+Restore, on a machine with Docker. It also takes --s3-*, --server-image and --postgres-image:
   --from <folder | s3://bucket>       where the backups are. They go on there
   --recovery-key <file | ->           the key the first up showed
   --to <time>                         as it was at that moment, like "2026-12-25 10:15" (UTC)
@@ -75,12 +81,17 @@ const askPerson: Ask = (question, { secret = false } = {}) =>
 
 /**
  * The server that this machine runs, for the commands that need one to be there. `found` hears which
- * one it is: the command's last look goes by the same answer.
+ * one it is: the command's last look goes by the same answer. `more`: the flags of one command alone.
  */
-async function open(args: string[], io: Io, found: Found) {
+async function open(
+  args: string[],
+  io: Io,
+  found: Found,
+  more: { connect?: { type: 'boolean' } } = {},
+) {
   const { values } = parseArgs({
     args,
-    options: { dir: { type: 'string' }, email: { type: 'string' } },
+    options: { dir: { type: 'string' }, email: { type: 'string' }, ...more },
   });
   const run = docker(io.env);
   const { dir, left } = await findServer(run, io.home, values.dir);
@@ -92,15 +103,32 @@ async function open(args: string[], io: Io, found: Found) {
     const some = left.length ? ` ${unfinishedHere(left)}` : '';
     throw new CliError(`There is no One Brain server in ${dir}.${some} Make one: ${command('up')}`);
   }
-  return { saved, run, dir, left, command, compose: composeIn(dir, run), email: values.email };
+  const { email, connect } = values;
+  return { saved, run, dir, left, command, compose: composeIn(dir, run), email, connect };
 }
 
-/** An answer that is to be JSON. One that is not is told in a sentence, with its last lines. */
+/**
+ * Another program's words, for a terminal, where they are only text. Every character of Unicode's
+ * groups C and Z but the plain space is written out as its number, and does nothing there: what steers
+ * a terminal, what turns the direction of reading, what ends a line or a paragraph, a blank of another
+ * kind and a sign of no width. `stay`: the ones of them that are left as they are.
+ */
+const written = (said: unknown, stay = ' ') =>
+  String(said).replace(/[\p{C}\p{Z}]/gu, (one) => {
+    if (stay.includes(one)) return one;
+    const code = (one.codePointAt(0) as number).toString(16);
+    return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, '0')}`;
+  });
+
+/**
+ * An answer that is to be JSON. One that is not is told in a sentence, with its last lines, written out
+ * as above. Only tabs stay, and the ends of the lines.
+ */
 function fromJson<T>(text: string, whose: string): T {
   try {
     return JSON.parse(text) as T;
   } catch {
-    const last = lastLines(text, 3);
+    const last = written(lastLines(text, 3), ' \t\n');
     const how = last ? `:\n${last}` : ': it is empty.';
     throw new CliError(`${whose} is not one that this command can read${how}`);
   }
@@ -144,6 +172,9 @@ async function forIndex(
     : `Postgres has all that this machine can spare, ${inGB(has)}. Give the machine more memory (8 GB is enough up to 9 million memories), then run ${command('up')}: it gives Postgres its share, and the server builds the index.`;
 }
 
+/** How `up` ends its line of a port that leads elsewhere (`taken`, tailnet.ts), with what frees it. */
+const FREE_IT = /Free it, then run this again: (tailscale serve [\w=/ -]+ off)$/;
+
 async function status(args: string[], io: Io, forLook: Found): Promise<number> {
   const { saved, run, dir, left, command, compose } = await open(args, io, forLook);
   const found = readServices(await must(compose('ps', '--all', '--format', 'json')));
@@ -154,18 +185,52 @@ async function status(args: string[], io: Io, forLook: Found): Promise<number> {
     const service = found.find((one) => one.Service === name);
     runs &&= service?.State === 'running';
     well &&= runs && !service?.Status?.includes('unhealthy');
-    io.stdout(`  ${name.padEnd(10)}${service ? service.Status || service.State : 'not there'}\n`);
+    const says = service ? written(service.Status || service.State) : 'not there';
+    io.stdout(`  ${name.padEnd(10)}${says}\n`);
   }
-  const part = orchestration(run, io, thisMachine(null));
+  const part = orchestration(run, io, thisMachine(null), () => [dir]);
   if (saved.orchestration || part.isHere()) {
     const state = await part.state();
     const up = state === 'active';
     // A server without it is well when the part is here and stopped, as after a restore.
     if (saved.orchestration) well &&= up;
     if (saved.orchestration && state) runs &&= up;
-    const how = up ? 'running' : state ? 'stopped' : 'not known: systemd does not answer this user';
     const at = saved.orchestration?.at;
-    io.stdout(`  orchestration  ${how}${up && at ? ` at ${orchestrationAddress(at)}` : ''}\n`);
+    // What the tailnet serves under that name is Tailscale's to say, in one answer for the three lines.
+    const there = at ? part.tailnetSays(at) : null;
+    /**
+     * Of what runs: its address only while the tailnet leads to it there. One that the tailnet does
+     * not have, `up` puts there, unless something else holds its port: then what holds it. Tailscale's
+     * words are another program's, and written out as such. Settings without the part name no address.
+     */
+    const running = async (port?: number): Promise<string> => {
+      const how = (await there?.(port)) ?? null;
+      if (how === null || !at) return 'running';
+      if (how === 'served') {
+        return `running at ${port ? `https://${at}:${port}` : orchestrationAddress(at)}`;
+      }
+      if (how === 'unasked') return 'running. Tailscale does not say whether it is on your tailnet';
+      if (how === 'free') {
+        return `running, but not on your tailnet. This puts it there: ${command('up')}`;
+      }
+      // `up` says there to free the port and run it again. Here that would be `status`: so it names `up`.
+      const held = written(how.held).replace(
+        FREE_IT,
+        (_, free) => `Free it: ${free} (and this then puts it there: ${command('up')})`,
+      );
+      return `running, but not on your tailnet: ${held}`;
+    };
+    const how = up
+      ? await running()
+      : state
+        ? 'stopped'
+        : 'not known: systemd does not answer this user';
+    io.stdout(`  orchestration  ${how}\n`);
+    // Of a board that runs. Neither stops it, so neither changes how this ends, as for `server up`.
+    for (const one of up ? await part.beside() : []) {
+      const where = one.runs ? await running(one.port) : `stopped. This says why: ${one.why}`;
+      io.stdout(`    ${one.name.padEnd(13)}${where}\n`);
+    }
   }
   // A backup that fails leaves its service running.
   const file = '/var/lib/onebrain-status/backup.json';
@@ -178,12 +243,14 @@ async function status(args: string[], io: Io, forLook: Found): Promise<number> {
     if (failing || searchIndex) well = false;
     io.stdout(
       failing
-        ? `The backup is failing since ${since}: ${failing}. Its log: docker logs onebrain-backup-1\n`
-        : `The last full backup: ${lastFullAt ?? 'none yet'}\n`,
+        ? `The backup is failing since ${written(since)}: ${written(failing)}. Its log: docker logs onebrain-backup-1\n`
+        : `The last full backup: ${written(lastFullAt ?? 'none yet')}\n`,
     );
     // Only when something is missing: the server builds and renews that index by itself.
     if (searchIndex)
-      io.stdout(`${searchIndex}\n${await forIndex(searchIndex, saved, run, dir, command)}\n`);
+      io.stdout(
+        `${written(searchIndex)}\n${await forIndex(searchIndex, saved, run, dir, command)}\n`,
+      );
   }
   if (well) return 0;
   await mustBeAlone(run); // a restore has it stopped for a while
@@ -191,6 +258,9 @@ async function status(args: string[], io: Io, forLook: Found): Promise<number> {
   if (!runs) io.stdout(`Start it: ${command('up')}\n`);
   return 1;
 }
+
+/** What the server says when a connect link is for nobody on the team (domain/src/invite-link.ts). */
+const NO_MEMBER = /^No member of that workspace has this email$/m;
 
 /** Every command but `up` and `restore`, which bring what stands in for this machine with them. */
 async function other(
@@ -201,14 +271,40 @@ async function other(
 ): Promise<number> {
   if (action === 'status') return status(args, io, found);
   if (action === 'link') {
-    const { saved, run, compose, email, command } = await open(args, io, found);
+    const { saved, run, compose, email, connect, command } = await open(args, io, found, {
+      connect: { type: 'boolean' },
+    });
+    if (connect && email?.trim() === '') {
+      throw new CliError(
+        "--email is empty. Name the member the link is for, or leave it out: then it is for the server's first admin.",
+        2,
+      );
+    }
     if (!(await must(compose('ps', '--quiet', '--status', 'running', 'postgres'))).trim()) {
       await mustBeAlone(run); // a restore has it stopped for a while
       throw new CliError(`One Brain is not running. Start it: ${command('up')}`);
     }
-    io.stdout(`${await makeLink(compose, { workspace: saved.workspace, email }, 'page')}\n`);
-    const whose = email ? ` for ${email}` : '';
-    io.stderr(`It opens the admin page${whose}, once, within 15 minutes.\n`);
+    // Without an email the server picks its one admin for a page link. A connect link names its person.
+    const who = connect ? (email?.trim() ?? saved.email) : email;
+    const whose = who ? ` for ${who}` : '';
+    const kind = connect ? 'connect' : 'page';
+    const link = await makeLink(compose, { workspace: saved.workspace, email: who }, kind).catch(
+      (error) => {
+        // That admin may have left the team since, and whoever asks named nobody. Any other failure
+        // is not about them.
+        const isAboutWho = error instanceof CliError && NO_MEMBER.test(error.message);
+        if (connect && email === undefined && isAboutWho) {
+          error.message += `\nThe link was to be for ${who}, the server's first admin. --email names another member.`;
+        }
+        throw error;
+      },
+    );
+    io.stdout(`${link}\n`);
+    io.stderr(
+      connect
+        ? `Run this on the machine to connect,${whose}, once, within 7 days:\n  ${SELF} connect '${link}'\n`
+        : `It opens the admin page${whose}, once, within 15 minutes.\n`,
+    );
     return 0;
   }
   if (action === 'down') {

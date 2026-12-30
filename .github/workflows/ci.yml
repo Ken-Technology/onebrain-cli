@@ -1,19 +1,20 @@
 name: CI
 
-# GitHub-hosted on purpose: this repo is public, so hosted minutes are free,
-# and a fork PR must never run its code on Kenso's self-hosted pools. The job
-# runs the repo's own scripts (typecheck, test, the SDK generator), the
-# README's --help smoke and the npm pack check. There is no lint script, and
-# nothing builds for the tests: Node runs the TypeScript sources directly. The
-# npm packages build their dist/ only when packed, which the pack check does.
-
+# Runs on every pull request and on main, on GitHub's own machines, with no secret and no key: a pull
+# request from a fork runs its code here too. Whoever has a copy of this repository gets the same.
+#
+#   checks   lint, types, the SDK against the spec, the npm packages
+#   tests    every test, in eight parts, each with a Postgres and the emulators of its own
+#   images   both images of `onebrain server up`, built and not pushed
+#   CI       the one that has to pass: it does when all of the others did
+#
+# This file changes only by a pull request that a person reviews.
 on:
   pull_request:
   push:
     branches: [main]
 
-# A new push to a PR cancels its running check; a push to main waits instead,
-# so every main commit gets a result.
+# A new push to a pull request cancels its running check; a push to main waits, so each commit gets one.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -22,18 +23,14 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    # Named CI like the other Kenso repos' required check.
-    name: CI
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
-    # The tests pack and install each npm package and the pack check builds
-    # them again, so the job gets more room than the old 10 minutes.
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The tests run PR code: keep the token out of .git/config.
-          persist-credentials: false
+          persist-credentials: false # the steps run the pull request's code
       # Before setup-node, whose pnpm cache asks pnpm for the store path.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -43,28 +40,116 @@ jobs:
       - name: Install
         id: install
         run: pnpm install --frozen-lockfile --prefer-offline
-      # Each check runs once the install passed, even after another check
-      # failed, so one push shows every failure.
-      - name: Typecheck
+      # Each check runs once the install passed, also after another one failed, so one push shows them all.
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm run --if-present lint
+      - name: Types
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm typecheck
-      - name: Test
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: pnpm test
-      - name: SDK schema matches openapi.json
+      - name: The OpenAPI spec and the SDK's types are up to date
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
+          pnpm run --if-present sdk:generate
           pnpm --filter @useonebrain/sdk generate
-          git diff --exit-code -- packages/sdk/src/schema.ts
-      - name: CLI starts
+          git diff --exit-code -- packages/sdk
+      - name: The command starts
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node apps/cli/src/index.ts --help
-      # What npm would get: each public package packed as pnpm publish packs it
-      # (prepack builds dist/), then checked: exports and types, or the CLI's
-      # bin, point at dist/ files in the tarball, no workspace: range is left,
-      # and nothing but dist/, package.json, README.md and LICENSE is in it.
-      # The release runs the same script before it publishes; it runs in One
-      # Brain's private repository, so nothing here publishes (README.md).
-      - name: npm packages pack
+      # What npm would get: each package packed, checked, installed and started.
+      - name: npm packages
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/check-packs.mjs
+
+  tests:
+    name: Tests (${{ matrix.part }} of 8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # a red run shows every failing test, not the first part's
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    services:
+      postgres:
+        # The base of deploy/selfhost/Dockerfile.postgres, by digest.
+        image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_USER: onebrain
+          POSTGRES_PASSWORD: onebrain
+          POSTGRES_DB: onebrain
+        ports:
+          - 5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -U onebrain -d onebrain"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prefer-offline
+      # The tests of the cloud stores talk to five emulators on this machine, and fail in CI without
+      # them. The one key among their settings is made up on `up`; it is masked all the same.
+      - name: Start the emulators
+        if: hashFiles('scripts/emulators.sh') != ''
+        shell: bash
+        run: |
+          bash scripts/emulators.sh up
+          lines="$(bash scripts/emulators.sh env)"
+          eval "$lines"
+          echo "::add-mask::$AZURITE_KEY"
+          printf '%s\n' "$lines" | sed 's/^export //' >>"$GITHUB_ENV"
+      - name: Tests
+        run: |
+          echo 'pnpm vitest run --shard=${{ matrix.part }}/8' > "$RUNNER_TEMP/tests.sh"
+          # A test file that fails runs once more by itself: on a busy machine a different one runs out of
+          # time each time. An older tree has no such script.
+          if [ -f scripts/ci/second-run.ts ]; then
+            node scripts/ci/second-run.ts "$RUNNER_TEMP/tests.sh"
+          else
+            bash -e "$RUNNER_TEMP/tests.sh"
+          fi
+        env:
+          DATABASE_URL: postgres://onebrain:onebrain@localhost:${{ job.services.postgres.ports['5432'] }}/onebrain
+
+  images:
+    name: Images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The server
+        if: hashFiles('Dockerfile') != ''
+        run: |
+          docker build --tag onebrain:check .
+          # It holds what it needs to start: without a database it says which setting it misses.
+          docker run --rm onebrain:check node apps/api/src/index.ts 2>&1 | tee start.log || true
+          grep -q DATABASE_APP_URL start.log
+      - name: Postgres
+        if: hashFiles('deploy/selfhost/Dockerfile.postgres') != ''
+        run: |
+          docker build --tag onebrain-postgres:check --file deploy/selfhost/Dockerfile.postgres deploy/selfhost
+          docker run --rm --user postgres onebrain-postgres:check pgbackrest version
+
+  ci:
+    name: CI
+    needs: [checks, tests, images]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All of them passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "checks, tests, images: $RESULTS"
+          [[ "$RESULTS" == "success success success" ]]

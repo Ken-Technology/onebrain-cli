@@ -1,0 +1,15 @@
+name: An idea
+description: Something One Brain should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The situation, rather than the feature. What do you do today instead?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?

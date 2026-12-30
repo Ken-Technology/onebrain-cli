@@ -25,7 +25,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keepLine } from '../src/messages/line.ts';
-import { nameOf, readCard, writeCard } from '../src/messages/mail.ts';
+import { nameOf, readCard, takeHold, writeCard } from '../src/messages/mail.ts';
 import { ranCommands } from '../src/messages/ran.ts';
 import { homeVars } from './helpers.ts';
 import { hooks, type MessagesServer, messagesHome, messagesServer } from './messages-server.ts';
@@ -109,7 +109,7 @@ async function start() {
     cwd: root,
     signal: end.signal,
     warn: (code) => warned.push(code),
-    waits: { first: 30, spread: 0, longest: 120, refused: 60_000, look: 100 },
+    waits: { first: 30, spread: 0, longest: 120, refused: 60_000, look: 100, sweep: 0 },
   });
   open.push(async () => {
     end.abort();
@@ -232,6 +232,34 @@ describe.skipIf(process.platform === 'win32')('a file that a command changed', (
     expect(await all()).toEqual([A, B]);
   });
 
+  // DEV-38727: a script that tested another commit and came back had written thousands of files anew,
+  // with the text they had. While they were compared, the next test checked that commit out again: its
+  // text was read as the agent's, and 425 of 2,500 notices named one run, mostly for files it never changed.
+  it('is not told when another git writes it anew before it is compared', async () => {
+    mkdirSync(dir, { recursive: true });
+    const commands = ranCommands({ dir: () => dir, cwd: root });
+    write('switch.sh', 'git checkout -q other; git checkout -q main; echo 2 >>src/b.ts\n');
+    await sleep(1_100);
+    bash('sh switch.sh');
+    atLook.run = (path) => {
+      if (path !== `${root}/src/b.ts`) return;
+      atLook.run = () => {};
+      git('checkout', '-q', '--detach', 'other');
+    };
+    try {
+      commands.look();
+      await vi.waitUntil(() => !readdirSync(dir).some((name) => name.startsWith('ran-')), {
+        timeout: 10_000,
+      });
+    } finally {
+      atLook.run = () => {};
+      commands.end();
+    }
+    expect(readFileSync(join(root, 'src/a.ts'), 'utf8')).toBe('export const a = 3;\n');
+    const lines = readFileSync(join(dir, 'touched'), 'utf8').trim().split('\n');
+    expect(lines.map((line) => JSON.parse(line).file_path)).toEqual([`${root}/src/b.ts`]);
+  });
+
   it('is not told for a command in the background: nobody knows when that wrote', async () => {
     await start();
     bash(`sed -i 's/1/2/' src/a.ts`, { tool_response: { backgroundTaskId: 'b1' } });
@@ -322,10 +350,14 @@ describe.skipIf(process.platform === 'win32')('a file that a command changed', (
   }, 60_000);
 
   // DEV-33603: each command listed the folders of all sessions, 270 to 410 ms with 10,000 of them.
-  it('looks once at the folders of all sessions for commands that follow each other', async () => {
+  // DEV-35560: and then one in 5 seconds did. Now it goes by the notes of those that are kept.
+  it('looks once at the notes of the open sessions for commands that follow each other', async () => {
     await start();
-    const all_ = resolve(dir, '../..');
-    const looks = () => listed.filter((path) => path === all_).length;
+    const mail = resolve(dir, '../..');
+    const looks = () => listed.filter((path) => path === join(mail, '.kept')).length;
+    const all_ = () => listed.filter((path) => path === mail).length;
+    await sleep(1_000); // it asks twice more who has its id (giveUpId in line.ts), and sweeps
+    const atStart = all_();
     bash(`sed -i 's/1/2/' src/*.ts`);
     expect(await all()).toEqual([A, B]);
     const before = looks();
@@ -335,7 +367,7 @@ describe.skipIf(process.platform === 'win32')('a file that a command changed', (
     // One that came to this repository before the look is seen by each command, as long as it runs.
     const other = join(dir, '../s-2');
     mkdirSync(other, { recursive: true });
-    writeFileSync(join(other, 'held'), `${nameOf(process.pid)}\n`);
+    takeHold(other);
     writeFileSync(join(other, 'root'), `${root}\n`);
     await sleep(5_100);
     write('src/c.ts', 'export const c = 1;\n');
@@ -346,7 +378,7 @@ describe.skipIf(process.platform === 'win32')('a file that a command changed', (
     rmSync(join(other, 'held'));
     bash(`sed -i 's/3/4/' bin/*`);
     expect(await all()).toEqual(['k7f2 bin/npm', A, B, C]);
-    expect(looks() - before).toBe(1);
+    expect([looks() - before, all_() - atStart]).toEqual([1, 0]);
   }, 20_000);
 
   // It took 9.7 seconds, in which `onebrain mcp` answered no tool call (DEV-33603).

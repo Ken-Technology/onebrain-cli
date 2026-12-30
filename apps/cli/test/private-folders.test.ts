@@ -1145,14 +1145,14 @@ describe('the MCP bridge', () => {
     const m = machine();
     await m.private('--never', m.app);
     const b = start(m, join(m.app));
-    for (const name of ['remember', 'write', 'forget', 'a_tool_of_next_year']) {
+    for (const name of ['remember', 'write', 'forget', 'agent_create', 'a_tool_of_next_year']) {
       b.call(name, { text: 'secret' });
     }
-    for (const name of ['search', 'read', 'list', 'folder_map']) b.call(name, {});
+    for (const name of ['search', 'read', 'list', 'folder_map', 'agent_list']) b.call(name, {});
     b.list();
     const { methods, answers } = await b.end();
-    expect(methods).toEqual([...Array(4).fill('tools/call'), 'tools/list']);
-    for (const { result } of answers.slice(0, 4)) {
+    expect(methods).toEqual([...Array(5).fill('tools/call'), 'tools/list']);
+    for (const { result } of answers.slice(0, 5)) {
       expect(result.isError).toBe(true);
       expect(result.content).toHaveLength(1);
       expect(result.content[0].text).toMatch(/^[^\n]+$/);

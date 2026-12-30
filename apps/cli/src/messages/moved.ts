@@ -1,7 +1,8 @@
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { configDir } from '../config.ts';
-import { type AtWork, atWorkWords, type HookAnswer, type HookCall, TOLD } from './hooks.ts';
+import { type AtWork, atWorkWords } from './at-work.ts';
+import { type HookAnswer, type HookCall, TOLD } from './hooks.ts';
 import {
   agentsWithMail,
   dropMail,
@@ -72,7 +73,7 @@ export const writePointer = (pointer: string, dir: string, by: number): void =>
 
 /**
  * The introduction, as a message that is older than any other and wakes nobody. `atWork`: who else is
- * at work, which the hook that shows it looks at once more (withoutOwnTask).
+ * at work, as atWorkWords says them behind it.
  */
 export const introduction = (to: string, words: string, atWork: AtWork[] = []): Mail => ({
   id: INTRO,
@@ -82,7 +83,6 @@ export const introduction = (to: string, words: string, atWork: AtWork[] = []): 
   wake: false,
   show: words + atWorkWords(atWork),
   sentAt: new Date(0).toISOString(),
-  ...(atWork.length > 0 ? { atWork } : {}),
 });
 
 /**

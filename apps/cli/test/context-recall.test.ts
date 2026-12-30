@@ -6,17 +6,19 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { ONE_BRAIN_NOTICE } from '@useonebrain/sdk';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setMark } from '../src/capture/private.ts';
 import { CliError, getClient, type Io, RenewalNeeded } from '../src/client.ts';
 import context from '../src/commands/context.ts';
 import recall from '../src/commands/recall.ts';
+import { configDir } from '../src/config.ts';
 import { createCredentialStore } from '../src/credentials.ts';
 import { CONTEXT_BUDGET_MS, refresher } from '../src/fail-open.ts';
 import { clock, hookOutput } from '../src/hook.ts';
 import { main } from '../src/main.ts';
 import { hookAgain, RECALL_BUDGET_MS } from '../src/recall-ask.ts';
 import { quietPrompt } from '../src/recall-quiet.ts';
+import { noteAnswer, noteNoAnswer } from '../src/start-late.ts';
 import { fakeApi, homeVars, rotatingIssuer, serveFake, testIo } from './helpers.ts';
 
 const W = '/v1/workspaces/kenso';
@@ -687,6 +689,87 @@ describe('a busy API', () => {
     } finally {
       await server.stop();
     }
+  });
+});
+
+// DEV-35560: while the server hung, every session that started waited 3 seconds for no brief.
+describe('a server that gave another start no answer', () => {
+  const HOOK = ['--hook', 'claude-code'];
+  type Way = { args?: string[]; env?: Record<string, string>; noted?: boolean; backAfter?: number };
+  const url = 'https://onebrain.test';
+  beforeEach(() => {
+    // No test here waits on a real clock: a busy machine would decide which of two times is the shorter.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    clock.startedAt = performance.now();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** A session's start, whose server answers after `ms`: what it printed, and how long that took. */
+  async function begin(ms: number, { args = HOOK, env = {}, noted = true, backAfter }: Way = {}) {
+    const answer = async (_input: unknown, init?: RequestInit) => {
+      await new Promise((resolve, reject) => {
+        setTimeout(resolve, ms);
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      });
+      return Response.json(BRIEF);
+    };
+    vi.stubGlobal('fetch', answer);
+    const t = testIo({ stdin: '{}', env });
+    const where = { env: {}, home: t.home };
+    if (noted) noteNoAnswer(where, url, 3_000);
+    if (backAfter) setTimeout(() => noteAnswer(where, `${url}/mcp`, 100), backAfter);
+    const io: Io = {
+      ...t.io,
+      client: (options) =>
+        getClient({
+          ...options,
+          env: { ONEBRAIN_URL: url, ONEBRAIN_TOKEN: 'tok', ONEBRAIN_WORKSPACE: 'kenso' },
+          home: t.home,
+        }),
+    };
+    const from = performance.now();
+    let took: number | undefined;
+    const done = context.run(args, io).finally(() => {
+      took = performance.now() - from;
+    });
+    while (took === undefined && performance.now() - from < 5_000) {
+      await vi.advanceTimersByTimeAsync(10);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(await done).toBe(0);
+    return { ms: took, printed: t.stdout() !== '', stderr: t.stderr(), home: t.home };
+  }
+
+  it('holds the hook of the next start for less than a second', async () => {
+    const { ms, printed, stderr } = await begin(2_500);
+    expect({ printed, stderr }).toEqual({ printed: false, stderr: '' });
+    expect(ms).toBeGreaterThanOrEqual(700);
+    expect(ms).toBeLessThan(800);
+  });
+
+  it('leaves word of a slow server that answers, for the `onebrain mcp` that waits beside it', async () => {
+    const asked = Date.now();
+    const { home } = await begin(450, { noted: false });
+    const note = () =>
+      JSON.parse(readFileSync(join(configDir(home), 'capture-start.late.json'), 'utf8'));
+    expect(note()).toMatchObject({ server: url, heard: true });
+    noteNoAnswer({ env: {}, home }, url, Date.now() - asked);
+    expect(note().heard).toBe(true);
+  });
+
+  it.each<[string, number, Way]>([
+    ['the server is back, though slow', 450, {}],
+    ['another start heard from it meanwhile', 1_200, { backAfter: 300 }],
+    ['none is noted', 1_200, { noted: false }],
+    ['a person asks', 1_200, { args: [] }],
+    ['every start is to wait', 1_200, { env: { ONEBRAIN_START_WAIT: 'always' } }],
+  ])('waits for the brief where %s', async (_name, ms, way) => {
+    expect(await begin(ms, way)).toMatchObject({ printed: true, stderr: '' });
   });
 });
 

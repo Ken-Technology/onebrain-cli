@@ -541,6 +541,116 @@ describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
     expect(leads(bin)).toEqual(there);
   });
 
+  /** The last look's line for an address with nothing behind it, of the server in the folder of `flag`. */
+  const adrift = (flag = '') =>
+    `https://${BOX} is still on your tailnet, and nothing of One Brain answers there now: it leads to port 8787 of this machine, which any program here can take. This takes it off: npx @useonebrain/cli server down${flag} (and this brings the server back: npx @useonebrain/cli server up${flag})`;
+  /** Docker stopped the server, and not `down`: Caddy has no port. */
+  const NO_CADDY: [string, Answer] = [
+    'port caddy 80$',
+    { code: 1, err: 'no container found for service "caddy"' },
+  ];
+  /** Gives the server of a folder the address, as its `up` would: its settings, and the note. */
+  const onTailnet = (folder: string) => {
+    const file = join(folder, 'settings.json');
+    const before = readFileSync(file, 'utf8');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(before), domain: BOX }));
+    note(folder);
+    leads(bin, there);
+    return () => {
+      writeFileSync(file, before);
+      rmSync(join(folder, 'tailnet.json'));
+    };
+  };
+
+  it('looks last at the server that this machine runs, whatever folder a restore or the way back names', async () => {
+    // Docker stopped the server that is here, so its address leads to a port where nothing listens.
+    // The restore is for another folder, and ends before it stops anything.
+    const held = holdServer();
+    onNet(bin, {}, { keeps: true, among: true });
+    onTailnet(dir());
+    const other = join(home, 'other');
+    const to = ` --dir ${other}`;
+    const large = { out: info().out.replaceAll('"type":"full"', '"info":{"size":1e18}') };
+    answers(NO_CADDY, ['pgbackrest .* info$', large], ...held);
+    // Without --replace it ends as soon as it has seen that server, and with it at the full disk.
+    for (const [flags, says] of [
+      [[], 'This machine holds the data of a One Brain server already'],
+      [['--replace'], 'disk is too full'],
+    ] as const) {
+      expect(await run(...flags, '--dir', other), says).toBe(1);
+      expect(err, says).toContain(says);
+      expect(err.endsWith(`\n${adrift()}\n`), err).toBe(true);
+      expect(leads(bin)).toEqual(there);
+    }
+
+    // The restore that works takes the address off before that server stops, and says nothing last.
+    answers(NO_CADDY, ...held);
+    expect(await run('--replace', '--dir', other), err).toBe(0);
+    expect(leads(bin)).toEqual({});
+    expect(err).not.toContain('tailnet');
+
+    // The restored server has the address by now, and Docker stopped that one too. The way back is
+    // asked without its folder, and ends before anything changes: the keys of the server before it
+    // are not in its folder.
+    const files = restored();
+    const alone = onTailnet(files);
+    const keys = readFileSync(join(dir(), 'secrets.json'), 'utf8');
+    rmSync(join(dir(), 'secrets.json'));
+    expect(await command('restore', '--back')).toBe(1);
+    expect(err).toContain(`${dir()} holds a server's env files, but no secrets.json.`);
+    expect(err.endsWith(`\n${adrift(to)}\n`), err).toBe(true);
+    expect(named()?.files).toBe(files);
+    expect(leads(bin)).toEqual(there);
+    writeFileSync(join(dir(), 'secrets.json'), keys, { mode: 0o600 });
+
+    // The way back with that folder named, to a server whose own note says the address is its own,
+    // and whose `up` fails at its first step: by then it is the server of this machine, and the look
+    // is at it. The one that ran has no address in this.
+    alone();
+    note(dir());
+    answers(NO_CADDY, ['compose version --short', { out: '2.1.0\n' }]);
+    expect(await command('restore', '--back', '--dir', other)).toBe(1);
+    expect(named()?.files).toBe(dir());
+    expect(err).toContain(
+      'One Brain needs Docker Compose 2.22 or newer, and this machine has 2.1.0',
+    );
+    expect(err).toContain(`The server in ${dir()} is the one of this machine again`);
+    expect(err.endsWith(`\n${adrift()}\n`), err).toBe(true);
+    expect(leads(bin)).toEqual(there);
+  });
+
+  it('asks Docker which server this machine runs when a command names the folder of another', async () => {
+    const held = holdServer();
+    onNet(bin, {}, { keeps: true, among: true });
+    const other = join(home, 'other');
+    answers(...held);
+    expect(await run('--replace', '--dir', other), err).toBe(0);
+    // The restored server has the address by now, and Docker stopped it. Every command for the folder
+    // that the server before it was made with ends at once, and still says what is on the tailnet.
+    const files = restored();
+    onTailnet(files);
+    answers(NO_CADDY);
+    for (const name of ['up', 'status', 'link', 'down'] as const) {
+      calls();
+      expect(await command(name, '--dir', dir()), name).toBe(1);
+      expect(err, name).toContain(
+        `This machine runs the server in ${files}, and not the one in ${dir()}`,
+      );
+      expect(err.endsWith(`\n${adrift(` --dir ${other}`)}\n`), err).toBe(true);
+      // The last thing Docker is asked is whether Caddy has the port. Nothing is changed.
+      expect(calls().at(-1)).toBe('port caddy 80');
+      expect(leads(bin)).toEqual(there);
+    }
+    // With the folder of the server that runs it is the same line.
+    expect(await command('status', '--dir', other)).toBe(1);
+    expect(err.endsWith(`${adrift(` --dir ${other}`)}\n`), err).toBe(true);
+    calls();
+    // A command that was not understood asks nothing at all.
+    expect(await command('status', '--dir', dir(), '--no-such-flag')).toBe(2);
+    expect(calls()).toEqual([]);
+    expect(err).not.toContain('tailnet');
+  });
+
   it.each([
     ['another port', { port: 8791 }],
     ['a domain of its own', { domain: 'brain.acme.test' }],

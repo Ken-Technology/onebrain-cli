@@ -24,7 +24,7 @@ export {
   type WriteResponse,
 } from './brain.ts';
 export { OneBrainError, type Reply } from './errors.ts';
-export { asTyped, saysYour, withoutTags } from './tags.ts';
+export { asTyped, saysYour, shownName, withoutTags } from './tags.ts';
 export { type Message, type MessagePart, ONE_BRAIN_NOTICE, toTranscript } from './transcript.ts';
 export {
   type BusyLimits,

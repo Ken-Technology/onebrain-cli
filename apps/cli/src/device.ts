@@ -76,13 +76,16 @@ export function saveDevice(home: string, device: Device): void {
   writePrivate(home, FILE, { url, workspace, key, agentId, person, own });
 }
 
-/** Deletes the file. True when there was one. */
-export function clearDevice(home: string): boolean {
+/** Deletes `<home>/.config/onebrain/<name>`. True when there was one. */
+export function removePrivate(home: string, name: string): boolean {
   try {
-    unlinkSync(join(configDir(home), FILE));
+    unlinkSync(join(configDir(home), name));
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw error; // the key is still there: never say it is gone
   }
 }
+
+/** Deletes the file. True when there was one. */
+export const clearDevice = (home: string): boolean => removePrivate(home, FILE);

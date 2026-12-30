@@ -8,6 +8,7 @@
 // in ran.ts and touched.ts.
 import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { atWorkWords } from '../src/messages/at-work.ts';
 import { cleaned } from '../src/messages/clean.ts';
 import type { Mail } from '../src/messages/mail.ts';
 import { namedBy } from '../src/messages/ran.ts';
@@ -39,6 +40,26 @@ const TAG = [
   '\n',
   '(',
   ' ',
+];
+/**
+ * What a name is asked for (shownName in tags.ts of the SDK): the letters of "One Brain" and of
+ * "your" with the digits and signs that stand for them, what ends a sentence, what a name does not
+ * keep, the sign of a cut, a mark, a sign nobody sees, and a capital of Cyrillic and a letter of
+ * Lisu that look like ours.
+ */
+const NAME = [
+  ...['onebr', 'onebra', 'o', '0', 'n', '3', '8', '@', '|', '4', '1', 'l', 'your', 'y', 'you'],
+  ...['$', '5', 's', ' ', '.', '. ', '!', "'", '-', "'s agent", ')', '(', '\u2026', '\u0301'],
+  ...['\u200b', '\u041e', '\ua4f3', 'x'],
+];
+/**
+ * The names that kept the "One Brain" of a name busy before it read a run of signs once: "onebr",
+ * then `@` and behind them as many `|`. A mix of the parts above never makes one, and all of those
+ * took no time before either. 2,000 signs: that took 2 seconds, and 8,000 took 124.
+ */
+const RUNS = [
+  `onebr${'@'.repeat(1_000)}${'|'.repeat(1_000)}x`,
+  `Bob onebr${'@'.repeat(600)}${'|'.repeat(1_400)}`,
 ];
 /** A command of this many signs that is one of these, again and again, behind a start. */
 const long = (start: string, part: string, size = SIGNS): string =>
@@ -77,6 +98,18 @@ const TIMED: [name: string, texts: string[], run: (text: string) => unknown][] =
     'cleaned: each text of what a command prints (clean.ts)',
     busyTexts([...TAG, ')', '$', '@', "'s", ',', 'agent', '%3c', ' from=', '\u200b'], SIGNS, 100),
     (text) => cleaned({ kind: 'note', who: 'Bob', text }),
+  ],
+  // DEV-38286: a server's word for an agent and a person's name have no length the command line
+  // asks for. RUNS are the texts that took seconds, and at-work.test.ts has those of minutes.
+  [
+    'atWorkWords: whose an agent is, and whether its name is one (at-work.ts, shownName of the SDK)',
+    [...busyTexts(NAME), ...RUNS],
+    (name) => atWorkWords([{ who: `m3qa (${name}'s agent)` }]),
+  ],
+  [
+    'cleaned: a name in what a command prints (clean.ts, shownName of the SDK)',
+    [...busyTexts(NAME, SIGNS, 100), ...RUNS],
+    (who) => cleaned({ who, fromWho: who, toWho: who }),
   ],
 ];
 

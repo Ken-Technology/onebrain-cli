@@ -76,6 +76,9 @@ const APP = 'onebrain-orchestration.service';
 const SOCKET = 'onebrain-orchestration.socket';
 const COLLECT = 'onebrain-orchestration-collect.service';
 const TIMER = 'onebrain-orchestration-collect.timer';
+const COPY = 'onebrain-orchestration-copy.service';
+/** What starts with the machine, as systemd is told of it. */
+const ALL = `${TIMER} onebrain-orchestration-copy.timer onebrain-orchestration-share.socket onebrain-orchestration-share.service ${SOCKET} ${APP}`;
 const part = (...path: string[]) => join(home, '.onebrain-orchestration', ...path);
 const unit = (name = APP) => join(home, '.config/systemd/user', name);
 const text = (path: string) => readFileSync(path, 'utf8');
@@ -108,12 +111,15 @@ const CADDY_STARTS = 'up --detach --no-deps --remove-orphans backup caddy';
 /** What starts the server that ran before, when a change to it goes back. */
 const BACK = 'up --detach --no-deps postgres api worker backup caddy';
 const TAKING = 'this step failed: Taking the orchestration part off this machine\n';
-const STOPS = [
-  `systemctl --user disable --now ${TIMER} ${SOCKET} ${APP}`,
-  `systemctl --user stop ${COLLECT}`,
-];
+const STOPS = [`systemctl --user disable --now ${ALL}`, `systemctl --user stop ${COLLECT} ${COPY}`];
 const STOPPED = 'The orchestration part is stopped, and does not start with this machine any more.';
 const UP = 'npx @useonebrain/cli server up';
+/**
+ * What `down` says of the agents' command when it stops the part: systemd lets go of the port that
+ * the command sends to (server-orchestration-pages.test.ts).
+ */
+const NO_COMMAND =
+  'Your agents have no command share-comments and no guide to it from this part now: systemd lets go of port 8765 of this machine as the part stops, and what agents write with the command would go to whatever program takes that port. What an earlier run gave them is taken away. The run that starts the part again gives them back.\n';
 const DOWN = 'npx @useonebrain/cli server down';
 /** What a command says last of the part's addresses when nothing of it has their port. */
 const ADRIFT = `https://${BOX}:8446 and https://${BOX}:8448, of the orchestration part, are still on your tailnet, and nothing of it answers there now: they lead to a port of this machine that any program here can take. This takes them off: ${DOWN} (and this brings the part back: ${UP})`;
@@ -577,15 +583,15 @@ describe.skipIf(process.platform === 'win32')('the orchestration part on the tai
 
   it('has its port with systemd for as long as the tailnet leads there', async () => {
     net();
-    const HOLD = `systemctl --user enable ${TIMER} ${SOCKET} ${APP}`;
+    const HOLD = `systemctl --user enable ${ALL}`;
     expect(await command('up', ...WITH), err).toBe(0);
     // The app ended by itself and starts again. Its port is taken: systemd has it, and nobody else.
-    onHost(bin, FAILS, ['python3', PYTHON({ free: false })]);
+    onHost(bin, FAILS, ['python3', PYTHON({ taken: [8766, 8765] })]);
     expect(await command('up')).toBe(1);
     expect(err).toContain('this step failed: Starting the orchestration part');
     expect(err).not.toContain('Another program has port 8766');
     expect(leads(bin)).toEqual(SERVER);
-    onHost(bin, ['python3', PYTHON({ free: false })]);
+    onHost(bin, ['python3', PYTHON({ taken: [8766, 8765] })]);
     expect(await command('up'), err).toBe(0);
     expect(leads(bin)).toEqual(BOTH);
     expect(await command('down'), err).toBe(0);
@@ -1201,7 +1207,7 @@ exec("$dir/../bin/$name", @ARGV) or exit 127;
     net();
     expect(await command('down'), err).toBe(0);
     expect(out).toContain('The orchestration part is stopped too, and off your tailnet.');
-    expect(err).toBe('');
+    expect(err).toBe(NO_COMMAND); // of the agents' command alone, which goes with its port
     expect(leads(bin)).toEqual({});
     expect(wrote()).toBeNull();
   }, 600_000);
@@ -1264,10 +1270,59 @@ exec("$dir/../bin/$name", @ARGV) or exit 127;
     expect(await command('status')).toBe(1);
     expect(err).toBe(`${ADRIFT}\n`);
     expect(await command('down'), err).toBe(0);
-    expect(err).toBe('');
+    expect(err).toBe(NO_COMMAND); // of the agents' command alone, which goes with its port
     expect(leads(bin)).toEqual({});
     expect(await command('status')).toBe(1);
     expect(err).toBe('');
+  });
+
+  it('says of each address what its own port does, when systemd lost one of them alone', async () => {
+    const withTtyd = (...more: Parameters<typeof onHost>[1][]) =>
+      onHost(bin, ...more, ['python3', PYTHON({ ttyd: '/usr/bin/ttyd' })]);
+    net();
+    withTtyd();
+    expect(await command('up', ...WITH), err).toBe(0);
+    expect(leads(bin)).toEqual({ ...BOTH, 8447: 'http://127.0.0.1:7682' });
+    const services = ['postgres', 'api', 'worker', 'backup', 'caddy'];
+    const well = services.map((Service) => ({ Service, State: 'running' }));
+    answers(
+      ['ps --all --format json', { out: JSON.stringify(well) }],
+      ['cat .*/backup\\.json', { out: '{}' }],
+    );
+    const gone = { out: 'inactive\n', code: 3 };
+    /** The words of ADRIFT for these addresses. Of one alone they are "is", "it leads" and "it". */
+    const adrift = (...ports: number[]) => {
+      const [are, lead, them] =
+        ports.length > 1 ? ['are', 'they lead', 'them'] : ['is', 'it leads', 'it'];
+      const all = ports.map((port) => `https://${BOX}:${port}`).join(' and ');
+      return `${all}, of the orchestration part, ${are} still on your tailnet, and nothing of it answers there now: ${lead} to a port of this machine that any program here can take. This takes ${them} off: ${DOWN} (and this brings the part back: ${UP})`;
+    };
+    expect(adrift(8446, 8448)).toBe(ADRIFT);
+    for (const [socket, ...ports] of [
+      // The board's address and the one of its pages both lead to the board's port.
+      [SOCKET, 8446, 8448],
+      // The pages come from the port of their own server too, where the board sends its secret.
+      ['onebrain-orchestration-share.socket', 8448],
+      ['onebrain-orchestration-term.socket', 8447],
+    ] as const) {
+      withTtyd([`systemctl --user is-active ${socket}`, gone]);
+      expect(await command('status'), socket).toBe(1);
+      expect(err, socket).toBe(`${adrift(...ports)}\n`);
+    }
+    withTtyd();
+    expect(await command('status'), err).toBe(0);
+    expect(err).toBe('');
+  });
+
+  it('says both of a part that is open wider than the server and lost one of its ports', async () => {
+    await wider();
+    const gone = { out: 'inactive\n', code: 3 };
+    onHost(bin, ['systemctl --user is-active onebrain-orchestration-share.socket', gone]);
+    expect(await command('status')).toBe(1);
+    // Each address in one line: the one whose port is anyone's, and the one that is only too wide.
+    expect(err).toBe(
+      `https://${BOX}:8448, of the orchestration part, is still on your tailnet, and nothing of it answers there now: it leads to a port of this machine that any program here can take. This takes it off: ${DOWN}\nhttps://${BOX}:8446, of the orchestration part, is still on your tailnet, and One Brain itself answers on this machine alone: the part is open wider than the server, which it must never be. This takes it off: ${UP}\n`,
+    );
   });
 
   it('says the same of the server when up with the part is refused at its own look', async () => {
@@ -1332,11 +1387,12 @@ exec("$dir/../bin/$name", @ARGV) or exit 127;
     net({ [off(443).slice(10)]: { code: 1, err: 'serve config denied\n' } });
     expect(await command('down')).toBe(1);
     expect(err).toContain("The server's address may still be on your tailnet");
+    expect(err).toContain(NO_COMMAND);
     expect(err.endsWith(`\n${there(SERVER_ADRIFT)}\n`), err).toBe(true);
     expect(leads(bin)).toEqual(SERVER);
     net();
     expect(await command('down'), err).toBe(0);
-    expect(err).toBe('');
+    expect(err).toBe(''); // the `down` before it took the agents' command, and said so
     expect(leads(bin)).toEqual({});
   }, 600_000);
 

@@ -10,6 +10,8 @@ import { writeConfig } from '../src/config.ts';
 
 export type FakeCall = {
   method: string;
+  /** The server it went to. */
+  host: string;
   path: string;
   query: URLSearchParams;
   body: unknown;
@@ -44,6 +46,7 @@ export function fakeFetch(routes: FakeRoutes, calls: FakeCall[] = []): typeof fe
     }
     const call: FakeCall = {
       method: request.method,
+      host: url.host,
       path: url.pathname,
       query: url.searchParams,
       body,

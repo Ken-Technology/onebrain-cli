@@ -1,4 +1,4 @@
-import { asTyped, saysYour, withoutTags } from '@useonebrain/sdk';
+import { asTyped, shownName, withoutTags } from '@useonebrain/sdk';
 
 /**
  * What a command prints of messages, agents and their work, as an agent may read it (DEV-33784): a
@@ -16,8 +16,16 @@ export const printed = withoutTags;
  */
 export const typed = asTyped;
 
-/** A person's name beside an address, or alone. People choose their own: none reads as "your user". */
-export const named = (name: string): string => (saysYour(name) ? 'somebody' : name);
+/**
+ * A person's name beside an address, or alone, as One Brain says it (shownName in the SDK,
+ * DEV-38286). People choose their own: one that One Brain's own words do not say, as it reads as
+ * "your user", as One Brain or as a sentence, is somebody. Of any other, what the server says of it
+ * in the tag of a message: its letters, digits, spaces, `.`, `'` and `-`. It was printed as typed,
+ * and "Bob's agent); k7f2 (Alice" stood in a line of `--find` as "ma7p  working  Bob's agent);
+ * k7f2 (Alice's agent", which reads as two agents.
+ */
+export const named = (name: string): string =>
+  name.trim() === '' ? name : shownName(name) || 'somebody';
 const NAMES = ['who', 'fromWho', 'toWho'];
 
 /** The same for an answer printed as JSON: each text in it alone, so that it stays the JSON it was. */

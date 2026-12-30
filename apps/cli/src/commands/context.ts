@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { type Command, unwrap } from '../client.ts';
-import { CONTEXT_BUDGET_MS, failOpen } from '../fail-open.ts';
+import { CONTEXT_BUDGET_MS, failOpen, NOTED_BRIEF_MS } from '../fail-open.ts';
 import { hookInput, hookOutput, plain, printedJson, scopeFlags } from '../hook.ts';
 import { sentScope } from '../recall-ask.ts';
 import { isClosed, scopeFor } from '../scope.ts';
@@ -43,8 +43,8 @@ export default {
     'workspace. A .onebrain.json it cannot use prints no brief, and one line on stderr saying why;',
     'with --hook that line is also the hook output, so the agent reads it and can fix the file.',
     '--hook <client> is how a session-start hook calls it (onebrain init writes it): it then prints',
-    'nothing for a brief with nothing in it. It gives up after 3 seconds and prints nothing on any',
-    'error, so it never holds up a session.',
+    'nothing for a brief with nothing in it. It gives up after 3 seconds, or after one while the server is',
+    'known to give no answer, and prints nothing on any error, so it never holds up a session.',
   ].join('\n'),
   run: async (args, io) => {
     const values = flags(args);
@@ -66,7 +66,8 @@ export default {
       // workspace; a hook says why.
       if (!Array.isArray(scope))
         return values.hook ? hookOutput(values.hook, 'start', scope.bad) : '';
-      const { api, workspace } = await client();
+      // A person's own `onebrain context` waits: only a session's start is held up by it.
+      const { api, workspace } = await client(values.hook ? { notedMs: NOTED_BRIEF_MS } : {});
       const brief = unwrap(
         await api.GET('/v1/workspaces/{workspace}/context', {
           params: {

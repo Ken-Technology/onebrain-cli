@@ -29,7 +29,7 @@ if (hangs) {
 `;
 /** What `python3` says of itself and of the machine. */
 export const PYTHON = (more = {}): Answer => ({
-  out: JSON.stringify({ fits: true, free: true, root: false, python: '/usr/bin/python3', ...more }),
+  out: JSON.stringify({ fits: true, taken: [], root: false, python: '/usr/bin/python3', ...more }),
 });
 
 /** Puts them in the folder `bin`: a machine where all is well, but for what `answers` says. */

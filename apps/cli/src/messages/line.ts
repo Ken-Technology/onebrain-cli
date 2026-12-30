@@ -18,27 +18,33 @@ import { whyPrivate } from '../capture/private.ts';
 import { ApiError, getBearer, getClient, SignedOut, UnsendableToken, unwrap } from '../client.ts';
 import { ADDRESS_MS, chunksOf, linesOf } from '../commands/mcp.ts';
 import { sessionBranch, sessionRepo } from '../repo.ts';
-import { type AtWork, addressWords, atWorkOf, startWords, TOLD } from './hooks.ts';
+import { type AtWork, atWorkOf } from './at-work.ts';
+import { goesAs } from './carried.ts';
+import { addressWords, startWords, TOLD } from './hooks.ts';
 import {
   bringBack,
+  byNotes,
   dropMail,
   dropOldMail,
   FLAG,
   forgetMail,
   heldBeside,
   heldBy,
+  heldSince,
   KEEP_DAYS,
   letHoldGo,
   type Mail,
   mailDir,
   mendMail,
   namesIn,
+  noteAgain,
   putAside,
   putMail,
   readCard,
-  sweepMail,
+  sweepDue,
   takeHold,
   UNCONFIRMED,
+  unnote,
   wakes,
   writeCard,
   writeWhole,
@@ -88,6 +94,12 @@ export const WAITS = {
   atWork: 10_000,
   /** Between two looks at the folder: a watcher can miss a change, and another window can close. */
   look: 10_000,
+  /**
+   * From a start until it takes away what is old: a look at 50,000 folders holds up this process for a
+   * second, and the first prompt of a run without a terminal waits for the tool list. That is out by
+   * now, and hardly a session ends before.
+   */
+  sweep: 1_000,
   /** Between two knocks for a message that waits for an idle agent. */
   knock: 1_000,
   /** After this long a hook that took a message and did not show it was killed: it takes a moment. */
@@ -209,7 +221,7 @@ function folderNow({ env, home }: Options): string | null {
  * ended, and the session of now is an agent of its own.
  */
 export function keepLine(options: Options): Line {
-  let agent = keepAgent(options);
+  let agent = keepAgent(options, true);
   const all = async () => {
     while (await agent.over) agent = keepAgent(options);
   };
@@ -240,8 +252,8 @@ type Agent = Pick<Line, 'address' | 'asked' | 'folder'> & {
   over: Promise<boolean>;
 };
 
-/** The line of one agent. */
-function keepAgent(options: Options): Agent {
+/** The line of one agent. `isFirst`: this Claude Code was no other agent since we started. */
+function keepAgent(options: Options, isFirst = false): Agent {
   const { env, home, cwd, warn } = options;
   /** Aborted when this Claude Code is in a session that is another agent. */
   const left = new AbortController();
@@ -298,6 +310,7 @@ function keepAgent(options: Options): Agent {
   const watchers: FSWatcher[] = [];
   let looking: NodeJS.Timeout | undefined;
   let soon: NodeJS.Timeout | undefined;
+  let sweeping: NodeJS.Timeout | undefined;
   /** When the first change was that the look to come is for. */
   let changedAt = 0;
   let knocking: NodeJS.Timeout | undefined;
@@ -311,6 +324,10 @@ function keepAgent(options: Options): Agent {
   let isFresh = false;
   /** What the session did at the last look. */
   let lookedAt: ReturnType<typeof stateOf> = null;
+  /** We did not take hold of a folder yet, and found none that another window has. */
+  let isNew = isFirst;
+  /** How many more looks ask whether we took hold too early to see who has our id. */
+  let doubts = 0;
 
   const say = (error: unknown) => {
     const code = codeOf(error);
@@ -393,6 +410,8 @@ function keepAgent(options: Options): Agent {
       }
     }
     dir = next;
+    noteAgain(dir);
+    unnote(before);
     moveWake(before, dir);
     // What was written there between the hook's move and now comes again (`take`).
     if ([null, process.pid].includes(heldBy(before))) dropMail(before);
@@ -426,39 +445,70 @@ function keepAgent(options: Options): Agent {
    * Takes hold of the folder. False: another process has it. No two that run may be known by one id
    * (moved.ts), so where another one has ours, this agent gets a new one, and with it an address of
    * its own. First it holds and then it looks: of two that start at once, one at least sees the
-   * other. It looks twice, as a folder can get another name in the middle of it.
+   * other. It looks twice, as a folder can get another name in the middle of it. The others are found
+   * by their notes (KEPT in mail.ts).
    */
   function claim(): boolean {
     if (heldBy(dir) === process.pid) return true;
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    // The hooks of this Claude Code wrote into this folder alone then. Its sub-agents are in another
+    // one only when the window that keeps that took them along.
+    const isStart = isNew && dir === mailDir(home, client, named);
+    isNew = false;
     if (!takeHold(dir)) return false;
     isFresh = true;
     address = null; // until the server says it, and the folder has it
     if (!told) session = keyOf(dir);
-    const isTaken = () =>
-      heldBeside(dir).some((other) => keyOf(other) === session && heldBy(other) !== null);
+    let beside: string[] | undefined;
+    const isTaken = () => {
+      beside = heldBeside(dir);
+      return beside.some((other) => keyOf(other) === session && heldBy(other) !== null);
+    };
     // Not for another client: no folder of theirs gets another name, and every start would read all.
     if (pointer !== null && (isTaken() || isTaken())) {
       session = randomUUID();
       told = undefined;
     }
     if (keyOf(dir) !== session) writeWhole(dir, SESSION, `${session}\n`);
+    doubts = pointer === null ? 0 : 2; // one of them comes a whole wait after this
     point();
-    bringSubs();
+    bringSubs(isStart && byNotes() ? beside : undefined);
     commands.settle();
     return true;
   }
 
+  /**
+   * Gives up an id that another process had when we took hold: an older `onebrain mcp`, which wrote no
+   * note and had not removed the mark yet (KEPT in mail.ts). It does not look again, so we do, and go
+   * on as an agent of our own. Who took hold after us saw us, and gets another id itself.
+   */
+  function giveUpId(): void {
+    follow();
+    if (signal.aborted || !told || address === null || !isOurs()) return;
+    doubts -= 1;
+    const since = heldSince(dir);
+    const others = heldBeside(dir).filter((other) => keyOf(other) === session);
+    if (!others.some((other) => heldSince(other) <= since && heldBy(other) !== null)) return;
+    const id = randomUUID();
+    writeWhole(dir, SESSION, `${id}\n`);
+    session = id;
+    told = undefined;
+    lost = true; // no deploy: it is registered again soon
+    line.abort();
+  }
+
   /** The sub-agents that run in this Claude Code, where another window has them (sub-agents.ts). */
-  const bringSubs = () => {
-    if (pointer !== null) bringSubAgents(dir, process.ppid);
+  const bringSubs = (from?: string[]) => {
+    if (pointer !== null) bringSubAgents(dir, process.ppid, from);
   };
 
   const now = () => {
     follow();
     // Without a task it is as after /clear: until the next prompt the server keeps the one it has.
     const task = wordsIn(dir, TASK) ?? told?.task;
-    return { state: stateOf(dir) ?? 'working', task } as const;
+    const state = stateOf(dir) ?? 'working';
+    // It goes on in another Claude Code (carried.ts): nobody hears that it ended.
+    return { state: state === 'ended' && goesAs(dir) !== null ? 'idle' : state, task } as const;
   };
 
   /** Who this session is and how it is doing. */
@@ -552,11 +602,15 @@ function keepAgent(options: Options): Agent {
     watchFolder();
     if (looking) return;
     const lookAgain = () => {
+      if (doubts > 0) safely(giveUpId)();
       look();
       if (isOurs()) void openWake(dir); // where it could not be made the first time
     };
     looking = setInterval(safely(lookAgain), waits.look);
-    sweepMail(home, KEEP_DAYS);
+    sweeping = setTimeout(
+      safely(() => sweepDue(home)),
+      waits.sweep,
+    );
   }
 
   /** The folder as the hooks expect it, once the session is registered. False: it is not ours. */
@@ -646,6 +700,7 @@ function keepAgent(options: Options): Agent {
       again?.abort();
       return;
     }
+    noteAgain(dir);
     const state = stateOf(dir);
     // For a shell that could not note that it waits (hooks.ts): it goes by the state. Asked again
     // once a reader is there, which may be one of a turn that ended just now.
@@ -838,7 +893,7 @@ function keepAgent(options: Options): Agent {
     follow();
     commands.end();
     for (const watcher of watchers) watcher.close();
-    for (const timer of [looking, soon, knocking]) clearTimeout(timer);
+    for (const timer of [looking, soon, sweeping, knocking]) clearTimeout(timer);
     if (pointer !== null && !left.signal.aborted && pointed(home, pointer).by === process.pid) {
       rmSync(pointer, { force: true });
     }
@@ -852,6 +907,7 @@ function keepAgent(options: Options): Agent {
     if (!told && !existsSync(dir)) return;
     letGo(dir);
     letHoldGo(dir); // first: Claude Code may not leave us the time for more
+    if (goesAs(dir) !== null) return; // it goes on elsewhere, under this address
     const { task } = now();
     const ended = { state: 'ended', task } as const;
     if (same(ended, { state: told?.state, task: told?.task })) return;
@@ -910,6 +966,8 @@ function keepAgent(options: Options): Agent {
       follow();
       if (left.signal.aborted) break;
       if (isElsewhere()) {
+        isNew = false;
+        unnote(dir);
         again = new AbortController();
         enough = AbortSignal.any([signal, again.signal]);
         address = readCard(dir)?.address ?? address; // the same session

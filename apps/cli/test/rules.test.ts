@@ -12,7 +12,8 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { OneBrainClient } from '../src/client.ts';
 import rules from '../src/commands/rules.ts';
-import { findRepoRoot, RULES_END, RULES_START } from '../src/rules/sync.ts';
+import { findRepoRoot } from '../src/repo-root.ts';
+import { RULES_END, RULES_START } from '../src/rules/sync.ts';
 import { fakeApi, testIo } from './helpers.ts';
 
 const W = '/v1/workspaces/kenso';
@@ -153,6 +154,20 @@ describe('rules sync', () => {
     const none = await run(['sync'], { cwd: repo() });
     expect(none.code).toBe(0);
     expect(none.stderr).toContain('onebrain init');
+  });
+
+  it('keeps GEMINI.md too: created when Gemini CLI is set up, updated in place when it is there', async () => {
+    const dir = repo();
+    const created = await run(['sync'], { cwd: dir, clients: ['.gemini'] });
+    expect(created.stdout).toContain('created GEMINI.md');
+    expect(read(dir, 'GEMINI.md').startsWith(`${RULES_START}\n`)).toBe(true);
+    expect(read(dir, 'GEMINI.md')).toContain('Run scoped tests only.');
+    expect(existsSync(join(dir, 'CLAUDE.md'))).toBe(false);
+    const mine = repo({ 'GEMINI.md': '# Ours\nKeep this.\n' });
+    const updated = await run(['sync'], { cwd: mine });
+    expect(updated.stdout).toContain('updated GEMINI.md');
+    expect(read(mine, 'GEMINI.md').startsWith('# Ours\nKeep this.\n')).toBe(true);
+    expect(read(mine, 'GEMINI.md')).toContain(RULES_END);
   });
 
   it('--check writes nothing, exits 1 while a file is out of step and 0 once it is in step', async () => {

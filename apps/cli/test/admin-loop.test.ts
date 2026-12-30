@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import admin from '../src/commands/admin.ts';
-import { main } from '../src/index.ts';
+import { main } from '../src/main.ts';
 import { fakeApi, testIo } from './helpers.ts';
 
 const ROUTE = '/v1/workspaces/kenso/loop/settings';
@@ -110,8 +110,22 @@ describe('onebrain admin loop on', () => {
 const STATUS_ROUTE = '/v1/workspaces/kenso/loop/status';
 const RUN_ROUTE = '/v1/workspaces/kenso/loop/run';
 const ENDPOINTS = [
-  { name: 'fake', shape: 'openai', model: 'fake-model', batch: 'openai', hasServerKey: true },
-  { name: 'luna', shape: 'openai', model: 'luna-model', batch: 'openai', hasServerKey: false },
+  {
+    name: 'fake',
+    shape: 'openai',
+    model: 'fake-model',
+    batch: 'openai',
+    hasServerKey: true,
+    verifierCalibrated: false,
+  },
+  {
+    name: 'luna',
+    shape: 'openai',
+    model: 'luna-model',
+    batch: 'openai',
+    hasServerKey: false,
+    verifierCalibrated: false,
+  },
 ];
 /** Settings of a loop that is on, in direct mode, on the endpoint fake, with a cap of 500 cents. */
 const onSettings = (over: Record<string, unknown> = {}) =>
@@ -182,7 +196,7 @@ describe('onebrain admin loop status', () => {
         ['server endpoints', 'fake, luna (no server key)'],
         ['sources waiting', '3'],
         ['memories', '12 this month'],
-        ['proposals', '2 pending, 5 applied this month'],
+        ['proposals', '2 not checked yet, 5 applied this month'],
         ['pages read', '41 this month (123000 characters)'],
         ['calls', '57 this month'],
         ['tokens', '40000 in (1200 cached), 3000 out this month'],
@@ -286,6 +300,52 @@ describe('onebrain admin loop status', () => {
     const n = testIo({ api: none.api });
     expect(await admin.run(['loop', 'status'], n.io)).toBe(0);
     expect(n.stdout()).toContain(rows([['cost', 'about 12.5 of 500 cents this month (2%)']]));
+  });
+
+  it('says how many changes wait and why, most first, and nothing when none waits (task 132)', async () => {
+    const waiting = loopApi(
+      onSettings(),
+      loopStatus({
+        proposals: {
+          pending: 2,
+          applied: 5,
+          deferred: 12,
+          dropped: 1,
+          deferredByReason: { cap: 2, uncalibrated: 10 },
+        },
+      }),
+    );
+    const w = testIo({ api: waiting.api });
+    expect(await admin.run(['loop', 'status'], w.io)).toBe(0);
+    expect(w.stdout()).toContain(
+      rows([
+        ['proposals', '2 not checked yet, 5 applied this month'],
+        ['deferred', '12 waiting: 10 the verifier is not calibrated yet, 2 at the spend cap'],
+      ]),
+    );
+    const none = loopApi(
+      onSettings(),
+      loopStatus({ proposals: { pending: 2, applied: 5, deferred: 0, deferredByReason: {} } }),
+    );
+    const n = testIo({ api: none.api });
+    expect(await admin.run(['loop', 'status'], n.io)).toBe(0);
+    expect(n.stdout()).not.toContain('deferred');
+  });
+
+  it('says while memories wait for the model of the access rules, and nothing when none does (DEV-32620)', async () => {
+    const accessCheckWaits = 'New memories wait for their check.';
+    const waiting = loopApi(onSettings(), loopStatus({ accessCheckWaits }));
+    const w = testIo({ api: waiting.api });
+    expect(await admin.run(['loop', 'status'], w.io)).toBe(0);
+    expect(w.stdout()).toContain(
+      rows([
+        ['paused', 'no'],
+        ['access rules', accessCheckWaits],
+      ]),
+    );
+    const n = testIo({ api: loopApi(onSettings(), loopStatus({ accessCheckWaits: null })).api });
+    expect(await admin.run(['loop', 'status'], n.io)).toBe(0);
+    expect(n.stdout()).not.toContain('access rules');
   });
 
   it('--json prints both bodies, under settings and status', async () => {
@@ -432,22 +492,22 @@ describe('onebrain admin loop set', () => {
 });
 
 describe('onebrain admin loop run', () => {
-  it('starts the first pass, and says where to see what it did', async () => {
+  it('exits 2 without a date and calls nothing: such a run does nothing (DEV-32643)', async () => {
     const { api: client, calls } = loopApi();
     const { io, stdout, stderr } = testIo({ api: client });
-    expect(await admin.run(['loop', 'run'], io)).toBe(0);
-    expect(paths(calls)).toEqual([`POST ${RUN_ROUTE}`]);
-    expect(calls[0]?.body).toEqual({});
-    expect(stdout()).toBe('started\n');
+    expect(await admin.run(['loop', 'run'], io)).toBe(2);
+    expect(stdout()).toBe('');
     expect(stderr()).toBe(
-      'The first pass is running in the worker. onebrain admin loop status shows what it did on its "last run" line.\n',
+      'error: loop run needs --sources-since <YYYY-MM-DD>: it queues the sources captured since that date.\n',
     );
+    expect(calls).toEqual([]);
   });
 
   it('queues the sources since a date with --sources-since', async () => {
     const { api: client, calls } = loopApi();
     const { io, stdout, stderr } = testIo({ api: client });
     expect(await admin.run(['loop', 'run', '--sources-since', '2026-11-01', '--json'], io)).toBe(0);
+    expect(paths(calls)).toEqual([`POST ${RUN_ROUTE}`]);
     expect(calls[0]?.body).toEqual({ sourcesSince: '2026-11-01' });
     expect(JSON.parse(stdout())).toEqual({ started: true });
     expect(stderr()).toBe(
@@ -496,7 +556,7 @@ describe('plain words for 400, 403 and 409', () => {
       ['on', '--cap', '500'],
       ['off'],
       ['set', '--mode', 'batch'],
-      ['run'],
+      ['run', '--sources-since', '2026-11-01'],
     ]) {
       const { io, stdout, stderr } = testIo({ api: client });
       expect(await main(['admin', 'loop', ...args], io, [admin]), args.join(' ')).toBe(1);
@@ -532,7 +592,7 @@ describe('plain words for 400, 403 and 409', () => {
         'A key needs an endpoint: name the endpoint it is for. Add --endpoint <name>.',
       ],
       [
-        ['run'],
+        ['run', '--sources-since', '2026-11-01'],
         `POST ${RUN_ROUTE}`,
         'The loop is off for this workspace',
         'The loop is off for this workspace. Switch it on first: onebrain admin loop on --cap <cents>.',

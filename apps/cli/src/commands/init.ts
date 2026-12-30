@@ -1,119 +1,218 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, openSync, readFileSync } from 'node:fs';
+import { existsSync, openSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { type ClientName, clients, type McpServer } from '../agents/index.ts';
-import { apiUrl, CliError, type Command, type Io } from '../client.ts';
-import { configDir } from '../config.ts';
-import { syncLines, syncSkills } from '../skills/sync.ts';
+import { contextMarkers, parseHookEvent } from '../agents/files.ts';
+import { type ClientName, type ContextHooks, clients, type McpServer } from '../agents/index.ts';
+import {
+  holdBack,
+  holdSince,
+  isOlder,
+  notedAs,
+  noteSetUp,
+  sharedWith,
+} from '../capture/connection.ts';
+import { desktopCaptures, processStart, type StartOf } from '../capture/desktop.ts';
+import { bothNames, identifyMarked, neverOf, whyPrivate } from '../capture/private.ts';
+import { noteStart } from '../capture/start.ts';
+import {
+  namedFolders,
+  noteHook,
+  readSession,
+  readSessions,
+  registerSession,
+  takeLock,
+} from '../capture/state.ts';
+import { beginInstead } from '../capture/stop.ts';
+import { isOff } from '../capture/switch.ts';
+import { liveFile, senderLock, type Target, targetOf } from '../capture/target.ts';
+import { settle } from '../capture/whose.ts';
+import { apiUrl, CliError, type Command, type Io, SignedOut } from '../client.ts';
+import { ensureConfigDir } from '../config.ts';
+import { CLI } from '../fail-open.ts';
+import { scopeFlags } from '../hook.ts';
+import { findRepoRoot } from '../repo-root.ts';
+import { badScopePath, SCOPE_FILE, SCOPE_MAX, SCOPE_RULE, writeScope } from '../scope.ts';
 
 const USAGE =
-  'Usage: onebrain init [--client claude-code|codex|cursor|gemini]... [--share-captures | --no-share-captures] [--skip-hook] [--skip-skills]';
+  'Usage: onebrain init [--client claude-code|codex|cursor|gemini]... [--scope <path>]... [--share-captures | --no-share-captures] [--skip-hook]';
 
-// The hook's last word: --private (the default) keeps captures the person's own, whatever the
-// workspace's capture folder; --share-captures lets them follow it. A hook with neither (written
-// before this choice existed) keeps them private too.
+// The hook's last word: --private keeps captures the person's own, whatever the workspace's capture
+// folder; --shared, or --share-captures as init writes it, lets them follow it. A hook with neither
+// (written before this choice existed) keeps them private too.
+export const SHARED = '--shared';
 const SHARE = '--share-captures';
 const NO_SHARE = '--no-share-captures';
-const PRIVATE = '--private';
+export const PRIVATE = '--private';
+/** Whether a capture hook sends sessions for the team. */
+export const isShared = (hook: string | null): boolean =>
+  [SHARE, SHARED].some((flag) => hook?.endsWith(` ${flag}`));
 const PRIVATE_LINE = 'Session captures stay private to you.';
 const SHARED_LINE = "Session captures go to the workspace's capture folder when one is set.";
+const NOBODY_LINE =
+  'No key and no sign-in here yet: sessions are saved from the first one after you set ONEBRAIN_API_KEY, or run onebrain connect or onebrain login.\n';
 
-const CLI = fileURLToPath(new URL('../index.ts', import.meta.url));
 const NAMES = Object.keys(clients) as ClientName[];
 const isClient = (name: string): name is ClientName => NAMES.includes(name as ClientName);
 const tilde = (home: string, path: string) =>
   path.startsWith(home) ? `~${path.slice(home.length)}` : path;
 
-/** The clients whose sessions the One Brain Mac app can upload itself. */
-const DESKTOP_CAPTURES: ClientName[] = ['claude-code', 'codex', 'cursor'];
-/** How long the app's marker is believed after the app last wrote it. */
-const DESKTOP_SEEN_MS = 7 * 24 * 3600_000;
-
-/** True while a process with this id runs (EPERM: it runs, as another user). */
-function alive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
 /**
- * The clients whose sessions the Mac app captures now, by its marker
- * ~/.config/onebrain/desktop.json:
- * { "sessions": true, "tools": [...], "seenAt": "<time>", "pid": <n> }.
- * The app lists the tools it captures (switched on there, and found) and writes the time at
- * start, at each change and once a day while it runs, so the marker of an app that is gone goes
- * stale by itself: nothing is the app's once `seenAt` is 7 days from now. A marker from before
- * the list has neither: all three tools, never seen, so stale at once. A marker with a `pid` is
- * the app's only while that process runs, so one a crash or a forced quit left behind is nobody's.
+ * The clients whose hooks run in PowerShell on Windows: Codex runs a hook in the session's shell,
+ * PowerShell there (codex-rs hooks, command_runner.rs); Cursor runs it in PowerShell
+ * (docs.grok.com/build/agents-window/hooks); Claude Code in Git Bash, so its hooks name PowerShell
+ * themselves (claude-code.ts). Gemini CLI on Windows is not checked yet and keeps the form below.
  */
-function desktopCaptures(home: string): ClientName[] {
-  try {
-    const marker = JSON.parse(readFileSync(join(configDir(home), 'desktop.json'), 'utf8')) as {
-      sessions?: unknown;
-      tools?: unknown;
-      seenAt?: unknown;
-      pid?: unknown;
-    } | null;
-    if (marker?.sessions !== true) return [];
-    // The app's process: a marker a crash or a forced quit left behind is nobody's at once.
-    if (typeof marker.pid === 'number' && !alive(marker.pid)) return [];
-    const seenAt = typeof marker.seenAt === 'string' ? Date.parse(marker.seenAt) : Number.NaN;
-    if (!(Math.abs(Date.now() - seenAt) < DESKTOP_SEEN_MS)) return [];
-    const { tools } = marker;
-    return Array.isArray(tools)
-      ? DESKTOP_CAPTURES.filter((name) => tools.includes(name))
-      : DESKTOP_CAPTURES;
-  } catch {
-    return [];
-  }
-}
+const POWERSHELL_ON_WINDOWS: ClientName[] = ['claude-code', 'codex', 'cursor'];
 
 /**
- * Called by a client's session-end hook (`init hook <client> [--private | --share-captures]`):
- * starts `capture` in the background and exits 0 whatever happens. The capture is --private
- * unless the hook says --share-captures. For a client the One Brain Mac app captures now
- * (desktop.json), it does nothing.
+ * The command a client's hook runs: this Node and this CLI by their full paths, so neither the
+ * PATH nor a moved shell can start another, followed by `words`. In sh (a Mac, Linux, Git Bash) and
+ * cmd.exe each path is in double quotes. In PowerShell a command that starts with a quoted path
+ * needs `&`, and single quotes keep every character as it is: a `'` in a path is doubled, and so
+ * is a curly one, which PowerShell reads as a quote too.
+ */
+export function hookCommand(
+  client: ClientName,
+  words: string,
+  platform: NodeJS.Platform = process.platform,
+  node: string = process.execPath,
+  cli: string = CLI,
+): string {
+  if (platform !== 'win32' || !POWERSHELL_ON_WINDOWS.includes(client)) {
+    return `"${node}" "${cli}" ${words}`;
+  }
+  const quoted = (path: string) => `'${path.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`;
+  return `& ${quoted(node)} ${quoted(cli)} ${words}`;
+}
+
+/** What a client's session-start hook and its prompt hook run: the brief and the recall. */
+export function contextHooks(
+  client: ClientName,
+  ...where: [platform?: NodeJS.Platform, node?: string, cli?: string]
+): ContextHooks {
+  const { start, prompt } = contextMarkers(client);
+  return {
+    start: hookCommand(client, start.trimStart(), ...where),
+    prompt: hookCommand(client, prompt.trimStart(), ...where),
+  };
+}
+
+/** What a hook needs of its process. */
+type HookIo = Pick<Io, 'cwd' | 'env' | 'home' | 'readStdin' | 'workspace'>;
+
+/**
+ * Called by a client's hook (`init hook <client> [--private | --shared]`): notes the session, starts
+ * the sender of its target (capture/target.ts) in the background and exits 0 whatever happens. It
+ * never waits for the network, and looks at no other session: for a sign-in that has not begun here it
+ * notes where this one starts (start.ts). A hook with no session starts the sender too, so that what
+ * waits goes out. For a client the One Brain desktop app captures now (desktop.json), it does nothing.
  */
 export async function handleHook(
   args: string[],
-  io: Io,
-  startCapture: (args: string[]) => void = spawnCapture(io),
+  io: HookIo,
+  startSender: (target: Target) => void = senderOf(io),
+  startOf: StartOf = processStart,
+  /** What a hook that only prints was given: it noted the start itself, and takes the session (early.ts). */
+  early?: string,
 ): Promise<number> {
   try {
     const [name = '', ...flags] = args;
-    if (!isClient(name)) return 0;
-    // The Mac app uploads this session itself; a second upload could land somewhere else.
-    if (desktopCaptures(io.home).includes(name)) return 0;
-    const input = await io.readStdin();
-    const session = input === null ? null : clients[name].readHook(input);
+    if (!isClient(name) || isOff(io.home)) return 0;
+    // The desktop app uploads this session itself; a second upload could land somewhere else.
+    if (desktopCaptures(io.home, name, startOf)) return 0;
+    const input = early ?? (await io.readStdin()) ?? '';
+    const { ended, inCursor, isFork, goesOn, folders } = parseHookEvent(input);
+    // Cursor runs Claude Code's hooks too, and its own hook sends the same session.
+    if (name === 'claude-code' && inCursor) return 0;
+    const session = clients[name].readHook(input);
+    const target = targetOf(io);
+    const isBegun = !target.connection || existsSync(liveFile(io.home, target.connection));
     if (session) {
-      startCapture([
-        'capture',
-        session.transcriptPath,
-        '--ref',
-        `${name}:${session.sessionId}`,
-        ...(flags.includes(SHARE) ? [] : [PRIVATE]),
-      ]);
-    }
+      identifyMarked(io.home);
+      const shared = (flags.includes(SHARED) || flags.includes(SHARE)) && !flags.includes(PRIVATE);
+      const cwd = session.cwd ?? io.cwd;
+      // By the name it is noted under: another config folder may share the folder of sessions by a link.
+      const path = notedAs(io, target, name, session.transcriptPath);
+      // Those it was noted with before count too: Cursor may close a folder of the window.
+      const known = readSession(io.home, path);
+      const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+      // Before this session is noted: what it said by now may be from before, or was said to another. In this
+      // order: a sender may save the beginning between the two, and then the second one finds it and holds.
+      if (early === undefined)
+        noteStart(io.home, target, { client: name, path, isCopy: isFork, goesOn });
+      // At a start of the session: a hook that only prints, or the client says that it goes on.
+      const start = early === undefined ? (goesOn ? known?.path : undefined) : path;
+      holdBack(io.home, known, target, start);
+      // At a start of a session of this sign-in: what its file gained since the last hook of ours, or since
+      // we took up what was left of it, was said before this start. Under which key, nobody can say where a
+      // shell may hold another one.
+      const since = start !== undefined && known?.target === target.id ? known.upTo : undefined;
+      // Rare: its client was ended in a turn. Only then are the other sessions read.
+      if (since !== undefined && since < size && target.connection) {
+        const isShared = () => sharedWith(io.home, target, readSessions(io.home))(path);
+        if (known?.taken || isShared()) holdSince(io.home, target.connection, path, since);
+      }
+      const before = known ? [known.cwd, ...namedFolders(known)] : [];
+      const whys = [...new Set([cwd, ...folders, ...before])]
+        .filter((folder) => folder !== null)
+        .map((folder) => {
+          // A folder that is gone cannot say that it was private. One the session was noted with
+          // was asked while it was there.
+          const noted = before.includes(folder);
+          const gone = !noted && !existsSync(folder);
+          const why = whyPrivate(folder, io.home, undefined, noted);
+          return why ?? (gone ? { mark: 'private' as const, by: folder } : null);
+        });
+      const registration = {
+        client: name,
+        sessionId: session.sessionId,
+        path,
+        // The sender reads the repository's name from it, and the workspace's folder map files
+        // what the session taught by that name.
+        cwd,
+        folders: bothNames(folders),
+        target: target.id,
+        // One of an older version stays that until the sender saw it (keepOlder).
+        connection:
+          !isBegun && known && isOlder(known, target) ? undefined : (target.connection ?? null),
+        isFork,
+        size,
+        goesOn,
+        private: !shared || whys.some((why) => why !== null),
+        ...neverOf(whys),
+        ended,
+      };
+      registerSession(io.home, registration, isBegun);
+    } else if (target.connection && isBegun) noteHook(io.home, target.id);
+    startSender(target);
   } catch {}
   return 0;
 }
 
-const spawnCapture = (io: Io) => (args: string[]) => {
-  mkdirSync(configDir(io.home), { recursive: true });
-  const log = openSync(join(configDir(io.home), 'capture.log'), 'a');
-  spawn(process.execPath, [CLI, ...args], { detached: true, stdio: ['ignore', log, log] }).unref();
+/** Starts a target's one sender in the background, unless it runs. */
+export const senderOf = (io: HookIo) => (target: Target) => {
+  // The sender's own lock (capture/sync.ts), given back at once: one that starts in between finds
+  // it taken and ends, and the one started here goes on in its place.
+  const lock = takeLock(senderLock(io.home, target));
+  if (!lock) return;
+  lock.release();
+  const log = openSync(join(ensureConfigDir(io.home), 'capture.log'), 'a', 0o600);
+  const workspace = io.workspace ? ['--workspace', io.workspace] : [];
+  const child = spawn(process.execPath, [CLI, 'capture', '--sync', ...workspace], {
+    // Not in the session's folder: it may stay for hours, and the folder may be removed.
+    cwd: io.home,
+    detached: true,
+    stdio: ['ignore', 'ignore', log],
+    windowsHide: true,
+  });
+  child.on('error', () => {}); // could not start: the next hook tries again
+  child.unref();
 };
 
 export default {
   name: 'init',
-  describe: `Set up your AI clients: the One Brain MCP server, your skills and a session-end hook that captures each session, private to you unless you pass ${SHARE}. A key limited to a path prefix, or a workspace agent's key, cannot hold private captures, so it needs ${SHARE} and a workspace capture folder it may write.\n\n${USAGE}`,
+  describe: `Set up your AI clients: the One Brain MCP server, a session-start hook that prints the brief, a prompt hook that prints what One Brain knows about each prompt, and a session-end hook that captures each session, private to you unless you pass ${SHARE}. A key limited to a path prefix, or a workspace agent's key, cannot hold private captures, so it needs ${SHARE} and a workspace capture folder it may write. --scope <path> saves the folders this repository's brief and recall cover in ${SCOPE_FILE} at its root.\n\n${USAGE}`,
   run: async (args, io) => {
     if (args[0] === 'hook') return handleHook(args.slice(1), io);
     const { values } = parseArgs({
@@ -121,16 +220,36 @@ export default {
       allowNegative: true,
       options: {
         client: { type: 'string', multiple: true },
+        scope: { type: 'string', multiple: true },
         'share-captures': { type: 'boolean' },
         'skip-hook': { type: 'boolean' },
+        // Does nothing: init no longer syncs skills, and an old script may still pass it.
         'skip-skills': { type: 'boolean' },
       },
     });
     const given = values.client ?? [];
     const bad = given.find((name) => !isClient(name));
     if (bad) throw new CliError(`Unknown client ${bad}. ${USAGE}`, 2);
+    const scope = scopeFlags(values.scope);
+    const root = scope.length > 0 ? findRepoRoot(io.cwd) : null;
+    if (scope.length > 0 && root === null) {
+      throw new CliError(
+        `--scope needs a git repository: run onebrain init inside one. ${USAGE}`,
+        2,
+      );
+    }
+    if (scope.length > SCOPE_MAX) {
+      throw new CliError(`--scope takes at most ${SCOPE_MAX} paths. ${USAGE}`, 2);
+    }
+    // The API answers 400 to such a path, and a hook that fails prints nothing (D32): refuse it here.
+    const wrong = scope.find(badScopePath);
+    if (wrong !== undefined) {
+      throw new CliError(`--scope ${wrong} is not a One Brain path: ${SCOPE_RULE}. ${USAGE}`, 2);
+    }
     const chosen =
-      given.length > 0 ? (given as ClientName[]) : NAMES.filter((n) => clients[n].detect(io.home));
+      given.length > 0
+        ? (given as ClientName[])
+        : NAMES.filter((n) => clients[n].detect(io.home, io.env));
     if (chosen.length === 0) {
       io.stderr('No supported AI client found. Pass --client <name> to set one up anyway.\n');
     }
@@ -141,26 +260,40 @@ export default {
       keyEnv: io.env.ONEBRAIN_API_KEY ? 'ONEBRAIN_API_KEY' : null,
     };
     const names = [...new Set(chosen)];
-    // Shared only when the person says so on this machine: the flag, else a hook that already does.
+    // Shared only when the person says so on this machine: the flag, else a hook that already does
+    // (--share-captures as init writes it, --shared as connect does).
     const kept =
       values['share-captures'] === undefined &&
-      names.some((name) => clients[name].installedHook(io.home)?.endsWith(` ${SHARE}`));
+      names.some((name) => isShared(clients[name].installedHook(io.home, io.env)));
     const share = values['share-captures'] ?? kept;
+    if (names.length > 0 && !values['skip-hook']) {
+      // First: a hook that is here tells of an older setup, which goes on.
+      await settle(io);
+      await beginInstead(io);
+      noteSetUp(io);
+    }
     let hooked = false;
     let failed = false;
     for (const name of names) {
       const client = clients[name];
       try {
-        const parts = [`MCP server in ${tilde(io.home, client.registerMcp(io.home, server))}`];
+        const parts = [
+          `MCP server in ${tilde(io.home, client.registerMcp(io.home, server, io.env))}`,
+        ];
         if (!values['skip-hook']) {
-          const command = `"${process.execPath}" "${CLI}" init hook ${name} ${share ? SHARE : PRIVATE}`;
-          const file = client.installHook(io.home, command);
+          const command = hookCommand(name, `init hook ${name} ${share ? SHARE : PRIVATE}`);
+          const file = client.installHook(io.home, command, io.env);
           if (file) hooked = true;
           parts.push(
             file
               ? `session-end hook in ${tilde(io.home, file)}${client.hookNote ? ` (${client.hookNote})` : ''}`
               : `no session-end hook (${client.label} has no such event)`,
           );
+          const context = client.installContextHooks?.(io.home, contextHooks(name), io.env);
+          if (context) {
+            const what = context.prompt ? 'session-start and prompt hooks' : 'session-start hook';
+            parts.push(`${what} in ${tilde(io.home, context.file)}`);
+          }
         }
         io.stdout(`${client.label}: ${parts.join(', ')}\n`);
       } catch (error) {
@@ -171,13 +304,20 @@ export default {
     }
     if (hooked) {
       const note = kept ? ` Kept from before; ${NO_SHARE} turns it off.` : '';
-      io.stdout(`${share ? SHARED_LINE : PRIVATE_LINE}${note}\n`);
+      io.stdout(
+        isOff(io.home)
+          ? 'Session capture stays off here, as you switched it off: onebrain capture on.\n'
+          : `${share ? SHARED_LINE : PRIVATE_LINE}${note}\n`,
+      );
+      // A login that has no workspace yet is one: only the client knows.
+      const isNobody =
+        targetOf(io).connection === null &&
+        (await io.client({ needWorkspace: false }).catch((error) => error)) instanceof SignedOut;
+      if (isNobody && !isOff(io.home)) io.stdout(NOBODY_LINE);
     }
-
-    if (!values['skip-skills']) {
-      const result = await syncSkills(io);
-      io.stdout(`${syncLines(result).join('\n')}\n`);
-      if (result.failed.length > 0) failed = true;
+    if (root !== null) {
+      writeScope(root, scope);
+      io.stdout(`Scope ${scope.join(', ')} saved in ${tilde(io.home, join(root, SCOPE_FILE))}\n`);
     }
     return failed ? 1 : 0;
   },

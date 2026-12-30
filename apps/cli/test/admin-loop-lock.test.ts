@@ -1,7 +1,7 @@
 // Task 32: onebrain admin loop lock <path> and unlock <path>.
 import { describe, expect, it } from 'vitest';
 import admin from '../src/commands/admin.ts';
-import { main } from '../src/index.ts';
+import { main } from '../src/main.ts';
 import { fakeApi, testIo } from './helpers.ts';
 
 const LOCKS = '/v1/workspaces/kenso/loop/locks';

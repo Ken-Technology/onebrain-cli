@@ -1,106 +1,133 @@
 #!/usr/bin/env node
-import { readdirSync, realpathSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { text } from 'node:stream/consumers';
-import { fileURLToPath } from 'node:url';
-import { ApiError, CliError, type Command, getClient, type Io } from './client.ts';
+import { join } from 'node:path';
+import { isEntry, splitGlobalFlags } from './args.ts';
+import { isWaitedFor } from './hook.ts';
 
-/** Lists the top-level .ts files of `dir` and imports each as a command. Folders are skipped. */
-export async function loadCommands(
-  dir: URL = new URL('./commands/', import.meta.url),
-): Promise<Command[]> {
-  const files = readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
-    .map((entry) => entry.name)
-    .sort();
-  const commands: Command[] = [];
-  for (const file of files) {
-    const module = (await import(new URL(file, dir).href)) as { default?: Partial<Command> };
-    const command = module.default;
-    if (!command || typeof command.name !== 'string' || typeof command.run !== 'function') {
-      throw new Error(`${file} does not export a command`);
-    }
-    commands.push(command as Command);
-  }
-  return commands;
-}
+// The entry imports little: a hook starts it at every prompt, and each file it reads is a wait. recall
+// goes the short way first (recall-quick.ts); every other command is main.ts's.
 
-/** Takes the global `--workspace <slug>` / `--workspace=<slug>` flag out of `argv`. */
-export function splitGlobalFlags(argv: string[]): { args: string[]; workspace: string | null } {
-  const args: string[] = [];
-  let workspace: string | null = null;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] as string;
-    if (arg === '--workspace') {
-      workspace = argv[++i] ?? null;
-    } else if (arg.startsWith('--workspace=')) {
-      workspace = arg.slice('--workspace='.length);
-    } else {
-      args.push(arg);
-    }
-  }
-  return { args, workspace };
-}
-
-function usage(commands: Command[]): string {
-  const width = Math.max(0, ...commands.map((c) => c.name.length));
-  const lines = commands.map((c) => `  ${c.name.padEnd(width)}  ${c.describe.split('\n')[0]}`);
-  return `Usage: onebrain <command> [args]\n\nCommands:\n${lines.join('\n')}\n\nGlobal flag: --workspace <slug>\n`;
-}
-
-export async function main(argv: string[], io: Io, commands: Command[]): Promise<number> {
-  const { args } = splitGlobalFlags(argv);
-  const [name, ...rest] = args;
-  if (!name || name === 'help' || name === '--help' || name === '-h') {
-    io.stdout(usage(commands));
-    return 0;
-  }
-  const command = commands.find((c) => c.name === name);
-  if (!command) {
-    io.stderr(`error: unknown command ${name}\n`);
-    return 2;
-  }
-  if (rest.includes('--help') || rest.includes('-h')) {
-    io.stdout(`${command.describe}\n`);
-    return 0;
-  }
+/**
+ * The folder this runs in. A hook may be started in one that was deleted, as a worktree is after its
+ * session, and Node throws then. A folder that is not there stands for it.
+ */
+function workingFolder(): string {
   try {
-    return await command.run(rest, io);
-  } catch (error) {
-    if (error instanceof ApiError) {
-      io.stderr(`error: ${error.code}: ${error.message}\n`);
-      return 1;
-    }
-    if (error instanceof CliError) {
-      io.stderr(`error: ${error.message}\n`);
-      return error.exitCode;
-    }
-    const code = (error as { code?: unknown } | null)?.code;
-    if (typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS')) {
-      io.stderr(`error: ${(error as Error).message}\n`);
-      return 2;
-    }
-    if (error instanceof TypeError) {
-      const cause = (error as { cause?: { code?: string; message?: string } }).cause;
-      io.stderr(
-        `error: cannot reach the One Brain API (${cause?.code ?? cause?.message ?? error.message})\n`,
-      );
-      return 1;
-    }
-    throw error;
+    return process.cwd();
+  } catch {
+    return join(homedir(), '.onebrain-deleted-folder');
   }
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/**
+ * Ends the process now, with 0: what is still open, a connection or stdin, holds nobody up.
+ * process.exit waits for a name that is being looked up, 20 s when no DNS server answers, and nothing
+ * stops a lookup. Another program in this one's place does: sh, which is told to do nothing. Windows
+ * cannot do that.
+ */
+function leave(): never {
+  const isLookingUp = process.getActiveResourcesInfo().includes('GetAddrInfoReqWrap');
+  if (isLookingUp && process.platform !== 'win32' && existsSync('/bin/sh')) {
+    process.execve?.('/bin/sh', ['sh', '-c', ':'], {});
+  }
+  process.exit(0);
+}
+
+const heard = new Set<NodeJS.WriteStream>();
+
+/**
+ * Writes to stdout or stderr. Whoever read the output can be gone before its end, as in
+ * `onebrain message log | head -1`. Then the command ends too, quietly: with 0, or with its own exit
+ * code when it had failed by then. With only stderr gone it goes on. Any other error is thrown, as
+ * without this. From the first write on: a hook that prints nothing does not pay for the streams.
+ */
+function write(stream: NodeJS.WriteStream, out: string): void {
+  if (!heard.has(stream)) {
+    heard.add(stream);
+    stream.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EPIPE') throw error;
+      if (stream === process.stdout) process.exit();
+    });
+  }
+  stream.write(out);
+}
+
+if (isEntry(process.argv[1], import.meta.url)) {
   const { args, workspace } = splitGlobalFlags(process.argv.slice(2));
-  const io: Io = {
-    stdout: (out) => void process.stdout.write(out),
-    stderr: (out) => void process.stderr.write(out),
-    readStdin: async () => (process.stdin.isTTY ? null : text(process.stdin)),
-    env: process.env,
-    home: process.env.HOME ?? homedir(),
-    cwd: process.cwd(),
-    client: (options) => getClient({ ...options, workspace }),
+  const isHook = isWaitedFor(args);
+  // The recall that nobody waits for: no client's limit ends it, so it sets its own end first of all,
+  // outside what it does (recall-late.ts). No hook that is waited for reads that file here.
+  if (isHook && args[0] === 'recall' && process.env.ONEBRAIN_RECALL_UNWAITED) {
+    (await import('./recall-late.ts')).unwaited.ends();
+  }
+  // Whatever goes wrong in a hook, the prompt goes on: an exit code would be shown, or stop it.
+  if (isHook) process.on('uncaughtException', leave);
+  let stdin: Promise<string> | undefined;
+  let isRead = false;
+  const read = async () => {
+    process.stdin.setEncoding('utf8');
+    let text = '';
+    for await (const chunk of process.stdin) text += chunk;
+    isRead = true;
+    return text;
   };
-  process.exitCode = await main(args, io, await loadCommands());
+  const io = {
+    stdout: (out: string) => write(process.stdout, out),
+    stderr: (out: string) => write(process.stderr, out),
+    // Read once: what the short way read of it is there for the long one.
+    readStdin: async () => {
+      if (process.stdin.isTTY) return null;
+      stdin ??= read();
+      return stdin;
+    },
+    env: process.env,
+    // USERPROFILE on Windows, HOME elsewhere: the folder the One Brain app reads too.
+    home: homedir(),
+    cwd: workingFolder(),
+    workspace,
+  };
+  /**
+   * Before the client writes what is said: where this session starts, for a sign-in that is new here, and
+   * that it is this one's from now on, where another sign-in may have noted it.
+   */
+  const noteStart = async () => {
+    const { isAlone, isNotedFor, liveFile, startsDir, targetOf } = await import(
+      './capture/target.ts'
+    );
+    const target = targetOf(io);
+    const { connection } = target;
+    if (!connection) return;
+    const live = liveFile(io.home, connection);
+    const isBegun = existsSync(live) && !existsSync(startsDir(io.home));
+    const alone = isBegun && isAlone(io.home, target);
+    // Nearly always. But a fork starts with the text of another session, which its start alone tells.
+    if (alone && args[0] !== 'context') return;
+    const input = await io.readStdin();
+    if (!input?.includes('"transcript_path"')) return;
+    if (alone && !/"source"\s*:\s*"fork"/.test(input)) return;
+    if (isBegun && isNotedFor(io.home, target, input)) return;
+    await (await import('./capture/early.ts')).noteEarly(args, input, io, target);
+  };
+  const noted = isHook ? noteStart().catch(() => {}) : undefined;
+  // What a prompt started to hold a connection for the next ones (KEEP in recall-line.ts).
+  const isKeeper = args[0] === 'recall' && args[1] === '--keep-line';
+  const quick =
+    args[0] === 'recall' && !isKeeper
+      ? await (await import('./recall-quick.ts')).quickRecall(
+          args.slice(1),
+          io,
+          process.argv.slice(1),
+        )
+      : null;
+  if (isKeeper) await (await import('./recall-keep.ts')).keepLine(io, args[2] ?? '');
+  else if (quick !== null) {
+    if (isRead) await noted; // else nobody closes stdin, and the time is over
+    process.stdout.write(quick, leave); // gone once it is written
+  } else {
+    const code = await (await import('./main.ts')).runCommand(args, io);
+    if (isRead) await noted;
+    if (isHook) process.stdout.write('', leave);
+    else process.exitCode = code;
+  }
 }

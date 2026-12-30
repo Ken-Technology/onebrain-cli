@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { components } from '@useonebrain/sdk';
 import { type ClientName, clients } from '../agents/index.ts';
 import { type CliClient, CliError, type Io, unwrap } from '../client.ts';
+import { findRepoRoot } from '../repo-root.ts';
 
 export const RULES_START = '<!-- onebrain:rules:start -->';
 export const RULES_END = '<!-- onebrain:rules:end -->';
@@ -10,12 +11,14 @@ export const RULES_END = '<!-- onebrain:rules:end -->';
 /**
  * The files rules sync keeps, at the repository root. A missing one is created only when its
  * client is set up on this machine (detect, the check onebrain init uses). header starts a file
- * this command creates. Cursor project rules are .mdc files with frontmatter; alwaysApply: true
- * applies the rule to every chat (cursor.com/docs/context/rules).
+ * this command creates. Gemini CLI reads GEMINI.md at the project root. Cursor project rules are
+ * .mdc files with frontmatter; alwaysApply: true applies the rule to every chat
+ * (cursor.com/docs/context/rules).
  */
 export const RULE_TARGETS: { file: string; client: ClientName; header: string }[] = [
   { file: 'AGENTS.md', client: 'codex', header: '' },
   { file: 'CLAUDE.md', client: 'claude-code', header: '' },
+  { file: 'GEMINI.md', client: 'gemini', header: '' },
   {
     file: '.cursor/rules/onebrain.mdc',
     client: 'cursor',
@@ -36,14 +39,6 @@ export type RulesResult = {
 type TreeNode = NonNullable<components['schemas']['Node']>;
 const bare = (line: string) => line.replace(/\r$/, '');
 const isMarker = (line: string) => bare(line) === RULES_START || bare(line) === RULES_END;
-
-/** The nearest folder at or above cwd that holds .git (a folder, or a file in a worktree). */
-export function findRepoRoot(cwd: string): string | null {
-  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, '.git'))) return dir;
-    if (dirname(dir) === dir) return null;
-  }
-}
 
 /** The .md files directly in a shared folder that the caller can read, by name. */
 export async function readRules({ api, workspace }: CliClient, folder: string): Promise<Rule[]> {
@@ -145,7 +140,7 @@ export async function syncRules(
   for (const target of RULE_TARGETS) {
     const path = join(root, target.file);
     const existing = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    if (existing === null && !clients[target.client].detect(io.home)) continue;
+    if (existing === null && !clients[target.client].detect(io.home, io.env)) continue;
     const next = applyBlock(existing, block, target.header);
     if (next === null) {
       io.stderr(

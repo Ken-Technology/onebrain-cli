@@ -1,6 +1,8 @@
 import { CliError, type Command, type Io } from '../client.ts';
 import { run as access } from './admin/access.ts';
 import { run as agents } from './admin/agents.ts';
+import { run as erase } from './admin/erase.ts';
+import { run as folderMap } from './admin/folder-map.ts';
 import { run as folders } from './admin/folders.ts';
 import { run as grants } from './admin/grants.ts';
 import { run as groups } from './admin/groups.ts';
@@ -19,9 +21,11 @@ const areas: Record<string, (args: string[], io: Io) => Promise<number>> = {
   grants,
   access,
   loop,
+  erase,
+  'folder-map': folderMap,
 };
 
-const usage = `Manage a workspace: members, groups, agents, keys, folders, grants, access and the learning loop
+const usage = `Manage a workspace: members, groups, agents, keys, folders, the folder map, grants, access and the learning loop
 
 Usage: onebrain admin <area> <action> [args]
 Agents and keys: you create your own agents and mint their keys; admins also manage the rest.

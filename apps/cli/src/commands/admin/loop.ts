@@ -10,19 +10,19 @@ export const USAGE = `Usage: onebrain admin loop status [--json]
        onebrain admin loop on [--endpoint <name>] [--mode batch|direct] --cap <cents> [--key-stdin] [--json]
        onebrain admin loop off [--json]
        onebrain admin loop set [--endpoint <name>|default] [--mode batch|direct] [--cap <cents>] [--key-stdin] [--clear-key] [--json]
-       onebrain admin loop run [--sources-since <YYYY-MM-DD>] [--json]
+       onebrain admin loop run --sources-since <YYYY-MM-DD> [--json]
        onebrain admin loop lock <path> [--json]
        onebrain admin loop unlock <path>
 
-The learning loop reads captured sessions into memories and drafts changes for review. Admins only.
+The learning loop reads captured sessions into memories, checks what it learned against its
+sources, and keeps it or drops it. Admins only.
 status shows the settings and this month's numbers. --endpoint is a name from the server's list
 (status shows them); default is the server's default chain. --cap is the month's limit in cents;
 on needs one unless one is saved. --key-stdin reads the workspace's own key for the endpoint from
-standard input; --clear-key removes it. run starts the first pass, or with --sources-since queues
-the sources captured since that date. lock keeps the loop away from a file or a folder and
-everything under it: no targets, no drafts, and its pending proposals there are superseded at its
-next run. unlock lets it back in. --json prints the response body; for status, both bodies
-under settings and status.`;
+standard input; --clear-key removes it. run needs --sources-since: it queues the sources captured
+since that date. lock keeps the loop from changing a file or a folder and everything under it: its
+changes there not checked yet are superseded at its next run. unlock lets it back in. --json prints
+the response body; for status, both bodies under settings and status.`;
 
 const MODES = ['batch', 'direct'] as const;
 const MAX_CAP_CENTS = 10_000_000;
@@ -142,6 +142,26 @@ function pausedWhy(settings: LoopSettings, status: LoopStatus): string {
   return 'no';
 }
 
+// Why a change the gate holds waits (GET loop/status deferredByReason), in plain words.
+const WAITS: Record<string, string> = {
+  gate: 'not checked yet',
+  uncalibrated: 'the verifier is not calibrated yet',
+  cap: 'at the spend cap',
+  endpoint: 'the endpoint is not answering',
+  skill: 'waiting for the skill check',
+};
+
+/** The deferred changes by reason, most first: "12 waiting: 10 the verifier is not calibrated yet, 2 at the spend cap". */
+function deferredWhy(proposals: LoopStatus['proposals']): string | null {
+  const reasons = Object.entries(proposals.deferredByReason ?? {})
+    .filter((entry): entry is [string, number] => (entry[1] ?? 0) > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = proposals.deferred ?? reasons.reduce((sum, [, n]) => sum + n, 0);
+  if (total === 0) return null;
+  const why = reasons.map(([reason, n]) => `${n} ${WAITS[reason] ?? reason}`).join(', ');
+  return why ? `${total} waiting: ${why}` : `${total} waiting`;
+}
+
 /** The status table: one row per setting and per number of this month, the last run last. */
 function statusTable(settings: LoopSettings, status: LoopStatus): string {
   const { usage: used, monthlyCapCents: cap, lastRun } = status;
@@ -165,6 +185,7 @@ function statusTable(settings: LoopSettings, status: LoopStatus): string {
       ? `${spent}, plus about ${cents(used.inFlightCents)} cents for batches still running`
       : spent;
   const firstPass = lastRun?.kind === 'first_pass';
+  const deferred = deferredWhy(status.proposals);
   const last =
     lastRun === null
       ? 'none yet'
@@ -172,6 +193,9 @@ function statusTable(settings: LoopSettings, status: LoopStatus): string {
   return table([
     ['loop', status.enabled ? 'on' : 'off'],
     ['paused', pausedWhy(settings, status)],
+    ...(status.accessCheckWaits
+      ? [['access rules', status.accessCheckWaits] as [string, string]]
+      : []),
     ['mode', settings.mode],
     ['endpoint', endpoint],
     ['server endpoints', listed.join(', ') || 'none'],
@@ -179,8 +203,9 @@ function statusTable(settings: LoopSettings, status: LoopStatus): string {
     ['memories', `${status.memoriesThisMonth} this month`],
     [
       'proposals',
-      `${status.proposals.pending} pending, ${status.proposals.applied} applied this month`,
+      `${status.proposals.pending} not checked yet, ${status.proposals.applied} applied this month`,
     ],
+    ...(deferred ? [['deferred', deferred] as [string, string]] : []),
     ['pages read', `${used.pagesRead} this month (${used.charsRead} characters)`],
     ['calls', `${used.calls} this month`],
     [
@@ -315,19 +340,23 @@ async function act(args: string[], io: Io): Promise<number> {
 
   if (action === 'run') {
     const sourcesSince = readDate(values['sources-since']);
+    // The API takes a run without a date and does nothing with it (DEV-32643).
+    if (!sourcesSince) {
+      throw new CliError(
+        'loop run needs --sources-since <YYYY-MM-DD>: it queues the sources captured since that date.',
+        2,
+      );
+    }
     const { api, workspace } = await io.client();
     const started = unwrap(
       await api.POST('/v1/workspaces/{workspace}/loop/run', {
         params: { path: { workspace } },
-        body: sourcesSince ? { sourcesSince } : {},
+        body: { sourcesSince },
       }),
     );
     print(started, 'started\n');
-    const what = sourcesSince
-      ? `The sources captured since ${sourcesSince} are being queued`
-      : 'The first pass is running';
     io.stderr(
-      `${what} in the worker. onebrain admin loop status shows what it did on its "last run" line.\n`,
+      `The sources captured since ${sourcesSince} are being queued in the worker. onebrain admin loop status shows what it did on its "last run" line.\n`,
     );
     return 0;
   }

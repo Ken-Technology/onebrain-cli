@@ -1,5 +1,17 @@
-import { ApiError, apiUrl, CliError, type Command, connect, unwrap } from '../client.ts';
-import { writeConfig } from '../config.ts';
+import { end, moveOn } from '../capture/connection.ts';
+import { isOffTeam, readRefusal } from '../capture/refusal.ts';
+import { targetOf } from '../capture/target.ts';
+import { noteLogin, savedLogin, settle } from '../capture/whose.ts';
+import {
+  ApiError,
+  apiUrl,
+  CliError,
+  type Command,
+  connect,
+  deviceInUse,
+  unwrap,
+} from '../client.ts';
+import { readConfig, writeConfig } from '../config.ts';
 import {
   createCredentialStore,
   discover,
@@ -19,8 +31,10 @@ type DeviceLoginOptions = {
   now?: () => number;
 };
 
-const form = (fields: Record<string, string>) => ({
+// No redirect: the device code is what the issuer trades for the sign-in, and goes nowhere else.
+const form = (fields: Record<string, string>): RequestInit => ({
   method: 'POST',
+  redirect: 'error',
   headers: { 'content-type': 'application/x-www-form-urlencoded' },
   body: new URLSearchParams(fields).toString(),
 });
@@ -90,7 +104,19 @@ export async function deviceLogin(options: DeviceLoginOptions): Promise<Tokens> 
       throw new CliError(`Sign-in failed: ${body.error ?? `HTTP ${response.status}`}.`);
     }
   }
-  throw new CliError('The sign-in code expired. Run onebrain login again.');
+  throw new CliError('The sign-in code expired. Run it again.');
+}
+
+/**
+ * What a person is told who signed in but may not use One Brain here, or null for another error.
+ * `command`: what to run again. email_unverified: the API refused an email the issuer has not
+ * verified, whether or not a workspace added it. The web app's /not-invited screen says the same.
+ */
+export function notInvited(error: unknown, command: string): string | null {
+  if (!(error instanceof ApiError) || error.code !== 'not_invited') return null;
+  return error.extra.reason === 'email_unverified'
+    ? `Signed in, but the email you used is not verified yet. Open the verification email sent when you signed up, verify the address, then run ${command} again.`
+    : 'Signed in, but no One Brain workspace has invited you yet.';
 }
 
 type SignIn = { issuer: string; clientId: string; audience: string | null };
@@ -108,10 +134,17 @@ export async function signInSettings(
   fetchFn: typeof fetch,
 ): Promise<SignIn> {
   const set = {
-    issuer: env.OIDC_ISSUER || null,
+    // Without the whitespace around it, which a CRLF .env leaves (DEV-17725).
+    issuer: env.OIDC_ISSUER?.trim() || null,
     clientId: env.ONEBRAIN_CLI_CLIENT_ID || null,
     audience: env.OIDC_AUDIENCE || null,
   };
+  // Else fetch fails on it as "cannot reach the One Brain API (unknown scheme)" (DEV-17725).
+  if (set.issuer && !(/^https?:\/\/\S+$/i.test(set.issuer) && URL.canParse(set.issuer))) {
+    throw new CliError(
+      `OIDC_ISSUER (${set.issuer}) is not an http(s) URL: set it to the issuer's address, such as https://login.example.com, or unset it to use the one ${url} publishes.`,
+    );
+  }
   let doc: Record<string, unknown> | null = null;
   if (!set.issuer || !set.clientId || !set.audience) {
     const response = await fetchFn(`${url}/.well-known/oauth-protected-resource/mcp`);
@@ -135,10 +168,16 @@ export async function signInSettings(
 
 export default {
   name: 'login',
-  describe:
-    'Sign in with your browser (device authorization)\n\nUsage: onebrain login\n\nONEBRAIN_URL sets the API (default http://localhost:8787). The API publishes the issuer, the CLI client id\nand the audience; ONEBRAIN_CLI_CLIENT_ID, OIDC_ISSUER and OIDC_AUDIENCE override them when set.',
+  describe: `Sign in with your browser (device authorization)\n\nUsage: onebrain login\n\nSigns in to the API ONEBRAIN_URL names, else to the one this machine is connected to, else\nto the one you last signed in to. The API publishes the issuer, the CLI client id and the audience;\nONEBRAIN_CLI_CLIENT_ID, OIDC_ISSUER and OIDC_AUDIENCE override them when set.\n\nA machine that onebrain connect connected to that API has a key of its own\n(~/.config/onebrain/device.json), which every command uses first: login then says so and signs\nnobody in.`,
   run: async (_args, io) => {
     const url = apiUrl(io.env, io.home);
+    // Every command would go on with the key, so a sign-in would change nothing and look as if it had.
+    if (deviceInUse(io)) {
+      throw new CliError(
+        `This machine is connected to ${url} with a key of its own, which every command uses, so there is nothing to sign in to. If the key does not work any more, run onebrain connect. To sign in as yourself instead, run onebrain disconnect first.`,
+        2,
+      );
+    }
     const { issuer, clientId, audience } = await signInSettings(url, io.env, fetch);
     const tokens = await deviceLogin({
       issuer,
@@ -148,7 +187,13 @@ export default {
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       show: (uri, code) => io.stderr(`Open ${uri} and confirm the code ${code}.\n`),
     });
+    const last = savedLogin(io, url);
+    await settle(last);
+    const before = targetOf(last);
+    const { person, workspace } = readConfig(io.home);
     const store = createCredentialStore({ home: io.home, env: io.env });
+    // Until the server says who it is: what waits to be sent may be somebody else's.
+    writeConfig(io.home, { person: undefined });
     const save = () => store.save({ url, issuer, clientId, audience, ...tokens });
     // Under the lock the CLI and the Mac app refresh under, so a refresh of an older login is
     // never written over this one. A lock that stays held does not cost the sign-in.
@@ -160,18 +205,25 @@ export default {
 
     const api = connect(url, tokens.accessToken);
     try {
-      const { principal } = unwrap(await api.GET('/v1/me'));
+      const me = unwrap(await api.GET('/v1/me'));
+      const { principal } = me;
+      const here = { ...last, env: { ...last.env, ONEBRAIN_URL: url } };
+      noteLogin({ ...here, workspace: io.workspace ?? null }, me);
+      // They were taken off that team, also when they are on it again by now.
+      const isGone = principal.id === person && !me.workspaces.some((w) => w.slug === workspace);
+      moveOn(here, before, isGone || isOffTeam(readRefusal(io.home, before.id)));
       const place = where === 'keychain' ? 'the keychain' : '~/.config/onebrain/credentials.json';
       io.stdout(
         `Signed in as ${principal.displayName} (${principal.email ?? principal.kind}). Stored in ${place}.\n`,
       );
       return 0;
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'not_invited') {
-        io.stderr('Signed in, but no One Brain workspace has invited you yet.\n');
-        return 1;
-      }
-      throw error;
+      const told = notInvited(error, 'onebrain login');
+      // Nobody knows who is signed in now.
+      end(io.home, io.env, before, told !== null);
+      if (told === null) throw error;
+      io.stderr(`${told}\n`);
+      return 1;
     }
   },
 } satisfies Command;

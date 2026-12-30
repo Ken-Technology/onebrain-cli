@@ -1,5 +1,9 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createOneBrain, DEFAULT_URL, OneBrainError, type OneBrainOptions } from '../src/index.ts';
+import { createOneBrain, OneBrainError, type OneBrainOptions } from '../src/index.ts';
 import { fakeFetch, json, notFound } from './fake-fetch.ts';
 
 const URL_ = 'https://brain.test';
@@ -108,14 +112,14 @@ describe('createOneBrain: sign-in, workspace and settings', () => {
     expect(fake.sent[0]?.headers.get('authorization')).toBe(`Bearer ${KEY}`);
   });
 
-  it('defaults to the hosted API', async () => {
+  it('knows no server by itself: the key would go to one the team does not run', () => {
     vi.stubEnv('ONEBRAIN_URL', '');
-    const fake = fakeFetch({});
-    await createOneBrain({ apiKey: KEY, workspace: 'acme', fetch: fake.fetch })
-      .search({ query: 'x' })
-      .catch(() => null);
-    expect(DEFAULT_URL).toBe('https://api.useonebrain.com');
-    expect(fake.sent[0]?.url).toBe(`${DEFAULT_URL}/v1/workspaces/acme/search`);
+    expect(() => createOneBrain({ apiKey: KEY, workspace: 'acme' })).toThrow(
+      new OneBrainError(
+        'no_url',
+        'No One Brain server: pass url to createOneBrain or set ONEBRAIN_URL.',
+      ),
+    );
   });
 
   it('works where there is no process at all, as in a Worker without nodejs_compat', async () => {
@@ -127,7 +131,7 @@ describe('createOneBrain: sign-in, workspace and settings', () => {
     vi.unstubAllGlobals();
     await expect(brain.search({ query: 'x' })).resolves.toMatchObject({ workspace: 'acme' });
     vi.stubGlobal('process', undefined);
-    const bare = createOneBrain({ fetch: fake.fetch });
+    const bare = createOneBrain({ url: URL_, fetch: fake.fetch });
     vi.unstubAllGlobals();
     await expect(bare.search({ query: 'x' })).rejects.toMatchObject({ code: 'no_api_key' });
   });
@@ -192,14 +196,14 @@ describe('createOneBrain: sign-in, workspace and settings', () => {
         ++calls === 1
           ? {
               status: 503,
-              body: { error: { code: 'busy', message: 'Busy' } },
+              body: { error: { code: 'unavailable', message: 'Down' } },
               headers: { 'Retry-After': '1' },
             }
           : { body: me('acme') },
     });
     const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch: fake.fetch });
     await expect(brain.workspace()).rejects.toMatchObject({
-      code: 'busy',
+      code: 'unavailable',
       status: 503,
       retryAfter: 1,
     });
@@ -207,9 +211,273 @@ describe('createOneBrain: sign-in, workspace and settings', () => {
     await expect(brain.workspace()).resolves.toBe('acme');
     expect(calls).toBe(2);
   });
+
+  /** 503 busy with Retry-After 0, as the server sends it. */
+  const busy = {
+    status: 503,
+    body: { error: { code: 'busy', message: 'Busy', retryAfterSeconds: 0 } },
+    headers: { 'Retry-After': '0' },
+  };
+
+  it('sends GET /v1/me again after a 503 busy, up to 3 times, once for every caller waiting (DEV-17725)', async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    let calls = 0;
+    const fake = fakeFetch({
+      [`GET ${URL_}/v1/me`]: () => (++calls <= 3 ? busy : { body: me('acme') }),
+    });
+    const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch: fake.fetch });
+    await expect(Promise.all([brain.workspace(), brain.workspace()])).resolves.toEqual([
+      'acme',
+      'acme',
+    ]);
+    expect(calls).toBe(4);
+  });
+
+  it('throws the fourth busy of GET /v1/me: three retries at most', async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    const fake = fakeFetch({ [`GET ${URL_}/v1/me`]: () => busy });
+    const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch: fake.fetch });
+    await expect(brain.workspace()).rejects.toMatchObject({ code: 'busy', status: 503 });
+    expect(fake.sent).toHaveLength(4);
+  });
+
+  it('stops waiting on a busy GET /v1/me as soon as its signal aborts, mid-wait', async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    // Retry-After 3: without the signal, the next try would be 3 seconds away.
+    const fake = fakeFetch({
+      [`GET ${URL_}/v1/me`]: () => ({ ...busy, headers: { 'Retry-After': '3' } }),
+    });
+    const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch: fake.fetch });
+    const stop = new AbortController();
+    let abortedAt = 0;
+    setTimeout(() => {
+      abortedAt = Date.now();
+      stop.abort();
+    }, 50);
+    await expect(brain.workspace({ signal: stop.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(Date.now() - abortedAt).toBeLessThan(200);
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it('stops a busy GET /v1/me at its deadline: no wait that would end after it, no request left in flight at it', async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    // A wait of 1 second would end after the deadline: the busy is thrown at once.
+    const fake = fakeFetch({
+      [`GET ${URL_}/v1/me`]: () => ({ ...busy, headers: { 'Retry-After': '1' } }),
+    });
+    const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch: fake.fetch });
+    const started = Date.now();
+    await expect(brain.workspace({ deadline: started + 300 })).rejects.toMatchObject({
+      code: 'busy',
+      status: 503,
+    });
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(fake.sent).toHaveLength(1);
+
+    // A request that has not answered by the deadline is aborted.
+    const hanging = createOneBrain({
+      url: URL_,
+      apiKey: KEY,
+      fetch: (request) =>
+        new Promise((_, reject) => {
+          const { signal } = request as Request;
+          signal.addEventListener('abort', () => reject(signal.reason));
+        }),
+    });
+    const at = Date.now();
+    await expect(hanging.workspace({ deadline: at + 100 })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+    expect(Date.now() - at).toBeLessThan(300);
+  });
+
+  /** A brain whose GET /v1/me is busy once, with Retry-After 1, then answers acme. */
+  const busyOnce = () => {
+    let calls = 0;
+    const fake = fakeFetch({
+      [`GET ${URL_}/v1/me`]: () =>
+        ++calls === 1 ? { ...busy, headers: { 'Retry-After': '1' } } : { body: me('acme') },
+    });
+    const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch: fake.fetch });
+    return { brain, calls: () => calls };
+  };
+
+  it("does not fail a call sharing the lookup when the first caller's signal aborts (DEV-17725)", async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    const { brain, calls } = busyOnce();
+    const stop = new AbortController();
+    const first = brain.workspace({ signal: stop.signal });
+    const second = brain.workspace();
+    setTimeout(() => stop.abort(), 50);
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(second).resolves.toBe('acme');
+    expect(calls()).toBe(2);
+  });
+
+  it("ends a joining caller's wait as soon as its own signal aborts, and the lookup goes on (DEV-17725)", async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    const { brain, calls } = busyOnce();
+    const first = brain.workspace();
+    const stop = new AbortController();
+    const second = brain.workspace({ signal: stop.signal });
+    let abortedAt = 0;
+    setTimeout(() => {
+      abortedAt = Date.now();
+      stop.abort();
+    }, 50);
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    expect(Date.now() - abortedAt).toBeLessThan(200);
+    await expect(first).resolves.toBe('acme');
+    expect(calls()).toBe(2);
+  });
+
+  it("ends a joining caller's wait at its own deadline (DEV-17725)", async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    const { brain } = busyOnce();
+    const first = brain.workspace();
+    const at = Date.now();
+    await expect(brain.workspace({ deadline: at + 100 })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+    expect(Date.now() - at).toBeLessThan(300);
+    await expect(first).resolves.toBe('acme');
+  });
+
+  it("starts a lookup of their own, once, for callers the starter's deadline would fail (DEV-17725)", async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    // GET /v1/me answers after 300 ms, so the starter's 150 ms deadline ends the shared lookup.
+    let lookups = 0;
+    const brain = createOneBrain({
+      url: URL_,
+      apiKey: KEY,
+      fetch: async (input) => {
+        const request = input as Request;
+        if (request.method === 'POST') {
+          return Response.json({ data: [], vector: true, workspace: 'acme' });
+        }
+        lookups += 1;
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve(Response.json(me('acme'))), 300);
+          request.signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(request.signal.reason);
+          });
+        });
+      },
+    });
+    const at = Date.now();
+    const starter = brain.workspace({ deadline: at + 150 });
+    const noDeadline = brain.workspace();
+    const later = brain.workspace({ deadline: at + 2_000 });
+    const searching = brain.search({ query: 'renewal' });
+    await expect(starter).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(Date.now() - at).toBeLessThan(250);
+    await expect(noDeadline).resolves.toBe('acme');
+    await expect(later).resolves.toBe('acme');
+    await expect(searching).resolves.toMatchObject({ workspace: 'acme' });
+    // The starter's lookup, then one more that the three others share.
+    expect(lookups).toBe(2);
+
+    // A caller whose own deadline the second lookup outlasts still ends at that deadline.
+    const again = createOneBrain({
+      url: URL_,
+      apiKey: KEY,
+      fetch: (input) =>
+        new Promise((_, reject) => {
+          const { signal } = input as Request;
+          signal.addEventListener('abort', () => reject(signal.reason));
+        }),
+    });
+    const t0 = Date.now();
+    void again.workspace({ deadline: t0 + 100 }).catch(() => {});
+    await expect(again.workspace({ deadline: t0 + 250 })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+    expect(Date.now() - t0).toBeLessThan(400);
+  });
+
+  it.each([
+    ['after', ['starter', 'short', 'none'], 3],
+    ['before', ['starter', 'none', 'short'], 2],
+  ] as const)(
+    "never ends a call with no deadline at another caller's, called %s one whose deadline outlasts the starter's (DEV-17725)",
+    async (_, order, lookupsSent) => {
+      vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+      // GET /v1/me always answers after 300 ms: past both deadlines.
+      let lookups = 0;
+      const brain = createOneBrain({
+        url: URL_,
+        apiKey: KEY,
+        fetch: async (input) => {
+          const request = input as Request;
+          lookups += 1;
+          return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => resolve(Response.json(me('acme'))), 300);
+            request.signal.addEventListener('abort', () => {
+              clearTimeout(timer);
+              reject(request.signal.reason);
+            });
+          });
+        },
+      });
+      const at = Date.now();
+      const limits = { starter: { deadline: at + 150 }, short: { deadline: at + 250 }, none: {} };
+      const calls = Object.fromEntries(order.map((name) => [name, brain.workspace(limits[name])]));
+      await expect(calls.starter).rejects.toMatchObject({ name: 'TimeoutError' });
+      await expect(calls.short).rejects.toMatchObject({ name: 'TimeoutError' });
+      expect(Date.now() - at).toBeLessThan(400);
+      await expect(calls.none).resolves.toBe('acme');
+      // After: the 250 ms caller's second lookup ends at its deadline, so the caller with none
+      // sends one that no one joins. Before: the caller with none sends the second lookup, and
+      // the 250 ms caller joins it.
+      expect(lookups).toBe(lookupsSent);
+    },
+  );
+
+  it("aborts the request of a lookup no other call joins when its caller aborts, and no one else's (DEV-17725)", async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    // GET /v1/me always answers after 300 ms. How each request ended, in the order sent.
+    const ended: string[] = [];
+    const brain = createOneBrain({
+      url: URL_,
+      apiKey: KEY,
+      fetch: async (input) => {
+        const request = input as Request;
+        const n = ended.push('out') - 1;
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            ended[n] = 'answered';
+            resolve(Response.json(me('acme')));
+          }, 300);
+          request.signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            ended[n] = (request.signal.reason as Error).name;
+            reject(request.signal.reason);
+          });
+        });
+      },
+    });
+    const at = Date.now();
+    const stop = new AbortController();
+    const starter = brain.workspace({ deadline: at + 150 });
+    const short = brain.workspace({ deadline: at + 250 });
+    // Both outlive the starter's lookup and the 250 ms caller's second one, so at 150 ms each
+    // starts a lookup that no other call joins.
+    const stopped = brain.workspace({ signal: stop.signal });
+    const other = brain.workspace();
+    setTimeout(() => stop.abort(), 200);
+    await expect(starter).rejects.toMatchObject({ name: 'TimeoutError' });
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+    expect(ended).toEqual(['TimeoutError', 'out', 'AbortError', 'out']);
+    await expect(short).rejects.toMatchObject({ name: 'TimeoutError' });
+    await expect(other).resolves.toBe('acme');
+    expect(ended).toEqual(['TimeoutError', 'TimeoutError', 'AbortError', 'answered']);
+  });
 });
 
-describe('createOneBrain: the six tools and skills', () => {
+describe('createOneBrain: the eight tools and skills', () => {
   it('search posts the body to the search route and answers the API body', async () => {
     const body = {
       data: [
@@ -329,8 +597,8 @@ describe('createOneBrain: the six tools and skills', () => {
     });
   });
 
-  it('write bases the edit on the current version, creates at 0, and answers an improvement as the API does', async () => {
-    const improvement = { improvement: { id: 'i1', path: 'review/plan.md', status: 'pending' } };
+  it('write bases the edit on the current version, creates at 0, and throws the refusal of a folder for people only', async () => {
+    const message = 'This folder takes changes from people only. Save it as a memory instead.';
     const { brain, sent } = brainWith({
       [`GET ${W}/files`]: (one) =>
         new URL(one.url).searchParams.get('path') === 'notes/a.md'
@@ -338,7 +606,7 @@ describe('createOneBrain: the six tools and skills', () => {
           : { status: 404, body: notFound },
       [`PUT ${W}/files`]: (one) =>
         json(one).path === 'review/plan.md'
-          ? { status: 202, body: improvement }
+          ? { status: 403, body: { error: { code: 'forbidden', message } } }
           : { body: file(json(one).path, json(one).baseVersion + 1, json(one).body) },
     });
     await expect(
@@ -351,7 +619,7 @@ describe('createOneBrain: the six tools and skills', () => {
     });
     await expect(
       brain.write({ path: 'review/plan.md', body: 'x', baseVersion: 2 }),
-    ).resolves.toEqual(improvement);
+    ).rejects.toMatchObject({ code: 'forbidden', status: 403, message });
     const puts = sent.filter((one) => one.method === 'PUT').map(json);
     expect(puts).toEqual([
       { path: 'notes/a.md', body: 'v5', baseVersion: 4, title: 'Update', why: 'Because' },
@@ -384,6 +652,26 @@ describe('createOneBrain: the six tools and skills', () => {
       brain.forget({ id: 'm1', reason: 'Moved to May', correction: 'Acme renews in May' }),
     ).resolves.toEqual(answer);
     expect(json(sent[0])).toEqual({ reason: 'Moved to May', correction: 'Acme renews in May' });
+  });
+
+  it('moveMemories posts the ids and the folder, and answers the counts and the skipped ids', async () => {
+    const answer = { moved: 1, merged: 0, skipped: [{ id: 'm2', reason: 'forbidden' }] };
+    const { brain, sent } = brainWith({
+      [`POST ${W}/memories/move`]: () => ({ body: answer }),
+    });
+    await expect(brain.moveMemories({ ids: ['m1', 'm2'], to: 'sales' })).resolves.toEqual(answer);
+    expect(json(sent[0])).toEqual({ ids: ['m1', 'm2'], to: 'sales' });
+    await brain.moveMemories({ ids: ['m1'], to: 'sales', from: 'inbox' });
+    expect(json(sent[1])).toEqual({ ids: ['m1'], to: 'sales', from: 'inbox' });
+  });
+
+  it('folderMap reads the map of the workspace', async () => {
+    const answer = { landing: 'ken-brain', similarity: true, entries: [] };
+    const { brain, sent } = brainWith({
+      [`GET ${W}/folder-map`]: () => ({ body: answer }),
+    });
+    await expect(brain.folderMap()).resolves.toEqual(answer);
+    expect(sent).toHaveLength(1);
   });
 
   it('skills lists, gets, and reads one file of a skill', async () => {
@@ -474,5 +762,163 @@ describe('createOneBrain: errors', () => {
       }),
     });
     await expect(brain.search({ query: 'x' })).rejects.toMatchObject({ retryAfter: 9 });
+  });
+});
+
+// DEV-35560: a call waited as long as the fetch does, 300 seconds on Node, for a server that took
+// its request and never answered.
+describe('createOneBrain: how long a request waits for its answer', () => {
+  /** A fetch that never answers, and ends a request when its signal aborts, as fetch does. */
+  const silent = () => {
+    const signals: AbortSignal[] = [];
+    const fetch = ((input: Request, init?: RequestInit) => {
+      const { signal } = new Request(input, init);
+      signals.push(signal);
+      return new Promise((_, reject) => {
+        if (signal.aborted) reject(signal.reason);
+        signal.addEventListener('abort', () => reject(signal.reason));
+      });
+    }) as typeof globalThis.fetch;
+    return { fetch, signals };
+  };
+
+  it('ends search, read and remember at timeoutMs with a TimeoutError', async () => {
+    const { fetch, signals } = silent();
+    const brain = createOneBrain({
+      url: URL_,
+      apiKey: KEY,
+      workspace: 'acme',
+      fetch,
+      timeoutMs: 30,
+    });
+    for (const call of [
+      () => brain.search({ query: 'Acme renewal' }),
+      () => brain.read({ id: 'm1' }),
+      () => brain.remember({ text: 'Acme renews in March' }),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ name: 'TimeoutError' });
+    }
+    expect(signals).toHaveLength(3);
+  });
+
+  it('ends the reading of a body that stops in the middle too', async () => {
+    const fetch = ((input: Request, init?: RequestInit) => {
+      const { signal } = new Request(input, init);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"data":['));
+          signal.addEventListener('abort', () => controller.error(signal.reason));
+        },
+      });
+      return Promise.resolve(
+        new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }),
+      );
+    }) as typeof globalThis.fetch;
+    const brain = createOneBrain({
+      url: URL_,
+      apiKey: KEY,
+      workspace: 'acme',
+      fetch,
+      timeoutMs: 30,
+    });
+    await expect(brain.search({ query: 'Acme renewal' })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+  });
+
+  it("still ends them after Node's garbage collections, against a real server (a copy of the request with the limit in it loses it)", async () => {
+    // Node's fetch follows the signal of a Request it is handed only while that Request lives. A
+    // limit put into a copy of the request, which nothing keeps, was gone after a collection: the
+    // call then waited fetch's own 300 seconds, and every test with a fetch of its own passed.
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc') as () => void;
+    for (const fault of ['never answers', 'stalls in the body'] as const) {
+      const server = createServer((req, res) => {
+        req.resume();
+        if (fault === 'never answers') return;
+        res.writeHead(200, { 'content-type': 'application/json', 'content-length': 1_000 });
+        res.write('{"data":[');
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const collecting = setInterval(collect, 20);
+      try {
+        const brain = createOneBrain({
+          url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          apiKey: KEY,
+          workspace: 'acme',
+          timeoutMs: 400,
+        });
+        await expect(brain.search({ query: 'Acme renewal' })).rejects.toMatchObject({
+          name: 'TimeoutError',
+        });
+        // A capture's post waits for the first word of its answer as long as fetch does: a slow
+        // line may still be sending the session. Once its answer has started, the limit holds.
+        await expect(
+          fault === 'never answers'
+            ? brain.read({ id: 'm1' })
+            : brain.capture({ messages: [{ role: 'user', content: 'When does Acme renew?' }] }),
+        ).rejects.toMatchObject({ name: 'TimeoutError' });
+      } finally {
+        clearInterval(collecting);
+        server.closeAllConnections();
+        server.close();
+      }
+    }
+  });
+
+  it('waits a minute by default, and for every try of a request sent again anew', async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+    try {
+      // The lookup is answered busy after 40 seconds, and its second try, a second later, never.
+      let lookups = 0;
+      const fetch = ((request: Request) =>
+        new Promise((resolve, reject) => {
+          request.signal.addEventListener('abort', () => reject(request.signal.reason));
+          if (++lookups > 1) return;
+          const busy = { error: { code: 'busy', message: 'Busy' } };
+          const headers = { 'retry-after': '1' };
+          setTimeout(() => resolve(Response.json(busy, { status: 503, headers })), 40_000);
+        })) as typeof globalThis.fetch;
+      const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch });
+      const started = performance.now();
+      const ended = brain.search({ query: 'Acme renewal' }).then(
+        () => 'answered',
+        (error: Error) => `${error.name} after ${performance.now() - started} ms`,
+      );
+      await vi.runAllTimersAsync();
+      expect(await ended).toBe('TimeoutError after 101000 ms');
+      expect(lookups).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends a request its caller ends, whatever the limit', async () => {
+    vi.stubEnv('ONEBRAIN_WORKSPACE', '');
+    const { fetch } = silent();
+    const brain = createOneBrain({ url: URL_, apiKey: KEY, fetch });
+    const stop = new AbortController();
+    const asked = brain.workspace({ signal: stop.signal });
+    stop.abort(new Error('the turn ended'));
+    await expect(asked).rejects.toThrow('the turn ended');
+  });
+
+  it('puts no limit on a request made through api: an export, the message line', async () => {
+    const { fetch, signals } = silent();
+    const brain = createOneBrain({
+      url: URL_,
+      apiKey: KEY,
+      workspace: 'acme',
+      fetch,
+      timeoutMs: 20,
+    });
+    void brain.api.GET('/v1/workspaces/{workspace}/export', {
+      params: { path: { workspace: 'acme' } },
+      parseAs: 'stream',
+    });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(signals[0]?.aborted).toBe(false);
   });
 });

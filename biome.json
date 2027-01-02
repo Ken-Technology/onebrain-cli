@@ -1,0 +1,63 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.7/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**",
+      "!packages/sdk/src/schema.ts",
+      "!packages/sdk/openapi.json",
+      "!packages/db/drizzle",
+      "!pnpm-lock.yaml",
+      "!.github/assets",
+      "!docs/assets",
+      "!.github/workflows/code-review.yml",
+      "!apps/native/src-tauri/gen",
+      "!orchestration",
+      "!**/*.md"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": { "noUselessCatch": "error" },
+      "correctness": { "noUnusedVariables": "error" },
+      "style": { "noNonNullAssertion": "error" },
+      "suspicious": { "noExplicitAny": "error" }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/api/**", "apps/cli/**", "apps/worker/**", "packages/**", "scripts/**"],
+      "linter": { "rules": { "correctness": { "noUnusedImports": "error" } } }
+    },
+    {
+      "includes": ["**/src/**"],
+      "linter": { "domains": { "playwright": "none" } }
+    }
+  ]
+}

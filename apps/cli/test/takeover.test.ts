@@ -1,5 +1,5 @@
 // The switch from the script onebrain-capture (DEV-32571), with its state as the script itself writes it
-// (State.put, Run.queue and Run.capture in bin/onebrain-capture): every session goes on where the script
+// (its State.put, Run.queue and Run.capture): every session goes on where the script
 // stopped, none goes twice, and nothing goes that it left out or that is from before its time.
 import { createHash } from 'node:crypto';
 import {

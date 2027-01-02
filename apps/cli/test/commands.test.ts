@@ -49,8 +49,11 @@ describe('the commands that are gone', () => {
     const t = testIo();
     expect(await main(['help'], t.io, commands)).toBe(0);
     const listed = [...t.stdout().matchAll(/^ {2}(\S+) {2,}/gm)].map((match) => match[1]);
-    // `mail` is for the hooks, and no person runs it.
-    expect(listed).toEqual(commands.map(({ name }) => name).filter((name) => name !== 'mail'));
+    // `mail` and `init hook` are for the hooks, and no person runs them.
+    const hooks = ['init', 'mail'];
+    expect(listed).toEqual(
+      commands.map(({ name }) => name).filter((name) => !hooks.includes(name)),
+    );
     for (const [word] of GONE) expect(listed).not.toContain(word);
     for (const word of ['nope', 'constructor']) {
       const other = testIo();

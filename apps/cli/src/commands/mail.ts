@@ -19,11 +19,7 @@ export async function noteTask(dir: string, prompt: unknown): Promise<void> {
   if (line !== '') writeFileSync(join(dir, TASK), `${line}\n`, { mode: 0o600 });
 }
 
-/**
- * The start words of a session that did not have them, with its first prompt (startWords in
- * hooks.ts), and the note that it has them now. Only `onebrain mcp` makes the folder this hook runs
- * in, so a session without one is told nothing (DEV-35730). Null: it was told before.
- */
+/** Start words with the first prompt for a session that had none (DEV-35730); null if told. */
 function startOf(dir: string, env: Record<string, string | undefined>): string | null {
   if (existsSync(join(dir, TOLD))) return null;
   const above = aboveIn(env);
@@ -39,13 +35,9 @@ function after(words: string, event: string, answer: HookAnswer): HookAnswer {
 }
 
 /**
- * Prints what connect writes into Claude Code's settings for messages, and writes nothing there
- * itself: for a machine where a sync of its own keeps the settings of many config folders, and
- * where connect would move the capture of sessions too. Imported here alone: a hook pays for
- * every file.
- *
- * `--context` adds the hooks of the brief and the recall. A sync has to ask for them: one that does
- * not know them would have no mark by which to take them out again.
+ * Prints the message settings connect would write and writes nothing, for a sync that keeps
+ * settings. `--context` adds brief and recall hooks only on request, so an old sync can still
+ * remove its own.
  */
 async function printSettings(args: string[], io: Io): Promise<number> {
   const [client, flag, ...more] = args;

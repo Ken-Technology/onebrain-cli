@@ -37,10 +37,8 @@ export function installDir(home: string): string {
 }
 
 /**
- * The home folder for this environment, by os.homedir()'s own rule: USERPROFILE on Windows, HOME
- * elsewhere, else what the system says. The One Brain app reads it the same way (paths::home()),
- * so the two share one config folder: a HOME that Git Bash or an SSH session sets on Windows is
- * not it.
+ * os.homedir()'s own rule, as the One Brain app (paths::home()): a HOME that Git Bash or SSH sets on
+ * Windows is not it.
  */
 export function homeOf(
   env: Record<string, string | undefined>,
@@ -74,12 +72,8 @@ export class TooLarge extends Error {
 }
 
 /**
- * A regular file's text; `check` may refuse it by what it is, and throw. Anything else throws and is
- * never waited for: to open a named pipe waits until somebody writes to it, and a device may never
- * end. A hook reads files that a repository brings along, and no timer runs while it reads one: so one
- * over `most` bytes throws too (TooLarge), unread. A `.onebrain.json` of 400 MB held a prompt for 2.8
- * seconds. What is asked is the file that was opened, so none can be put in its place in between, and
- * one that grew since is refused by what was read.
+ * A regular file's text, never waiting on a pipe or device; over `most` bytes it throws unread
+ * (TooLarge), as a hook reads repository files with no timer. Checks the opened file.
  */
 export function readText(
   path: string,
@@ -114,24 +108,12 @@ export function readText(
 }
 
 /**
- * Why a file or a folder of ours is not used: it is another user's, or another user may change it. They
- * could name a server of their own there, which would then get every prompt and answer it. Who may
- * change the home folder may do that anyway, so that decides: on a network drive all may belong to
- * one stranger, or be open to all. Root reads what is anybody's, as in a container that is given its
- * person's folder, and Windows has neither owner nor mode.
- *
- * A group that may write is somebody else, but for the person's own primary group on Linux: Ubuntu and
- * Debian give each person a group of their own and let it write (umask 002), so there a plain
- * `mkdir -p ~/.config/x` leaves `~/.config` open to that group in a home that is not, and refusing it
- * turned the command off with no word. On macOS the primary group, `staff`, is everybody's.
- *
- * `of`: `path` is the folder that `of` is in, and the sentence says so. Whoever may change that folder
- * can put another one in the place of ours. Its files then need not be theirs: with a `.config` of
- * another user, `onebrain` was a link to a folder of the person's own, a cloned repository, whose
- * device.json named the other user's server; everything in it passed, and the prompt went there
- * (DEV-33138). A link is never refused for being one, only what it leads to is asked: people keep
- * their settings in another place and link to it, and a link in a folder that is theirs is their own
- * doing.
+ * Why a file or folder of ours is not trusted: another user could name their own server there and
+ * get every prompt. Whoever may change the home folder may change ours too (network drives). Not
+ * checked for root (containers) or on Windows, which has no owner or mode.
+ * A group may write only when it is the user's own primary group on Linux (umask 002), not macOS
+ * `staff`. `of`: `path` is the folder `of` is in; its owner could swap our folder (DEV-33138).
+ * Links are judged by what they lead to.
  */
 function whyNotOurs(
   path: string,

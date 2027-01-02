@@ -421,6 +421,69 @@ describe.skipIf(process.platform === 'win32')('the web terminal', () => {
       expect((await status()).lines).toBe(lines(AT(8446), HELD(8448, like), AT(8447)));
     });
 
+    it('and names up in place of "run this again" where Funnel or a serve in a terminal has a port', async () => {
+      expect(await command('up', ...ON), err).toBe(0);
+      const FUNNEL = (port: number) =>
+        `Tailscale Funnel opens port ${port} of ${BOX} to the internet. Move what needs that to another port`;
+      const SESSION = (port: number) =>
+        `A tailscale serve that runs in a terminal has port ${port} of ${BOX}, and nothing else answers there while it does. End it`;
+      const SHOWS = '. This shows it: tailscale funnel status';
+      const THEN = ` (and this then puts it there: ${UP})`;
+      const kinds = [
+        {
+          has: (port: number) => ({ AllowFunnel: { [`${BOX}:${port}`]: true } }),
+          says: (port: number) => `${FUNNEL(port)}${SHOWS}${THEN}`,
+          upSays: (port: number) => `${FUNNEL(port)}, then run this again${SHOWS}`,
+        },
+        {
+          // On a path that is not the root: what has the root is said as a port that leads elsewhere.
+          has: (port: number) => {
+            const site = { Handlers: { '/files': { Proxy: 'http://127.0.0.1:3000' } } };
+            const web = { [`${BOX}:${port}`]: site };
+            return { Foreground: { one: { TCP: { [port]: { HTTPS: true } }, Web: web } } };
+          },
+          says: (port: number) => `${SESSION(port)}${THEN}`,
+          upSays: (port: number) => `${SESSION(port)}, then run this again.`,
+        },
+      ];
+      const serves = (said: object) =>
+        onNet(bin, { 'serve status --json': { out: JSON.stringify(said) } }, { keeps: true });
+      for (const { has, says } of kinds) {
+        for (const port of [8446, 8448, 8447]) {
+          serves(has(port));
+          const how = (one: number) =>
+            one === port ? `running, but not on your tailnet: ${says(port)}` : PUT;
+          expect(await status()).toEqual({
+            code: 0,
+            lines: lines(how(8446), how(8448), how(8447)),
+          });
+          expect(out).not.toContain('run this again');
+        }
+      }
+      // `up` itself says it as ever. The terminal's keeps nothing else from its place: a line says it.
+      for (const { has, upSays } of kinds) {
+        for (const port of [8446, 8448, 8447]) {
+          serves(has(port));
+          answers(['^create ', { out: 'made-id\n' }]);
+          expect(await command('up'), `${port} ${err}`).toBe(port === 8447 ? 0 : 1);
+          expect(port === 8447 ? out : err).toContain(`${upSays(port)}\n`);
+        }
+      }
+    });
+
+    it('and leaves the words of what has a port as they are, also where they end as a line of up does', async () => {
+      expect(await command('up', ...ON), err).toBe(0);
+      for (const ending of [
+        'Free it, then run this again: tailscale serve --https=1 --set-path=/ off',
+        'Move what needs that to another port, then run this again. This shows it: tailscale funnel status',
+        'End it, then run this again.',
+      ]) {
+        const theirs = `http://127.0.0.1:3000/ ${ending}`;
+        leads(bin, { ...ALL, 8448: theirs });
+        expect((await status()).lines).toBe(lines(AT(8446), HELD(8448, theirs), AT(8447)));
+      }
+    });
+
     it('and names no address where Tailscale does not say', async () => {
       expect(await command('up', ...ON), err).toBe(0);
       const answer = (given: Record<string, unknown>) => () =>

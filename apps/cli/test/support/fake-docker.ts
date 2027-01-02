@@ -21,8 +21,8 @@ export const CONNECT = 'http://localhost:8787/join#connect-secret';
 // as soon as the call is written down.
 //
 // It is a Perl script, with nothing but what Perl itself brings: a restore starts some 40 of them, the
-// tests of server-restore-switch.test.ts 3,972, and Node took 68 ms to start each one, 266 of that
-// file's 374 seconds. Perl takes 4 ms (measured on the dev server, DEV-35565). A pattern is written as
+// tests of server-restore-switch.test.ts thousands, and Node took 68 ms to start each one, most of that
+// file's time. Perl takes 4 ms (measured on Linux, DEV-35565). A pattern is written as
 // for JavaScript, as before: `$` is the end of the arguments, and not a line's end before it.
 const SCRIPT = String.raw`
 use strict;

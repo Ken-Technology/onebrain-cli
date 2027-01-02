@@ -274,7 +274,7 @@ describe('capture', () => {
     // older client, is not. It masks these addresses by itself.
     const messages: Message[] = Array.from({ length: 9 }, (_, i) => ({
       role: i % 2 === 0 ? 'user' : 'assistant',
-      content: `Turn ${i}\nwrite to a@b.co and to c@d.io about it\nand that is all of turn ${i}`,
+      content: `Turn ${i}\nwrite to a@b.co and to c@b.co about it\nand that is all of turn ${i}`,
     }));
     const cap = encoder.encode(toTranscript(messages.slice(0, 3))).length;
     const { brain, posted } = server(cap);

@@ -21,27 +21,20 @@ import { gitIn } from './touched.ts';
 import { wordsIn } from './wake.ts';
 
 /**
- * How much sooner than its note says a command may have begun: the note is written once a shell and
- * grep have started, and on a busy machine that takes a while. Not sooner than the end of the
- * agent's command before it, or than this process began with its session.
+ * A command may have begun this much before its note, written after a shell and grep start; never
+ * before the previous command's end or this process's start.
  */
 const LATE_MS = 1_000;
 /**
- * How long files are looked at in one go, in milliseconds: `onebrain mcp` serves its tools too. One
- * after the other, and not many at once: for 100,000 files that many promises took 4 times the
- * processor and 60 MB, which Node then kept. On a disk cache that had none of them, the first look
- * took 0.8 to 3.2 s one after the other and 1.2 to 3.7 s at once (28 December 2026).
+ * Files are looked at this long per go, so `onebrain mcp` keeps serving: in parallel was slower and
+ * took 60 MB.
  */
 const GO_MS = 10;
 /** The largest file that is read to see whether it changed. */
 const READ_MOST = 16 * 1024 * 1024;
 /** The file in a session's folder that says which repository it works in, for the other sessions. */
 const ROOT = 'root';
-/**
- * For how long the sessions that work in this repository count as known: a machine can have 10,000
- * folders of them, and to read them all took 270 to 410 ms of each command. One that comes later is
- * seen this much later. One that ends is seen at once.
- */
+/** How long the sessions working in a repository count as known; one that ends is seen at once. */
 const BESIDE_MS = 5_000;
 /** For how long the list of a commit's files is kept after the last command that needed it. */
 const TREE_MS = 10 * 60_000;
@@ -70,17 +63,9 @@ const FRONT_TWO = /^(?:(?:pnpm|yarn|npm) (?:exec|dlx)|(?:uv|poetry|pipenv) run|t
 /** A piece of a command line: a text in quotes, an escaped sign, the end of a command, a space, or the rest. */
 const PIECES =
   /"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|&&|\|\|?|[;\n&]|[^\S\n]+|[^\s"'\\;&|]+|["'\\]/g;
-/**
- * `<<END`, the rest of its line, and the lines up to `END`. Only spaces and tabs before the word
- * that ends it: with `\s` there, a text of 60,000 empty lines took 9.7 seconds, as each line was
- * tried against all that follow.
- */
+/** Only spaces and tabs before the closing word: with `\s` a text of empty lines took 9.7 s. */
 const GIVEN = /(?<!<)<<-?[^\S\n]*(["']?)(\w+)\1([^\n]*)\n([\s\S]*?)(?:\n[^\S\n]*\2(?=\n|$)|$)/y;
-/**
- * The most signs that its variables add to one command, and the ones behind that stay as they
- * were typed. `echo "b=$a$a" "c=$b$b"` sets nothing in a shell, and here each word doubled the
- * one before: with ten in a word, 6 words took 39 ms, 8 took 4 seconds and 9 all the memory.
- */
+/** The most its variables add to one command: `echo "b=$a$a" "c=$b$b"` would double per word. */
 const FILL_MOST = 64 * 1024;
 /** What stands around a name inside a text, as in a script, or behind `=` or `>`. */
 const AROUND = /[\s"'`()<>{},;=|&]+/;
@@ -101,33 +86,22 @@ type Note = {
 type Part = { words: string[]; text: string; folder: string | undefined };
 
 /**
- * The files that commands of a session's agents changed (DEV-33603). Sonnet and Opus change files
- * mostly through Bash, which says nothing of them. So the hook `Ran` notes each command, and this
- * looks what it changed and writes that into the file `touched`, as the hook of the file tools does:
- * touched.ts goes on from there. It runs in `onebrain mcp`, where git holds nobody up.
+ * The files commands of a session's agents changed (DEV-33603), as Bash says nothing of them: the
+ * hook `Ran` notes each command, and this writes what changed into `touched` (touched.ts), inside
+ * `onebrain mcp`. A file counts when its time is inside the command's, and its name is in the
+ * command, or the current commit has it with another text, or a commit since then has it (the last
+ * two only in the session's own repository, and only while no sub-agent or other session works
+ * there). Git is asked for no more than what two commits hold (gitIn): no filter, hook or program the
+ * repository names runs.
  *
- * A file counts when its time is inside the command's. One whose name stands in the command counts by
- * that alone. Any other one counts when the commit the repository is at has it with another text, as
- * after `sed -i ... src/*.ts`, or a commit since then has it. That only in the repository the session
- * was started in, and for a session alone: not while a sub-agent of it or another session of this
- * machine works in the same repository, who could have written it.
+ * Left out, as not the agent's edit or not known:
  *
- * Git is asked for no more than what two commits hold, and so that nothing in the folder decides
- * what it does (gitIn in touched.ts): no filter, hook or other program that the repository names
- * runs, nothing is fetched, and its index is neither read nor locked. The files are compared here.
- *
- * Left out, as no edits of the agent or because nobody can tell:
- * - what git brought from another commit or the stash (MOVES), and what an install, a build or a test
- *   wrote (BUILDS). Names behind such a program do not count, and where one is a part of the command
- *   only names do;
- * - a command that ran in the background: it goes on after the hook, so nobody knows its time;
- * - a file whose name does not stand in the command while git brings files to the repository (`brings`
- *   of gitParts): a checkout or a merge that runs beside the command, or that a script started;
- * - a file whose name does not stand in the command where git cannot list the files of the commit,
- *   as one with more than INTO_MOST of them (touched.ts): `warn` hears that once for the commit;
- * - a file that no commit has yet and whose name does not stand in the command, and files that are
- *   gone;
- * - a file whose name does not stand in the command and that was written again before it was compared.
+ * - what git brought (MOVES) and what installs, builds and tests wrote (BUILDS): names behind them do
+ *   not count, and where one is a part of the command only names do;
+ * - background commands, which outlive the hook;
+ * - unnamed files while git brings files (`brings` of gitParts), or where git cannot list the commit
+ *   (over INTO_MOST; `warn` once per commit);
+ * - unnamed files that no commit has, are gone, or were written again.
  */
 export function ranCommands(options: {
   dir: () => string;
@@ -155,10 +129,7 @@ export function ranCommands(options: {
   let untold: string | undefined;
   /** The folders of the other sessions that say they work in this repository, and since when. */
   let beside: { at: number; folders: string[] } | undefined;
-  /**
-   * What git listed of the commit the repository was at: an open file that has no name any more, the
-   * text itself where the disk had no room for one, or null where git could not list it.
-   */
+  /** Git's list of the commit: an open unlinked file, the text where the disk was full, or null. */
   let tree: { commit: string; list: number | Buffer | null } | undefined;
   let forget: NodeJS.Timeout | undefined;
   const noteHelp = () => {
@@ -199,11 +170,8 @@ export function ranCommands(options: {
   };
 
   /**
-   * The list of a commit's files. Git is asked once for each commit: they are the same every time. It
-   * is in a file and not in memory, where the 12 MB of 100,000 files became 60 MB of this process
-   * for as long as it ran. The file is gone from its folder before git writes it, so nothing is left
-   * of it however this process ends. Whoever reads it says with `keep` when that is over: until then
-   * it stays open.
+   * A commit's file list, asked once per commit and kept in an unlinked file rather than memory
+   * (100,000 files took 60 MB). `keep` says when the reader is done with it.
    */
   async function listOf(objects: string, commit: string): Promise<number | Buffer | null> {
     clearTimeout(forget);
@@ -222,17 +190,15 @@ export function ranCommands(options: {
       list = into;
     } catch (error) {
       if (into !== undefined) closeSync(into);
-      // A full disk ends git as a commit that is not there does. What it says is kept, so one moment
-      // without room would leave out all commands up to the next commit: asked once more, in memory,
-      // where no more than GIT_MOST of it is held. A longer list stays untold then, and `warn` hears
-      // it. Not when it was killed, at its time or at INTO_MOST: it would be again.
+      // A full disk looks like a missing commit, so it is asked once more, in memory (up to
+      // GIT_MOST), and `warn` hears a longer list. Not after a kill (time or INTO_MOST), which
+      // would recur.
       if (!(error as { killed?: boolean }).killed) {
         const said = await gitIn(dir(), { objects }, listing).catch(() => '');
         if (said !== '') list = Buffer.from(said);
       }
-      // Else, as where the folder is gone, only the names in a command count, until the next commit.
-      // Said where the log of this process is read: before, nothing said that the files of commands
-      // went untold (DEV-37803).
+      // Else, as where the folder is gone, only names in a command count until the next commit, and the
+      // log says so (DEV-37803).
       if (list === null && untold !== commit) {
         untold = commit;
         const { code, message } = error as NodeJS.ErrnoException;
@@ -399,9 +365,8 @@ const inside = (name: string) =>
 const SKIPPED = 512;
 
 /**
- * The files in a list of `git ls-tree -r -z`, in its order, with the id of each one's text. One piece
- * of a file is in memory at a time, and a name longer than that makes the piece longer. Undefined in
- * between where the list has no file for long, for a reader that looks at the time.
+ * The files of a `git ls-tree -r -z` list with their ids, read in pieces. Yields undefined now and
+ * then where no file came, for a reader that watches the time.
  */
 function* filesIn(list: number | Buffer): Generator<[id: string, name: string] | undefined> {
   let piece = Buffer.allocUnsafe(PIECE);
@@ -450,8 +415,8 @@ function lookAt(path: string) {
 }
 
 /**
- * The files of the commits since then. No signature is looked at: a program would do that. And of
- * 200 commits at most: 200,000 with a date in the future took git 10 s of each command.
+ * No signature checks (they run a program), and 200 commits at most: future-dated histories were
+ * slow.
  */
 const LOG = ['--name-only', '--format=', '--no-merges', '--no-show-signature', '-z', '-n', '200'];
 const sinceOf = (ms: number): string => `--since=@${Math.floor(ms / 1000)}`;
@@ -487,8 +452,7 @@ function partsOf(command: string): Part[] {
     });
 
   const lines: string[][] = [['']];
-  // D=/work/api; sed -i ... $D/a.ts. A word is read where it ends: read after each of its pieces,
-  // one of 80,000 signs in quotes of one sign each took 2 seconds.
+  // D=/work/api; sed -i ... $D/a.ts. A word is read where it ends: after each piece is quadratic.
   const learn = (word = '') => {
     const [, name, value] = /^(\w+)=(.*)$/s.exec(word) ?? [];
     if (name !== undefined) known.set(name, value as string);

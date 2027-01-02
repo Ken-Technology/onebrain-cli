@@ -5,12 +5,9 @@ import { CliError } from '../client.ts';
 import { must, noAnswer, type Run } from './docker.ts';
 import { runs } from './write.ts';
 
-// One run at a time changes the machine's server. A machine has one server, whatever folder its files
-// are in, so the lock is where its data is: in Docker, as an empty volume whose label says who has it.
-//
-// Making a volume is one step, and whoever is first has its name. But nobody can remove one only if
-// it is still the one they looked at. So nobody removes the volume of a run that was killed: the
-// next run takes the name that follows from it. A run that lets go removes them from the first on.
+// One run at a time changes the machine's server. The lock is an empty Docker volume labelled with
+// its holder; making it is atomic. A volume cannot be removed only if unchanged, so a killed run's
+// is never removed: the next takes the following name. Releasing removes them from the first on.
 
 const FIRST = 'onebrain_run';
 const LABEL = 'onebrain.run';

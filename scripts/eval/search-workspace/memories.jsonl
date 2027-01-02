@@ -1,0 +1,30 @@
+{"key":"q-renewal-owner","folder":"clients/quillfen","kind":"fact","text":"Imogen Raske at Quillfen wants the renewal paperwork sent to her assistant, Dana Price, not to her directly."}
+{"key":"q-discount","folder":"clients/quillfen","kind":"decision","text":"We decided to offer Quillfen 8 percent off the renewal if they keep all four sheds on the Growth tier for two more years."}
+{"key":"q-call-time","folder":"clients/quillfen","kind":"preference","text":"Quillfen prefers calls on Wednesday mornings, after their packing shift ends at 11:00."}
+{"key":"q-sso-bug","folder":"clients/quillfen","kind":"fact","text":"Quillfen single sign-on breaks whenever Tobias rotates their Azure certificate; upload the new certificate on the admin page to fix it."}
+{"key":"q-expansion","folder":"clients/quillfen","kind":"fact","text":"Quillfen is buying a fifth orchard near Hereford and may add 40 seats next year."}
+{"key":"h-invoice","folder":"clients/harrowgate","kind":"preference","text":"Harrowgate prefers one invoice per farm site, never a single combined invoice."}
+{"key":"h-churn-risk","folder":"clients/harrowgate","kind":"fact","text":"Harrowgate's new finance director, Oskar Wendt, is reviewing every software contract and called ours expensive."}
+{"key":"h-region","folder":"clients/harrowgate","kind":"decision","text":"We decided to keep Harrowgate backups in Frankfurt only; no copy goes to Amsterdam."}
+{"key":"e-deploy-freeze","folder":"engineering","kind":"decision","text":"We decided on no deploys during the apple harvest peak, from mid September to mid October, except security fixes."}
+{"key":"e-pager-volume","folder":"engineering","kind":"fact","text":"Most night pages come from the milk-intake sensor feed timing out, not from our API."}
+{"key":"e-migrations","folder":"engineering","kind":"procedure","text":"To run a schema migration, take a snapshot, run it on the replica first, then on the primary in the 14:00 window."}
+{"key":"e-flaky-test","folder":"engineering","kind":"fact","text":"The scanner sync test fails about once a week on CI because of clock drift; rerun it before investigating."}
+{"key":"e-cert","folder":"engineering","kind":"procedure","text":"To renew the ingest gateway certificate by hand, run pellctl certs renew ingest and restart the gateway pods."}
+{"key":"e-logs","folder":"engineering","kind":"preference","text":"The team prefers structured JSON logs with the request id first; plain text logs get sent back in review."}
+{"key":"e-region","folder":"engineering","kind":"fact","text":"All customer data is hosted in the EU; the US region was shut down in 2025."}
+{"key":"s-trial-length","folder":"sales","kind":"decision","text":"We decided to shorten trials to 14 days for orchards under 20 seats."}
+{"key":"s-competitor","folder":"sales","kind":"fact","text":"Our main competitor, Fieldmark, undercuts us by about 15 percent but has no offline mode."}
+{"key":"s-demo","folder":"sales","kind":"procedure","text":"To run the sales demo, load the Pinecroft sample orchard, show the shed dashboard, then the shrinkage report."}
+{"key":"s-referral","folder":"sales","kind":"fact","text":"Quillfen referred us to Brackley Farms, who want a proposal before Christmas."}
+{"key":"s-pricing-objection","folder":"sales","kind":"procedure","text":"When a prospect says spreadsheets are cheaper, open the shrinkage calculator with their own harvest weight."}
+{"key":"g-brand","folder":"sales","kind":"preference","text":"Write Pellwick with a capital P only, never PellWick or PELLWICK."}
+{"key":"p-laptops","folder":"people","kind":"preference","text":"New starters can pick a Mac or a ThinkPad; most engineers prefer the Mac."}
+{"key":"p-parental","folder":"people","kind":"fact","text":"Parental leave is 20 weeks at full pay for any parent after six months of employment."}
+{"key":"p-offsite","folder":"people","kind":"decision","text":"The yearly team offsite moves from Edinburgh to Porto, decided by a team vote."}
+{"key":"p-mentors","folder":"people","kind":"fact","text":"Every new engineer gets a mentor from another team for their first three months."}
+{"key":"g-ceo","folder":"people","kind":"fact","text":"Our chief executive, Maren Holt, reads the weekly metrics email every Monday morning."}
+{"key":"g-office","folder":"people","kind":"fact","text":"The Glasgow office moved to the third floor of Merchant House."}
+{"key":"pr-forecast","folder":"product","kind":"decision","text":"Yield forecasting will use three seasons of weigh-bridge data; we decided not to buy weather data."}
+{"key":"pr-language","folder":"product","kind":"fact","text":"Spanish comes before French because two prospects in Murcia asked for it."}
+{"key":"pr-pricing-change","folder":"product","kind":"decision","text":"Starter goes from 9 to 11 euros per seat for new customers only; existing customers keep 9, as we decided."}

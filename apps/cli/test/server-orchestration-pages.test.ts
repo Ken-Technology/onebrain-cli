@@ -53,6 +53,7 @@ const APP = 'onebrain-orchestration.service';
 const SOCKET = 'onebrain-orchestration.socket';
 const SHARE = 'onebrain-orchestration-share.service';
 const SHARE_SOCKET = 'onebrain-orchestration-share.socket';
+const COLLECT = 'onebrain-orchestration-collect.service';
 const COPY = 'onebrain-orchestration-copy.service';
 const NIGHTLY = 'onebrain-orchestration-copy.timer';
 /** In the board's unit: it runs only while systemd has the port of the pages. */
@@ -94,6 +95,9 @@ const NO_COMMAND_STOPPED =
   'Your agents have no command share-comments and no guide to it from this part now: systemd lets go of port 8765 of this machine as the part stops, and what agents write with the command would go to whatever program takes that port. What an earlier run gave them is taken away. The run that starts the part again gives them back.\n';
 const NO_COMMAND_NO_START =
   '  Your agents have no command share-comments and no guide to it from this part now: systemd does not have port 8765 of this machine, and what agents write with the command would go to whatever program takes that port. What an earlier run gave them is taken away. The next run that starts the part with that port gives them back.\n';
+/** What `up --without orchestration` says when it took them away and the part is still here after all. */
+const NO_COMMAND_STAYS =
+  '  Your agents have no command share-comments and no guide to it from this part now: this run took them away first, and then could not take the part off, so the part is still on this machine. This gives them back: npx @useonebrain/cli server up --with orchestration (and this takes the part off: npx @useonebrain/cli server up --without orchestration)\n';
 /** What `up` says in place of either where nothing of the part's was there: it took nothing away. */
 const NONE_GIVEN =
   '  Your agents get no command share-comments and no guide to it from this run: systemd does not have port 8765 of this machine, and what agents write with the command would go to whatever program takes that port. Once systemd has the port again, run this again: it gives them both, where you have none of your own.\n';
@@ -474,14 +478,46 @@ describe.skipIf(process.platform === 'win32')('what comes with the orchestration
     expect(text(tool)).toContain(`'${code()}/share/share_comments.py'`);
     // The same for a run that takes the part off for good, and gets no further than that: the part
     // is still here, so the folder with their file is still one that a run gives the guide to.
+    // One line says that both are gone. The next such run took nothing, and has no word of them.
     onHost(bin, refuses);
-    expect(await command('up', '--without', 'orchestration')).toBe(1);
-    expect(existsSync(tool)).toBe(false);
-    expect(files()).toEqual(['.made-by-onebrain', 'notes.md']);
+    for (const said of [[NO_COMMAND_STAYS.trimEnd()], []]) {
+      expect(await command('up', '--without', 'orchestration')).toBe(1);
+      expect(err).toContain('Failed to disable unit.');
+      expect(ofAgents()).toEqual(said);
+      expect(existsSync(tool)).toBe(false);
+      expect(files()).toEqual(['.made-by-onebrain', 'notes.md']);
+    }
+    // And what the line names gives both back, also where the settings of the server lost the part:
+    // `up` alone leaves the part as it is there.
     onHost(bin);
+    onNet(bin, {}, { keeps: true });
+    const { orchestration: _, ...others } = JSON.parse(text(join(dir(), 'settings.json')));
+    writeFileSync(join(dir(), 'settings.json'), JSON.stringify(others));
     expect(await command('up'), err).toBe(0);
+    expect(existsSync(tool)).toBe(false);
+    expect(await command('up', '--with', 'orchestration'), err).toBe(0);
     expect(text(tool)).toContain(`'${code()}/share/share_comments.py'`);
     expect(files()).toEqual(['.made-by-onebrain', 'SKILL.md', 'notes.md']);
+    // A run that fails before it took anything has no word of them either: the agents have both.
+    const stays = { 'serve --https=8446 --set-path=/ off': { code: 1, err: 'config denied\n' } };
+    onNet(bin, stays, { keeps: true });
+    expect(await command('up', '--without', 'orchestration')).toBe(1);
+    expect(err).toContain('config denied');
+    expect(ofAgents()).toEqual([]);
+    expect(existsSync(tool)).toBe(true);
+    // And systemd may refuse only the last of it, which is what a timer started.
+    onNet(bin, {}, { keeps: true });
+    onHost(bin, [`systemctl --user stop ${COLLECT}`, { code: 1, err: 'Failed to stop unit.\n' }]);
+    expect(await command('up', '--without', 'orchestration')).toBe(1);
+    expect(err).toContain('Failed to stop unit.');
+    expect(ofAgents()).toEqual([NO_COMMAND_STAYS.trimEnd()]);
+    // One that takes the part off has none either, though it took both: the whole part went.
+    onHost(bin);
+    expect(await command('up'), err).toBe(0);
+    expect(existsSync(tool)).toBe(true);
+    expect(await command('up', '--without', 'orchestration'), err).toBe(0);
+    expect(ofAgents()).toEqual([]);
+    expect(existsSync(tool)).toBe(false);
   });
 
   it('says nothing of the agents when the part stops where nothing of its own was there to take', async () => {
@@ -500,6 +536,12 @@ describe.skipIf(process.platform === 'win32')('what comes with the orchestration
     expect(await command('down'), err).toBe(0);
     expect(err).toBe('');
     expect(out).toContain(' The orchestration part is stopped too, and off your tailnet.');
+    theirs();
+    // Nor does a run that was to take the part off and could not: they have what they had.
+    onHost(bin, ['systemctl --user disable', { code: 1, err: 'Failed to disable unit.\n' }]);
+    expect(await command('up', '--without', 'orchestration')).toBe(1);
+    expect(err).toContain('Failed to disable unit.');
+    expect(ofAgents()).toEqual([]);
     theirs();
     // Nor does a run that finds the port lost say that it took anything, or that both come back.
     portLost();

@@ -1,0 +1,19 @@
+{
+  "name": "@onebrain/worker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../../.env src/index.ts",
+    "start": "node src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@onebrain/core": "workspace:*",
+    "@onebrain/db": "workspace:*",
+    "@onebrain/domain": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  }
+}

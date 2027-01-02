@@ -1,2 +1,13 @@
 node_modules
 dist
+.env
+*.tsbuildinfo
+coverage
+.DS_Store
+*.onebrain-progress
+apps/web/test-results
+apps/desktop/target
+apps/desktop/src-tauri/gen
+apps/desktop/src-tauri/permissions
+apps/web/dist-desktop
+apps/extension/dist

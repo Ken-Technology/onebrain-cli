@@ -1,0 +1,16 @@
+{"id":"acme-renewal","asker":"ana@bench.test","query":"When does Acme renew its contract?","expect":["acme-renewal"],"forbid":[],"contradiction":{"winner":"acme-renewal","loser":"acme-renewal-agent"}}
+{"id":"globex-price","asker":"tom@bench.test","query":"What does Globex pay per seat?","expect":["globex-price"],"forbid":[],"contradiction":{"winner":"globex-price","loser":"globex-price-agent"}}
+{"id":"standup","asker":"ana@bench.test","query":"What day is the team standup?","expect":["standup"],"forbid":[],"contradiction":{"winner":"standup","loser":"standup-agent"}}
+{"id":"acme-contact","asker":"tom@bench.test","query":"main contact at Acme","expect":["acme-overview"],"forbid":[]}
+{"id":"acme-security","asker":"ana@bench.test","query":"Acme security review before a release","expect":["acme-security","acme-overview"],"forbid":[]}
+{"id":"pto","asker":"raj@bench.test","query":"days of paid time off per year","expect":["handbook-pto"],"forbid":[]}
+{"id":"expenses","asker":"tom@bench.test","query":"expense receipts form","expect":["handbook-expenses","expenses-agent"],"forbid":[]}
+{"id":"budget","asker":"ana@bench.test","query":"marketing budget 2027","expect":["finance-budget"],"forbid":[]}
+{"id":"vendor-invoices","asker":"ana@bench.test","query":"When does finance pay vendor invoices?","expect":["finance-vendor"],"forbid":[]}
+{"id":"tom-calls","asker":"tom@bench.test","query":"When does Tom take client calls?","expect":["tom-private"],"forbid":[]}
+{"id":"salary-review","asker":"ana@bench.test","query":"Ana salary review","expect":["ana-private"],"forbid":[]}
+{"id":"acme-renewal-outsider","asker":"raj@bench.test","query":"When does Acme renew its contract?","expect":[],"forbid":["acme-renewal","acme-renewal-agent","acme-overview","acme-security"]}
+{"id":"globex-price-outsider","asker":"raj@bench.test","query":"What does Globex pay per seat?","expect":[],"forbid":["globex-price","globex-price-agent","globex-overview"]}
+{"id":"budget-outsider","asker":"tom@bench.test","query":"marketing budget 2027","expect":[],"forbid":["finance-budget"]}
+{"id":"tom-calls-other","asker":"ana@bench.test","query":"When does Tom take client calls?","expect":[],"forbid":["tom-private"]}
+{"id":"salary-review-other","asker":"tom@bench.test","query":"Ana salary review","expect":[],"forbid":["ana-private"]}

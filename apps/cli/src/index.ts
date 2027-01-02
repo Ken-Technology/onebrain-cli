@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isEntry, splitGlobalFlags } from './args.ts';
-import { isWaitedFor } from './hook.ts';
+import { isWaitedFor, noteWait } from './hook.ts';
 
 // The entry imports little: a hook starts it at every prompt, and each file it reads is a wait. recall
 // goes the short way first (recall-quick.ts); every other command is main.ts's.
@@ -21,10 +21,8 @@ function workingFolder(): string {
 }
 
 /**
- * Ends the process now, with 0: what is still open, a connection or stdin, holds nobody up.
- * process.exit waits for a name that is being looked up, 20 s when no DNS server answers, and nothing
- * stops a lookup. Another program in this one's place does: sh, which is told to do nothing. Windows
- * cannot do that.
+ * Exits 0 at once. process.exit waits for a DNS lookup (20 s without a server), so while one runs
+ * sh takes this process's place (not on Windows).
  */
 function leave(): never {
   const isLookingUp = process.getActiveResourcesInfo().includes('GetAddrInfoReqWrap');
@@ -37,10 +35,8 @@ function leave(): never {
 const heard = new Set<NodeJS.WriteStream>();
 
 /**
- * Writes to stdout or stderr. Whoever read the output can be gone before its end, as in
- * `onebrain message log | head -1`. Then the command ends too, quietly: with 0, or with its own exit
- * code when it had failed by then. With only stderr gone it goes on. Any other error is thrown, as
- * without this. From the first write on: a hook that prints nothing does not pay for the streams.
+ * Writes to stdout or stderr. A reader of stdout gone early (`| head`) ends the command quietly, with
+ * its exit code; with only stderr gone it goes on. Other errors throw.
  */
 function write(stream: NodeJS.WriteStream, out: string): void {
   if (!heard.has(stream)) {
@@ -109,7 +105,20 @@ if (isEntry(process.argv[1], import.meta.url)) {
     if (isBegun && isNotedFor(io.home, target, input)) return;
     await (await import('./capture/early.ts')).noteEarly(args, input, io, target);
   };
-  const noted = isHook ? noteStart().catch(() => {}) : undefined;
+  /**
+   * A prompt's recall notes it once its question is on the way: on a machine that sends no sessions
+   * this loads the code for sending them at every prompt, and done first it held the question back
+   * 80 ms and more (DEV-35179). It is still done before the hook ends, so before the client writes.
+   */
+  let asked = () => {};
+  const isRecall = args[0] === 'recall';
+  const first = new Promise<void>((resolve) => {
+    asked = resolve;
+    if (!isRecall) resolve();
+    // A connection that never opens sends nothing: noted meanwhile, not after the time is over.
+    else if (isHook) setTimeout(resolve, noteWait.ms).unref();
+  });
+  const noted = isHook ? first.then(noteStart).catch(() => {}) : undefined;
   // What a prompt started to hold a connection for the next ones (KEEP in recall-line.ts).
   const isKeeper = args[0] === 'recall' && args[1] === '--keep-line';
   const quick =
@@ -118,8 +127,11 @@ if (isEntry(process.argv[1], import.meta.url)) {
           args.slice(1),
           io,
           process.argv.slice(1),
+          asked,
         )
       : null;
+  // Nothing more to wait for: it asked, it asks nothing, or the long way takes over.
+  asked();
   if (isKeeper) await (await import('./recall-keep.ts')).keepLine(io, args[2] ?? '');
   else if (quick !== null) {
     if (isRead) await noted; // else nobody closes stdin, and the time is over

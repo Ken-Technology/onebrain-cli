@@ -8,7 +8,7 @@ import { SELF } from '../server/dir.ts';
 import { composeIn, docker, lastLines, must, type Run } from '../server/docker.ts';
 import { type Found, lastLook } from '../server/last-look.ts';
 import { mustBeAlone, takeLock } from '../server/lock.ts';
-import { orchestration, orchestrationAddress } from '../server/orchestration.ts';
+import { isObject, orchestration, orchestrationAddress } from '../server/orchestration.ts';
 import { restore } from '../server/restore.ts';
 import { commandFor, findServer, stopRestoring, unfinishedHere } from '../server/servers.ts';
 import { type Ask, readSettings, type Saved } from '../server/settings.ts';
@@ -108,10 +108,8 @@ async function open(
 }
 
 /**
- * Another program's words, for a terminal, where they are only text. Every character of Unicode's
- * groups C and Z but the plain space is written out as its number, and does nothing there: what steers
- * a terminal, what turns the direction of reading, what ends a line or a paragraph, a blank of another
- * kind and a sign of no width. `stay`: the ones of them that are left as they are.
+ * Another program's words for a terminal: control, format and separator characters but space are
+ * written out as numbers, except those in `stay`.
  */
 const written = (said: unknown, stay = ' ') =>
   String(said).replace(/[\p{C}\p{Z}]/gu, (one) => {
@@ -121,17 +119,18 @@ const written = (said: unknown, stay = ' ') =>
   });
 
 /**
- * An answer that is to be JSON. One that is not is told in a sentence, with its last lines, written out
- * as above. Only tabs stay, and the ends of the lines.
+ * An answer that is to be JSON: an object, or with `list` a list of them. One that is not is told in a
+ * sentence, with its last lines, written out as above. Only tabs stay, and the ends of the lines.
  */
-function fromJson<T>(text: string, whose: string): T {
+function fromJson<T>(text: string, whose: string, list = false): T {
   try {
-    return JSON.parse(text) as T;
-  } catch {
-    const last = written(lastLines(text, 3), ' \t\n');
-    const how = last ? `:\n${last}` : ': it is empty.';
-    throw new CliError(`${whose} is not one that this command can read${how}`);
-  }
+    const said: unknown = JSON.parse(text);
+    const all = list ? said : [said];
+    if (Array.isArray(all) && all.every(isObject)) return said as T;
+  } catch {} // told below, as JSON of another kind is
+  const last = written(lastLines(text, 3), ' \t\n');
+  const how = last ? `:\n${last}` : ': it is empty.';
+  throw new CliError(`${whose} is not one that this command can read${how}`);
 }
 
 type Service = { Service: string; State: string; Status?: string };
@@ -139,7 +138,7 @@ const SERVICES = "Docker's answer about the services";
 /** Newer versions of Compose print one JSON object a line, older ones a list. */
 const readServices = (text: string): Service[] =>
   text.trim().startsWith('[')
-    ? fromJson<Service[]>(text, SERVICES)
+    ? fromJson<Service[]>(text, SERVICES, true)
     : text
         .split('\n')
         .filter((line) => line.trim())
@@ -172,8 +171,15 @@ async function forIndex(
     : `Postgres has all that this machine can spare, ${inGB(has)}. Give the machine more memory (8 GB is enough up to 9 million memories), then run ${command('up')}: it gives Postgres its share, and the server builds the index.`;
 }
 
-/** How `up` ends its line of a port that leads elsewhere (`taken`, tailnet.ts), with what frees it. */
-const FREE_IT = /Free it, then run this again: (tailscale serve [\w=/ -]+ off)$/;
+/**
+ * How `up` ends what it says of a port that something else holds (`mustBeFree`, tailnet.ts): what a
+ * person does first, and the command that does it or shows it.
+ */
+const ENDINGS = [
+  /(Free it), then run this again(: tailscale serve [\w=/ -]+ off)$/,
+  /(Move what needs that to another port), then run this again(\. This shows it: tailscale funnel status)$/,
+  /(End it), then run this again()\.$/,
+];
 
 async function status(args: string[], io: Io, forLook: Found): Promise<number> {
   const { saved, run, dir, left, command, compose } = await open(args, io, forLook);
@@ -199,9 +205,8 @@ async function status(args: string[], io: Io, forLook: Found): Promise<number> {
     // What the tailnet serves under that name is Tailscale's to say, in one answer for the three lines.
     const there = at ? part.tailnetSays(at) : null;
     /**
-     * Of what runs: its address only while the tailnet leads to it there. One that the tailnet does
-     * not have, `up` puts there, unless something else holds its port: then what holds it. Tailscale's
-     * words are another program's, and written out as such. Settings without the part name no address.
+     * The address shows only while the tailnet leads there; else what holds its port (Tailscale's
+     * words, written out).
      */
     const running = async (port?: number): Promise<string> => {
       const how = (await there?.(port)) ?? null;
@@ -213,10 +218,14 @@ async function status(args: string[], io: Io, forLook: Found): Promise<number> {
       if (how === 'free') {
         return `running, but not on your tailnet. This puts it there: ${command('up')}`;
       }
-      // `up` says there to free the port and run it again. Here that would be `status`: so it names `up`.
-      const held = written(how.held).replace(
-        FREE_IT,
-        (_, free) => `Free it: ${free} (and this then puts it there: ${command('up')})`,
+      // `up` ends there with "run this again". Here that would be `status`: so it names `up`.
+      const held = ENDINGS.reduce(
+        (said, ending) =>
+          said.replace(
+            ending,
+            (_, first, by) => `${first}${by} (and this then puts it there: ${command('up')})`,
+          ),
+        written(how.held),
       );
       return `running, but not on your tailnet: ${held}`;
     };

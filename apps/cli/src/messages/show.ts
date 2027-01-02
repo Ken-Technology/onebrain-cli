@@ -3,10 +3,7 @@ import { join } from 'node:path';
 import { type HookAnswer, type HookCall, startWords, TOLD } from './hooks.ts';
 import { type Mail, peekMail, readCard, takeMail } from './mail.ts';
 
-/**
- * The most a hook gives Claude Code. Over 10,000 it keeps the text in a file and shows the agent
- * only the start. It counts as JavaScript does (measured on 2.1.358): an emoji is two.
- */
+/** Over 10,000 characters (as JavaScript counts) Claude Code shows only the start. */
 const MOST = 10_000;
 const END = '</onebrain-message>';
 /** The id of the introduction, which waits in the folder as a message does. */
@@ -22,10 +19,7 @@ export function fitting(mails: Mail[]): Mail[] {
   return over === -1 ? mails : mails.slice(0, over);
 }
 
-/**
- * A message that is too long alone says that it was cut. The server takes 8,000 characters and
- * counts an emoji as one, so only a message of thousands of them is.
- */
+/** Says that a message too long on its own was cut. */
 function whole(text: string): string {
   if (text.length <= MOST) return text;
   const start = text.slice(0, MOST - 150).replace(/[\ud800-\udbff]$/, ''); // never half an emoji
@@ -52,8 +46,7 @@ export function takeFitting(
 }
 
 /**
- * The start of a person's words from the message board: a tag that only the server writes, and its
- * line on what they are. Then what they typed. showPerson on the server writes it.
+ * The start of a person's words from the message board: a tag only the server writes (showPerson).
  */
 const PERSON =
   /^<onebrain-message from="([^"]*) \((your user|a person on your user's team)\)"[^>]*>[^\n]*\n/;
@@ -62,10 +55,8 @@ const PERSON =
 export const holdsPerson = (text: string): boolean => new RegExp(PERSON, 'm').test(text);
 
 /**
- * What a sub-agent did not see before it ended, as its session gets it. Null for its introduction,
- * and for an agent's answer, which nobody waits for any more. A person's words are never lost: the
- * server gives them to the nearest agent above one that ended, and so does this. Their answer was to
- * a question the session did not ask, so it reads it as the server tells any other agent of one.
+ * What a sub-agent did not see before it ended, as its session gets it; null for its introduction
+ * and for answers. A person's words are never lost: they go to the nearest live agent above.
  */
 export function leftBy(mail: Mail): Mail | null {
   if (mail.id === INTRO) return null;
@@ -90,11 +81,8 @@ export const putBefore = (hookEventName: string, additionalContext: string): Hoo
 });
 
 /**
- * The introduction as an agent of Claude Code reads it that had its start words before: its address
- * alone. `onebrain mcp` wrote it whole where the address came before the words, as it does in a
- * window whose first prompt brings them. Decided here, when it is shown: nothing else is as late.
- * An agent that was not told reads all of it, and counts as told from then on: its first prompt
- * came before `onebrain mcp` made the folder, and its next one must not bring the words once more.
+ * The introduction shown to an agent that had its start words is its address alone; decided at
+ * showing time, which is as late as possible. One not told reads all of it and counts as told.
  */
 function unsaid(dir: string, mail: Mail): Mail {
   if (mail.id !== INTRO || mail.agent !== '') return mail;

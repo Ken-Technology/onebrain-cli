@@ -1,4 +1,4 @@
-import { existsSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { MAX_TEXT, marksFile, readText, TooLarge } from './config.ts';
 import { oneLine } from './hook.ts';
@@ -8,14 +8,14 @@ import { findRepoRoot } from './repo-root.ts';
 export const SCOPE_FILE = '.onebrain.json';
 
 /** The API takes at most 20 scope paths. */
-export const SCOPE_MAX = 20;
-export const SCOPE_RULE =
+const SCOPE_MAX = 20;
+const SCOPE_RULE =
   'letters, digits, dots, underscores and hyphens between slashes, each part starting with a letter or digit, at most 1,024 characters';
 // One path segment by the API's own rule for paths.
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** True when the API would refuse `path` as a scope. Slashes and spaces at either end are trimmed first, as the API does. */
-export function badScopePath(path: string): boolean {
+function badScopePath(path: string): boolean {
   const trimmed = path.replace(/^[\s/]+|[\s/]+$/g, '');
   return (
     trimmed === '' ||
@@ -28,20 +28,14 @@ export function badScopePath(path: string): boolean {
 export type BadScope = { bad: string };
 
 /**
- * The scope of the repository holding cwd: its .onebrain.json `scope`. Null when there is no file
- * or it sets no scope (no `scope`, or an empty one). BadScope when it is there but cannot be used:
- * over a megabyte (MAX_TEXT, and then not read), not a JSON object, a `scope` that is not a list of
- * paths, more than 20, or a path the API would refuse. Never throws.
- *
- * The line names the file and may quote a path out of it, and a hook prints it into the agent's
- * context: the repository chose both, so it is cleaned as a memory is (oneLine).
+ * The .onebrain.json `scope` of cwd's repository: null when none or empty, BadScope when unusable
+ * (too big, not an object, not a list of up to 20 API paths). Never throws. The line is cleaned, as
+ * the repository chose the file name and path.
  */
 export function readScope(cwd: string): string[] | null | BadScope {
   const file = join(findRepoRoot(cwd) ?? resolve(cwd), SCOPE_FILE);
   const bad = (what: string): BadScope => ({
-    bad: oneLine(
-      `One Brain: no brief or recall, ${file} is not used: ${what}. Fix its "scope", or set it again with onebrain init --scope <path>.`,
-    ),
+    bad: oneLine(`One Brain: no brief or recall, ${file} is not used: ${what}. Fix its "scope".`),
   });
   let parsed: unknown;
   try {
@@ -76,12 +70,8 @@ export function readScope(cwd: string): string[] | null | BadScope {
 }
 
 /**
- * The scope the brief or recall covers: the --scope flags (`given`), else the repository's
- * .onebrain.json, else [] (the whole workspace). BadScope for a .onebrain.json that cannot be used,
- * after its one line on stderr: the caller then prints no workspace data, never the whole
- * workspace, since the file means to narrow it (D20, task 212). A hook prints the line as its
- * context instead (task 217): a hook's stderr never reaches the agent, which could fix the file.
- * The line is local, never what the server said.
+ * --scope, else .onebrain.json, else the whole workspace. A bad file is BadScope after one line on
+ * stderr, never the whole workspace (D20). A hook prints the line as context, as its stderr never reaches the agent.
  */
 export function scopeFor(
   io: { stderr: (text: string) => void },
@@ -104,19 +94,4 @@ export async function isClosed(folders: string[], home: string): Promise<boolean
   if (statSync(marksFile(home), { throwIfNoEntry: false }) === undefined) return false;
   const { whyPrivate } = await import('./capture/private.ts');
   return folders.some((folder) => (whyPrivate(folder, home)?.mark ?? 'private') !== 'private');
-}
-
-/** Writes the scope into repoRoot's .onebrain.json, keeping the file's other keys. */
-export function writeScope(repoRoot: string, scope: string[]): void {
-  const file = join(repoRoot, SCOPE_FILE);
-  let kept: Record<string, unknown> = {};
-  try {
-    const parsed = JSON.parse(readText(file)) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      kept = parsed as Record<string, unknown>;
-    }
-  } catch {
-    // No file yet, or one that is not JSON: start a new one.
-  }
-  writeFileSync(file, `${JSON.stringify({ ...kept, scope }, null, 2)}\n`);
 }

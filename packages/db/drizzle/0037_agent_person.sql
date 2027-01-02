@@ -1,0 +1,1 @@
+ALTER TABLE "principals" ADD COLUMN "person_principal_id" uuid;

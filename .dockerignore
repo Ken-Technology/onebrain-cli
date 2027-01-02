@@ -1,0 +1,20 @@
+# Names what goes into the image, which anyone can pull: a new file or folder stays out until it is
+# named here.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/api
+!apps/cli
+!apps/worker
+!packages
+# A compose.yml for a deploy to compare its own with, where the checkout has one, and the two jobs an
+# operator runs by hand.
+!deploy/compose.yml
+!deploy/cloud/compose.yml
+!deploy/rebuild-index.ts
+!deploy/run-job.ts
+**/node_modules
+**/.env
+**/test
+**/scripts

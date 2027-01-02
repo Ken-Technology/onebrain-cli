@@ -53,191 +53,44 @@ import type { Span } from './detector.ts';
  * short name (`pw`, `pwd`, `pass`), in a login pair and in a table cell, a number, a path and a
  * file name stay too (`pass: 48`, `pwd: /srv/app-2`, `PASS: app.e2e.ts`). After a name in another
  * language and its verb, a bare word in that language's letters stays (`parola e greșită`). A git commit or object
- * hash (40 lowercase hex characters), a UUID, a date, a URL and the plain parts of a path stay, as
- * in the prompt log's masker (ken-plugins hooks/agent_log/mask.py), whose test for a machine-made
- * string this ports.
+ * hash (40 lowercase hex characters), a UUID, a date, a URL and the plain parts of a path stay.
  *
  * Every search here is linear: each name or command is followed by bounded gaps, and a run is
  * found once from its start. A long run is found by a scan, not a regex: V8's regex engine runs out
  * of stack on a run of a few million characters (a source of one 8 MB token).
  */
 export function findToolOutputSecrets(text: string): Span[] {
+  return secretsIn(text, TOOL_OUTPUT);
+}
+
+/** Adds what one rule finds in a text, or one set of rules. */
+export type Rule = (text: string, add: Add) => void;
+
+/** Each match of `find`, for `on` to judge. */
+export const each =
+  (find: RegExp, on: (match: RegExpExecArray, add: Add, text: string) => void): Rule =>
+  (text, add) => {
+    for (const match of text.matchAll(find)) on(match, add, text);
+  };
+
+/** The value each match of `find` holds, in its first group that has one, where `keep` takes it. */
+export const takes = (find: RegExp, label: string, keep: (value: string) => boolean): Rule =>
+  each(find, (match, add) => addValue(match, 1, label, add, keep));
+
+/** `rules` on a text that holds `word`, and on no other: most texts hold none of a rule's words. */
+export const when =
+  (word: RegExp, ...rules: Rule[]): Rule =>
+  (text, add) => {
+    if (word.test(text)) for (const rule of rules) rule(text, add);
+  };
+
+/** The secrets `rules` find in a text, in the order of the rules. A mask that stands there stays. */
+export function secretsIn(text: string, rules: readonly Rule[]): Span[] {
   const spans: Span[] = [];
-  const add = (start: number, end: number, rule: string) => {
+  const add: Add = (start, end, rule) => {
     if (start < end && !inMask(text, start, end)) spans.push({ start, end, kind: 'secret', rule });
   };
-  if (PASSWORD_WORDS.test(text)) {
-    for (const m of text.matchAll(SSHPASS)) addValue(m, 1, 'sshpass-password', add, password);
-    for (const m of text.matchAll(MYSQL)) addValue(m, 1, 'mysql-password', add, password);
-    for (const m of text.matchAll(LOGIN_FLAG)) addValue(m, 1, 'login-password', add, password);
-    for (const m of text.matchAll(PASS_ARGUMENT)) addValue(m, 1, 'pass-argument', add, password);
-    for (const m of text.matchAll(SAMBA_USER)) addValue(m, 1, 'samba-password', add, password);
-    for (const m of text.matchAll(CHPASSWD)) addValue(m, 1, 'chpasswd-password', add, password);
-    for (const m of text.matchAll(HTPASSWD)) htpasswd(m, add);
-    for (const m of text.matchAll(PASSWORD_FLAG)) {
-      const name = m[1] ?? '';
-      if (plainFlag(name)) continue;
-      addValue(m, 2, 'password-flag', add, /pwd?$/i.test(name) ? shortPassword : wordyPassword);
-    }
-    for (const m of withInner(text, PASSWORD_NAMED, 2)) {
-      if (!NOT_A_PASSWORD_NAME.test(m[1] ?? '')) {
-        addValue(m, 2, 'password-statement', add, wordyPassword);
-      }
-    }
-    for (const m of text.matchAll(PASSWORD_TYPED)) {
-      const keep = /^pwd?$|^pass$/i.test(m[1] ?? '') ? shortPassword : wordyPassword;
-      if (!NOT_A_PASSWORD_NAME.test(m[2] ?? '')) addValue(m, 3, 'password-statement', add, keep);
-    }
-    for (const m of text.matchAll(PASSWORD_YEAR)) {
-      if (!SIZED_TYPE.test(m[1] ?? '')) addValue(m, 1, 'password-statement', add, password);
-    }
-    for (const m of text.matchAll(PASSWORD_SHORT)) {
-      const name = m[1] ?? '';
-      const keep = name === 'PASS' ? passedTest : /^pass$/i.test(name) ? passValue : shortPassword;
-      addValue(m, 2, 'password-statement', add, keep);
-    }
-    for (const m of text.matchAll(PASSWORD_LATER)) {
-      addValue(m, 1, 'password-statement', add, wordyPassword);
-    }
-    for (const m of text.matchAll(NEW_PASSWORD)) {
-      addValue(m, 1, 'password-statement', add, wordyPassword);
-    }
-    for (const m of text.matchAll(USE_AS_PASSWORD)) {
-      addValue(m, 1, 'password-statement', add, wordyPassword);
-    }
-    for (const m of text.matchAll(LOGIN_PAIR)) addValue(m, 1, 'login-pair', add, shortPassword);
-    for (const m of text.matchAll(PASSWORD_CELL)) {
-      if (!firstCell(text, m.index)) continue;
-      const name = m[1] ?? '';
-      const keep = /_pass\W/i.test(m[0])
-        ? variablePass
-        : /^pass$/i.test(name)
-          ? passValue
-          : /^pwd?$/i.test(name)
-            ? shortPassword
-            : wordyPassword;
-      addValue(m, 2, 'password-table', add, keep);
-    }
-    if (text.includes('|')) {
-      passwordColumns(text, add);
-      pipelessColumns(text, add);
-      for (const m of text.matchAll(LOGIN_ROW)) {
-        const at = m.indices?.[1];
-        if (at && firstCell(text, m.index)) cellValue(text, at[0], at[1], add, true);
-      }
-    }
-    for (const m of text.matchAll(PASSWORD_SET)) {
-      addValue(m, 1, 'password-statement', add, setPassword);
-    }
-    for (const m of text.matchAll(PASSWORD_FOR)) {
-      addValue(m, 1, 'password-statement', add, wordyPassword);
-    }
-    for (const m of text.matchAll(SHORT_STATEMENT)) {
-      addValue(m, 1, 'password-statement', add, /^pass/i.test(m[0]) ? passValue : shortPassword);
-    }
-    for (const m of text.matchAll(PASSWORD_BARE)) {
-      addValue(m, 1, 'password-statement', add, typedPassword);
-    }
-    for (const m of text.matchAll(SHORT_FOR)) {
-      addValue(m, 1, 'password-statement', add, shortPassword);
-    }
-    for (const m of text.matchAll(SHORT_LATER)) {
-      addValue(m, 1, 'password-statement', add, shortPassword);
-    }
-    for (const m of text.matchAll(PW_BARE)) {
-      addValue(m, 1, 'password-statement', add, typedPassword);
-    }
-    passwordList(text, add);
-    if (FOREIGN_NAME.test(text)) {
-      for (const m of text.matchAll(FOREIGN_STATEMENT)) {
-        // A word of the language's own letters stays only written bare (the last group); quoted, it is a password.
-        const bare = m[m.length - 1] !== undefined;
-        addValue(m, 1, 'password-statement', add, bare ? foreignPassword : wordyPassword);
-      }
-    }
-  }
-  if (text.includes('://')) {
-    for (const m of text.matchAll(URL_PASSWORD)) addValue(m, 1, 'url-password', add, urlPassword);
-  }
-  if (/bearer/i.test(text)) {
-    for (const m of text.matchAll(BEARER)) addValue(m, 1, 'bearer-token', add, token);
-  }
-  if (/[!=]=/.test(text)) {
-    for (const m of text.matchAll(COMPARED)) addValue(m, 1, 'compared-secret', add, typedPassword);
-  }
-  // DEV-17895: a password fed on stdin, more command-line password flags, and code.
-  if (/stdin|passwd/i.test(text)) {
-    for (const m of text.matchAll(STDIN_PIPE)) addValue(m, 1, 'stdin-password', add, password);
-    for (const m of text.matchAll(STDIN_HERE)) addValue(m, 1, 'stdin-password', add, password);
-  }
-  if (text.includes('<<') && /sudo|stdin/i.test(text)) {
-    for (const m of text.matchAll(HEREDOC)) addValue(m, 1, 'stdin-password', add, password);
-  }
-  if (/ipmitool|zip|7z|ldappasswd|openssl/i.test(text)) {
-    for (const m of text.matchAll(TOOL_PASSWORD)) addValue(m, 1, 'cli-password', add, password);
-    for (const m of text.matchAll(OPENSSL_PASSWD)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/freerdp/i.test(text)) {
-    for (const m of text.matchAll(FREERDP)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/net[ \t]+use/i.test(text)) {
-    for (const m of text.matchAll(NET_USE)) addValue(m, 1, 'cli-password', add, password);
-    for (const m of text.matchAll(NET_USE_FIRST)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/(?:https?|xhs?)[ \t]/i.test(text)) {
-    for (const m of text.matchAll(HTTPIE_AUTH)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/rabbitmqctl/i.test(text)) {
-    for (const m of text.matchAll(RABBITMQ)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/-cli/i.test(text) && /auth/i.test(text)) {
-    for (const m of text.matchAll(REDIS_CLI_AUTH)) addValue(m, 1, 'redis-auth', add, password);
-  }
-  if (/identified/i.test(text)) {
-    for (const m of text.matchAll(IDENTIFIED_BY)) addValue(m, 1, 'sql-password', add, password);
-  }
-  if (/securestring/i.test(text)) {
-    for (const m of text.matchAll(SECURE_STRING)) addValue(m, 1, 'cli-password', add, password);
-    for (const m of text.matchAll(SECURE_PIPE)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/expect/i.test(text) && /send/i.test(text)) {
-    for (const m of text.matchAll(EXPECT_SEND)) addValue(m, 1, 'expect-send', add, password);
-  }
-  // Each command rule runs only on a text that holds its command: most hold none.
-  if (/curl/i.test(text)) {
-    for (const m of text.matchAll(CURL_USER)) addValue(m, 1, 'curl-user', add, password);
-  }
-  if (/sudo/i.test(text)) {
-    for (const m of text.matchAll(SUDO_PIPE)) addValue(m, 1, 'sudo-password', add, password);
-    for (const m of text.matchAll(SUDO_HERE)) addValue(m, 1, 'sudo-password', add, password);
-  }
-  if (/ldap|sqlcmd|bcp|osql|ssh-keygen/i.test(text)) {
-    for (const m of text.matchAll(CLI_PASSWORD)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/mongo/i.test(text)) {
-    for (const m of text.matchAll(MONGO)) addValue(m, 1, 'cli-password', add, notPort);
-  }
-  if (/net[ \t]+user/i.test(text)) {
-    for (const m of text.matchAll(NET_USER)) addValue(m, 1, 'cli-password', add, password);
-  }
-  if (/auth[ \t]/i.test(text)) {
-    for (const m of text.matchAll(REDIS_AUTH)) addValue(m, 1, 'redis-auth', add, wordyPassword);
-  }
-  if (/basic/i.test(text)) {
-    for (const m of text.matchAll(BASIC_AUTH)) addValue(m, 1, 'basic-auth', add, wordyPassword);
-  }
-  if (PGPASS_PORT.test(text)) {
-    for (const m of text.matchAll(PGPASS)) addValue(m, 1, 'pgpass-password', add, password);
-  }
-  if (/cookie|curl/i.test(text)) {
-    for (const m of text.matchAll(COOKIE_HEADER)) {
-      const start = m.indices?.[1]?.[0];
-      if (start !== undefined) add(start, start + (m[1] ?? '').trimEnd().length, 'cookie-header');
-    }
-    for (const m of text.matchAll(COOKIE_FLAG)) addValue(m, 1, 'cookie-flag', add, cookie);
-    for (const m of text.matchAll(CURL_COOKIE)) addValue(m, 1, 'cookie-flag', add, cookie);
-  }
-  for (const [start, end] of randomRuns(text)) add(start, end, 'random-run');
+  for (const rule of rules) rule(text, add);
   return spans;
 }
 
@@ -247,7 +100,7 @@ const MASK_START = '[redacted:';
  * [redacted:secret]` reads as one between a user and a password, and a text that is masked already
  * has to stay as it is: a captured session is masked on the machine, and by the server again.
  */
-export const inMask = (text: string, start: number, end: number) =>
+const inMask = (text: string, start: number, end: number) =>
   text.startsWith(MASK_START, start - MASK_START.length) &&
   start >= MASK_START.length &&
   /^(?:secret|email|phone|card|iban|ssn)\]$/.test(text.slice(start, Math.min(end, start + 8)));
@@ -626,7 +479,7 @@ const PASSWORD_YEAR =
 const SIZED_TYPE =
   /char|string|text|binary|bytes|unicode|column|field|length|random|blob|date|year/i;
 /**
- * The password in a URL (DEV-34294): `postgres://app:x@db/ken`, `redis://:x@cache:6379`, also with a
+ * The password in a URL (DEV-34294): `postgres://app:x@db/app`, `redis://:x@cache:6379`, also with a
  * `/` in it, and in a URL that another one carries (`?next=postgres://...`). With a dot in its host
  * the end of such a URL reads as an email address too, and is masked as one.
  */
@@ -1355,7 +1208,7 @@ function randomRuns(text: string): [number, number][] {
  * Whether [start, end) is the whole string value of a JSON key that names an id (`"id"`,
  * `"parentUuid"`, `"tool_use_id"`, `"call_id"`) or Gemini's `"$rewindTo"`. The session readers
  * find a message, and pair a tool call with its result, by these values (loop/transcript.ts,
- * loop/outcomes.ts): masked, distinct ids would all read `[redacted:secret]`. Only a key in the
+ * loop/own-recall.ts): masked, distinct ids would all read `[redacted:secret]`. Only a key in the
  * record's own JSON counts: in a JSON record's raw text, a key inside a message (`\"id\"`) is
  * escaped, so an id quoted in tool output is masked.
  */
@@ -1465,3 +1318,138 @@ function entropy(s: string): number {
   }
   return sum;
 }
+
+/** The rules of findToolOutputSecrets. Their order is the order of its spans. */
+const TOOL_OUTPUT: readonly Rule[] = [
+  when(
+    PASSWORD_WORDS,
+    takes(SSHPASS, 'sshpass-password', password),
+    takes(MYSQL, 'mysql-password', password),
+    takes(LOGIN_FLAG, 'login-password', password),
+    takes(PASS_ARGUMENT, 'pass-argument', password),
+    takes(SAMBA_USER, 'samba-password', password),
+    takes(CHPASSWD, 'chpasswd-password', password),
+    each(HTPASSWD, htpasswd),
+    each(PASSWORD_FLAG, (m, add) => {
+      const name = m[1] ?? '';
+      if (plainFlag(name)) return;
+      addValue(m, 2, 'password-flag', add, /pwd?$/i.test(name) ? shortPassword : wordyPassword);
+    }),
+    (text, add) => {
+      for (const m of withInner(text, PASSWORD_NAMED, 2)) {
+        if (NOT_A_PASSWORD_NAME.test(m[1] ?? '')) continue;
+        addValue(m, 2, 'password-statement', add, wordyPassword);
+      }
+    },
+    each(PASSWORD_TYPED, (m, add) => {
+      const keep = /^pwd?$|^pass$/i.test(m[1] ?? '') ? shortPassword : wordyPassword;
+      if (!NOT_A_PASSWORD_NAME.test(m[2] ?? '')) addValue(m, 3, 'password-statement', add, keep);
+    }),
+    each(PASSWORD_YEAR, (m, add) => {
+      if (!SIZED_TYPE.test(m[1] ?? '')) addValue(m, 1, 'password-statement', add, password);
+    }),
+    each(PASSWORD_SHORT, (m, add) => {
+      const name = m[1] ?? '';
+      const keep = name === 'PASS' ? passedTest : /^pass$/i.test(name) ? passValue : shortPassword;
+      addValue(m, 2, 'password-statement', add, keep);
+    }),
+    takes(PASSWORD_LATER, 'password-statement', wordyPassword),
+    takes(NEW_PASSWORD, 'password-statement', wordyPassword),
+    takes(USE_AS_PASSWORD, 'password-statement', wordyPassword),
+    takes(LOGIN_PAIR, 'login-pair', shortPassword),
+    each(PASSWORD_CELL, (m, add, text) => {
+      if (!firstCell(text, m.index)) return;
+      const name = m[1] ?? '';
+      const keep = /_pass\W/i.test(m[0])
+        ? variablePass
+        : /^pass$/i.test(name)
+          ? passValue
+          : /^pwd?$/i.test(name)
+            ? shortPassword
+            : wordyPassword;
+      addValue(m, 2, 'password-table', add, keep);
+    }),
+    when(
+      /\|/,
+      passwordColumns,
+      pipelessColumns,
+      each(LOGIN_ROW, (m, add, text) => {
+        const at = m.indices?.[1];
+        if (at && firstCell(text, m.index)) cellValue(text, at[0], at[1], add, true);
+      }),
+    ),
+    takes(PASSWORD_SET, 'password-statement', setPassword),
+    takes(PASSWORD_FOR, 'password-statement', wordyPassword),
+    each(SHORT_STATEMENT, (m, add) => {
+      const keep = /^pass/i.test(m[0]) ? passValue : shortPassword;
+      addValue(m, 1, 'password-statement', add, keep);
+    }),
+    takes(PASSWORD_BARE, 'password-statement', typedPassword),
+    takes(SHORT_FOR, 'password-statement', shortPassword),
+    takes(SHORT_LATER, 'password-statement', shortPassword),
+    takes(PW_BARE, 'password-statement', typedPassword),
+    passwordList,
+    when(
+      FOREIGN_NAME,
+      each(FOREIGN_STATEMENT, (m, add) => {
+        // A word of the language's own letters stays only written bare (the last group); quoted, it is a password.
+        const keep = m[m.length - 1] === undefined ? wordyPassword : foreignPassword;
+        addValue(m, 1, 'password-statement', add, keep);
+      }),
+    ),
+  ),
+  when(/:\/\//, takes(URL_PASSWORD, 'url-password', urlPassword)),
+  when(/bearer/i, takes(BEARER, 'bearer-token', token)),
+  when(/[!=]=/, takes(COMPARED, 'compared-secret', typedPassword)),
+  when(
+    /stdin|passwd/i,
+    takes(STDIN_PIPE, 'stdin-password', password),
+    takes(STDIN_HERE, 'stdin-password', password),
+  ),
+  when(/<</, when(/sudo|stdin/i, takes(HEREDOC, 'stdin-password', password))),
+  when(
+    /ipmitool|zip|7z|ldappasswd|openssl/i,
+    takes(TOOL_PASSWORD, 'cli-password', password),
+    takes(OPENSSL_PASSWD, 'cli-password', password),
+  ),
+  when(/freerdp/i, takes(FREERDP, 'cli-password', password)),
+  when(
+    /net[ \t]+use/i,
+    takes(NET_USE, 'cli-password', password),
+    takes(NET_USE_FIRST, 'cli-password', password),
+  ),
+  when(/(?:https?|xhs?)[ \t]/i, takes(HTTPIE_AUTH, 'cli-password', password)),
+  when(/rabbitmqctl/i, takes(RABBITMQ, 'cli-password', password)),
+  when(/-cli/i, when(/auth/i, takes(REDIS_CLI_AUTH, 'redis-auth', password))),
+  when(/identified/i, takes(IDENTIFIED_BY, 'sql-password', password)),
+  when(
+    /securestring/i,
+    takes(SECURE_STRING, 'cli-password', password),
+    takes(SECURE_PIPE, 'cli-password', password),
+  ),
+  when(/expect/i, when(/send/i, takes(EXPECT_SEND, 'expect-send', password))),
+  when(/curl/i, takes(CURL_USER, 'curl-user', password)),
+  when(
+    /sudo/i,
+    takes(SUDO_PIPE, 'sudo-password', password),
+    takes(SUDO_HERE, 'sudo-password', password),
+  ),
+  when(/ldap|sqlcmd|bcp|osql|ssh-keygen/i, takes(CLI_PASSWORD, 'cli-password', password)),
+  when(/mongo/i, takes(MONGO, 'cli-password', notPort)),
+  when(/net[ \t]+user/i, takes(NET_USER, 'cli-password', password)),
+  when(/auth[ \t]/i, takes(REDIS_AUTH, 'redis-auth', wordyPassword)),
+  when(/basic/i, takes(BASIC_AUTH, 'basic-auth', wordyPassword)),
+  when(PGPASS_PORT, takes(PGPASS, 'pgpass-password', password)),
+  when(
+    /cookie|curl/i,
+    each(COOKIE_HEADER, (m, add) => {
+      const start = m.indices?.[1]?.[0];
+      if (start !== undefined) add(start, start + (m[1] ?? '').trimEnd().length, 'cookie-header');
+    }),
+    takes(COOKIE_FLAG, 'cookie-flag', cookie),
+    takes(CURL_COOKIE, 'cookie-flag', cookie),
+  ),
+  (text, add) => {
+    for (const [start, end] of randomRuns(text)) add(start, end, 'random-run');
+  },
+];

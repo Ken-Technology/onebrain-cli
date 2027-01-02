@@ -79,10 +79,7 @@ With --id it goes on with a sign-in that has begun: it shows it, types into it o
     return told(answer);
   },
 };
-/**
- * What a file holds. A code or a password is never a word of the command: every program on this
- * machine can read a command line. So what stands there is a path, and it is not said back either.
- */
+/** A code or password is read from a file, never a command word, which every program can see. */
 function fromFile(io: Given['io'], path: string): string {
   try {
     return readFileSync(resolve(io.cwd, path), 'utf8');

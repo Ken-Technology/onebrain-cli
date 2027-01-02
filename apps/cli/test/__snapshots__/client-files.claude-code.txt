@@ -1,0 +1,32 @@
+none + installCaptureHooks: "~/.claude/settings.json" | .claude/settings.json=74f3daa41b1d
+none + installContextHooks: {"file":"~/.claude/settings.json","prompt":true} | .claude/settings.json=037d7ac8459d
+none + installMessageHooks: "~/.claude/settings.json" | .claude/settings.json=e0ec04f30f4e
+none + removeCaptureHooks: []
+none + installedHook: null
+none + registerStdioMcp: "~/.claude.json" | .claude.json=9e39dd45c174
+none + mcpUrl: null
+none + everything: ["\"~/.claude/settings.json\"","{\"file\":\"~/.claude/settings.json\",\"prompt\":true}","\"~/.claude/settings.json\"","[\"~/.claude/settings.json\"]","null","\"~/.claude.json\"","null"] | .claude.json=9e39dd45c174 | .claude/settings.json=a51194f5e2c1
+theirs + installCaptureHooks: "~/.claude/settings.json" | .claude/settings.json=54edb5000fb7 | .claude/settings.json.onebrain-backup=dfd834879604
+theirs + installContextHooks: {"file":"~/.claude/settings.json","prompt":true} | .claude/settings.json=57d8a4fc1213 | .claude/settings.json.onebrain-backup=dfd834879604
+theirs + installMessageHooks: "~/.claude/settings.json" | .claude/settings.json=72c42af8d382 | .claude/settings.json.onebrain-backup=dfd834879604
+theirs + removeCaptureHooks: []
+theirs + installedHook: null
+theirs + registerStdioMcp: "~/.claude.json" | .claude.json=625fb79ea84f | .claude.json.onebrain-backup=ab1bc01b54d1
+theirs + mcpUrl: "https://one.example/mcp"
+theirs + everything: ["\"~/.claude/settings.json\"","{\"file\":\"~/.claude/settings.json\",\"prompt\":true}","\"~/.claude/settings.json\"","[\"~/.claude/settings.json\"]","null","\"~/.claude.json\"","null"] | .claude.json=625fb79ea84f | .claude.json.onebrain-backup=ab1bc01b54d1 | .claude/settings.json=b2ecd5f72e1c | .claude/settings.json.onebrain-backup=dfd834879604
+older + installCaptureHooks: "~/.claude/settings.json" | .claude/settings.json=5f1d6d0e01a2 | .claude/settings.json.onebrain-backup=af9669ec6bfe
+older + installContextHooks: {"file":"~/.claude/settings.json","prompt":true} | .claude/settings.json=75d2caed4d4d | .claude/settings.json.onebrain-backup=af9669ec6bfe
+older + installMessageHooks: "~/.claude/settings.json" | .claude/settings.json.onebrain-backup=af9669ec6bfe
+older + removeCaptureHooks: ["~/.claude/settings.json"] | .claude/settings.json=e4a13dc94c99 | .claude/settings.json.onebrain-backup=af9669ec6bfe
+older + installedHook: "'/old/node' '/old/cli.js' init hook claude-code"
+older + registerStdioMcp: "~/.claude.json" | .claude.json=625fb79ea84f | .claude.json.onebrain-backup=ab1bc01b54d1
+older + mcpUrl: "https://one.example/mcp"
+older + everything: ["\"~/.claude/settings.json\"","{\"file\":\"~/.claude/settings.json\",\"prompt\":true}","\"~/.claude/settings.json\"","[\"~/.claude/settings.json\"]","null","\"~/.claude.json\"","null"] | .claude.json=625fb79ea84f | .claude.json.onebrain-backup=ab1bc01b54d1 | .claude/settings.json=b2ecd5f72e1c | .claude/settings.json.onebrain-backup=af9669ec6bfe
+odd + installCaptureHooks: "~/.claude/settings.json" | .claude/settings.json=1881659b3a9f | .claude/settings.json.onebrain-backup=6f77832ec4e9
+odd + installContextHooks: {"file":"~/.claude/settings.json","prompt":true} | .claude/settings.json=1ebdb42f7e5a | .claude/settings.json.onebrain-backup=6f77832ec4e9
+odd + installMessageHooks: threw Cannot read properties of null (reading 'hooks')
+odd + removeCaptureHooks: []
+odd + installedHook: null
+odd + registerStdioMcp: "~/.claude.json" | .claude.json=645e4782b353 | .claude.json.onebrain-backup=6f77832ec4e9
+odd + mcpUrl: null
+odd + everything: ["\"~/.claude/settings.json\"","{\"file\":\"~/.claude/settings.json\",\"prompt\":true}","threw Cannot read properties of null (reading 'hooks')","[\"~/.claude/settings.json\"]","null","\"~/.claude.json\"","null"] | .claude.json=645e4782b353 | .claude.json.onebrain-backup=6f77832ec4e9 | .claude/settings.json=e0dc293bc0ca | .claude/settings.json.onebrain-backup=6f77832ec4e9

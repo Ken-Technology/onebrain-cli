@@ -34,7 +34,7 @@ const FLAGS = {
 };
 /**
  * What <to> can be. An address is k7f2, k7f2.1 for a sub-agent, or the fixed address of an agent,
- * such as grok-bot, which has a dash or more than 6 characters: so none is the word log.
+ * such as help-bot, which has a dash or more than 6 characters: so none is the word log.
  */
 const isTo = (word: string, address = ANY_ADDRESS) =>
   word === 'orchestrator' || word === 'sub-agents' || address.test(word);
@@ -349,7 +349,7 @@ export default {
     '',
     USAGE,
     '',
-    '<to> is an address such as k7f2 or grok-bot, orchestrator or sub-agents. The sender is the session the',
+    '<to> is an address such as k7f2 or help-bot, orchestrator or sub-agents. The sender is the session the',
     'command runs in; a sub-agent passes its own address with --from. An agent never reads what comes',
     'from here as the words of its orchestrator: the tool message is for that.',
     '',

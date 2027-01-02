@@ -37,22 +37,19 @@ import type { Target } from './target.ts';
  * | had no word of it, from before its time   | stays here, as anything from before a connection         |
  */
 
-/** The script's tools that the CLI captures too. It also sends Grok sessions. */
+/** The script's tools that the CLI captures too. */
 const CLIENTS: Record<string, string> = {
   claude: 'claude-code',
   'claude-code': 'claude-code',
   codex: 'codex',
 };
-/**
- * One that was sent whole and rested for longer is not taken over: few of those go on. Of one that does,
- * what it says from now on goes, as of any session from before a connection.
- */
+/** A session sent whole and at rest for longer is not taken over: few go on. */
 const RECENT_DAYS = 45;
 const RECENT_MS = RECENT_DAYS * 24 * 60 * 60 * 1000;
 /** Where a transcript says which directory its session ran in. */
 const START_BYTES = 1024 * 1024;
 
-/** What the script notes of a file (SCHEMA in bin/onebrain-capture). */
+/** What the script notes of a file, by its own schema. */
 type Row = {
   path: string;
   tool: string;
@@ -71,8 +68,8 @@ type Row = {
 const TAIL_BYTES = 256;
 
 /**
- * There is something of the script, but it cannot be read now: a run holds the file, or one that was
- * killed left it half written. Not the same as nothing: who captures all the same sends all twice.
+ * The script's state is there but cannot be read now (a run holds it, or a killed one left it half
+ * written). Not the same as nothing: capturing all the same would send all twice.
  */
 export class ScriptStateUnreadable extends Error {
   code = 'script_state_unreadable';
@@ -109,13 +106,10 @@ export type Adopted = {
 };
 
 /**
- * Takes over what the script sent, and answers what that was. Null: it left no state here, or that was done
- * and it did not run since. It throws ScriptStateUnreadable, and may be called again, when there is one
- * that cannot be read now.
- *
- * Before it: mark each of `scriptExcludedDirs` with `onebrain private --never`. A session from there
- * is taken over as sent up to its end, and only that mark holds back what it says later. And stop the
- * script: what it sends after this is not seen.
+ * Takes over what the script sent. Null: it left no state, or that was done and it did not run
+ * since. Throws ScriptStateUnreadable, and may be called again. First mark each of
+ * `scriptExcludedDirs` with --never (only that mark holds back what such a session says later), and
+ * stop the script.
  */
 export function adoptScriptState(home: string, team?: Team): Adopted | null {
   const marker = join(configDir(home), 'script-adopted.json');
@@ -194,10 +188,7 @@ function takeRows(
   found.waiting = waiting.size;
 }
 
-/**
- * Notes where a session goes on, and answers whether that is news. One that a hook noted before stays its,
- * and as private as it was: only what the script had sent of it does not go again.
- */
+/** A session a hook noted stays as it was: only what the script sent of it does not go again. */
 function goOn(home: string, state: SessionState): boolean {
   if (addSession(home, state)) return true;
   const { target, connection, offset, parts, version, firstLine, sentAt } = state;
@@ -228,10 +219,7 @@ const isScripts = (home: string, paths: string[]) =>
     /^\.(claude(-[^/]+)?\/projects|codex)\//.test(relative(home, path).replaceAll('\\', '/')),
   );
 
-/**
- * The directories whose sessions the script never sends, as they were written and by their real
- * path. It throws ScriptStateUnreadable when the script's settings cannot be read.
- */
+/** The folders the script never sends, as written and by real path. Throws ScriptStateUnreadable. */
 export function scriptExcludedDirs(home: string): string[] {
   return excludedIn(readSettings(home));
 }
@@ -299,10 +287,7 @@ type Script = {
   liveSince: number;
 };
 
-/**
- * All the script knows, in one short read that waits for a write of the script to end. Null: there is no
- * file, or it is not the script's.
- */
+/** All the script knows, in one short read. Null: no file, or not the script's. */
 function readScript(home: string, settings: Map<string, string>): Script | null {
   try {
     const file = stateFileOf(home, settings);
@@ -338,10 +323,7 @@ function loadSqlite() {
   }
 }
 
-/**
- * What the CLI has to know to go on with a session, or null when it is not one to take over. `row`: what the
- * script noted of this file, and `all` of its session.
- */
+/** What to go on with, or null. `row`: the script's note of this file, `all` of its session. */
 function stateOf(
   path: string,
   { tool, ref }: Pick<Row, 'tool' | 'ref'>,
@@ -395,9 +377,8 @@ function stateOf(
 }
 
 /**
- * The row of a session that says how far the text of this file went up, by the script's own rule: with the
- * same first line, and the same bytes before where it stopped. A session goes on under another path once
- * Codex archives it, or under another account: a file that such a longer one starts with went up whole.
+ * The row that says how far this file's text went up, by the script's rule: same first line and
+ * same bytes before where it stopped. A file a longer one starts with went up whole.
  */
 function furthest(path: string, size: number, all: Row[]): Row | null {
   const some = all.filter((row) => row.sent > 0);
@@ -421,8 +402,8 @@ function furthest(path: string, size: number, all: Row[]): Row | null {
 }
 
 /**
- * Whether a session ran in one of `dirs`, or below one, as the script tells it: by the name of the folder
- * Claude Code keeps it in, or by a directory that the start of its transcript names, or of a subagent's.
+ * Whether a session ran in or below one of `dirs`, as the script tells: by the Claude Code folder
+ * name, or by a folder the transcript (or a subagent's) names.
  */
 function ranIn(path: string, dirs: string[]): boolean {
   if (dirs.length === 0) return false;
@@ -438,9 +419,8 @@ function ranIn(path: string, dirs: string[]): boolean {
 }
 
 /**
- * Each real folder of Claude Code transcripts, and what Claude Code calls it. The script notes
- * real paths, but a hook gets the path through the account's folder, whose `projects` may be a
- * link, and a session's state is found by that path.
+ * Each real folder of Claude Code transcripts with its names: the script notes real paths, but a
+ * hook gets the path through the account's folder, whose `projects` may be a link.
  */
 function projectFolders(home: string): Map<string, string> {
   const folders = new Map<string, string>();

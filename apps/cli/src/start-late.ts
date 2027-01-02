@@ -5,34 +5,17 @@ import { configDir, ensureConfigDir, readText } from './config.ts';
 import { BY_RULE } from './hook.ts';
 import { bareUrl } from './sign-in.ts';
 
-// A server that takes a connection and never answers held every session that started on the machine for 45
-// seconds: the hello and the tools for 3 each before the saved copy answered, and the resources for four
-// times 10, as Claude Code asks again (DEV-35560). Its brief waited 3 seconds beside them. So
-// `onebrain mcp` notes that a start got no answer in its 3 seconds, and the starts after it on this
-// machine give the server a short time instead of all of it.
-//
-// They still ask, each time, and the first answer of the server to any `onebrain mcp` ends the note: a
-// server that is back is found by the first start after that, and one that answers in the short time gives
-// that start its answer as if nothing had been noted.
-//
-// A server that is slow is not noted: it answers most of what it is asked, and one request that takes over
-// 3 seconds says little. So nothing is noted when the server was heard after that request was sent, by the
-// process itself or by another: the answer that ends a note leaves its time in the file, and so does each
-// answer that took longer than a noted server gets.
-//
-// Only `onebrain mcp` writes the note and ends it. What it asks at a start is the least the server has to
-// answer: a brief that takes long says nothing about that, and one that comes does not say that `/mcp`
-// answers. A slow one only leaves its time, for the hello that waits beside it.
+// A server that never answers held every session start 45 s (DEV-35560). So `onebrain mcp` notes a
+// start that got no answer in 3 s, and later starts give a shorter time. They still ask, and the
+// first answer ends the note. Slow is not noted: nothing is noted if the server was heard since the
+// request was sent. Only `onebrain mcp`
+// writes and ends it: what it asks at a start is the least a server has to answer.
 
 type Where = Pick<Io, 'env' | 'home'>;
 
 /** disconnect deletes capture-* */
 const FILE = 'capture-start.late.json';
-/**
- * What a request of `onebrain mcp` gets before the saved copy answers it, when its server is noted to give
- * starts no answer. It goes on for the rest of its time with nobody waiting: its answer ends the note. A
- * server that is well answers in half of this, a new connection and its TLS included.
- */
+/** Time before the saved copy answers on a noted server; the request goes on and ends the note. */
 export const NOTED_LIMIT_MS = 300;
 /** How long the note counts, in ms. Each start that gets no answer writes it anew. */
 export const LATE_COUNTS_MS = 2 * 60_000;
@@ -81,11 +64,7 @@ function write({ home }: Where, server: string, heard: boolean): void {
   }
 }
 
-/**
- * Notes that the server at `url` gave a start no answer to what it asked `ms` ago. Not when another
- * process heard it since: one that is slow answers most of what it is asked, and what was asked while it
- * hung runs out of time after it is back.
- */
+/** Notes that a start got no answer, unless another process heard the server since. */
 export function noteNoAnswer(where: Where, url: string, ms: number): void {
   if (waitsAlways(where)) return;
   const server = bareUrl(new URL(url).href);
@@ -94,9 +73,7 @@ export function noteNoAnswer(where: Where, url: string, ms: number): void {
 }
 
 /**
- * The server that `asked` went to answered after `ms`, whatever it said: it is not noted any more. One that
- * is slower than a noted server may be leaves word of it, noted or not, for the start that waits beside
- * this one. A faster one needs none: a note would take nothing from its starts.
+ * The server answered: the note ends. A slow answer leaves its time for a start waiting beside it.
  */
 export function noteAnswer(where: Where, asked: string, ms: number): void {
   if (waitsAlways(where)) return;

@@ -1,6 +1,6 @@
 // Loaded before every test file (root vitest.config.ts, setupFiles), whatever it tests: others than the
-// CLI's start the command too. A test that forgot to name a home ran a real sender with the key of
-// whoever ran the tests, for 12 minutes (DEV-34294). So each file has a made-up home, and none of the
+// CLI's start the command too. A test that names no home would run a real sender with the key of
+// whoever runs the tests (DEV-34294). So each file has a made-up home, and none of the
 // variables that name a server, a key or a client's own folder. Every process a test starts with this
 // environment gets the same. The run's folder (temp-run.ts) holds the homes and goes with them.
 import { mkdtempSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { inject } from 'vitest';
 
 /** What the tests themselves are told by. Every other ONEBRAIN_* is the command's or a server's. */
 const TESTS_OWN =
-  /^ONEBRAIN_(ACCEPTANCE_.*|CLI_TEST_.*|EXPECT_NO_SUPERUSER|KEK_FILE|LOCAL_DB_PASSWORD|LOCK_RACER_EXE|REAL_MODEL_TEST|TEST_TEMPLATE|TEST_TEMPLATE_MARK)$/;
+  /^ONEBRAIN_(ACCEPTANCE_.*|CLI_TEST_.*|EXPECT_NO_SUPERUSER|KEK_FILE|LOCAL_DB_(PASSWORD|PORT)|LOCK_RACER_EXE|REAL_MODEL_TEST|TEST_TEMPLATE|TEST_TEMPLATE_MARK)$/;
 
 // Tools that tests run find what they keep in the real home by these, and no key of One Brain is there:
 // without them docker does not find its server on a Mac, and corepack downloads pnpm for each file.

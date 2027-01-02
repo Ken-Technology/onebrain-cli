@@ -44,11 +44,10 @@ import { readTail, saidSince } from './tail.ts';
 import { isAlone, liveFile, sessionFile, type Target, targetOf } from './target.ts';
 
 /**
- * A connection: this server, this workspace and this person. What stands in a session's file before it
- * begins was not said to that team, and never goes to it. So at the beginning the length of each session
- * file is noted, and sending starts there. When the connection is over, their length is noted again: what
- * was said up to there may still go once the same person is back, and what stands between that and the new
- * beginning never does.
+ * A connection: this server, this workspace and this person. What a session file holds before it
+ * begins was not said to that team and never goes to it: at the beginning each file's length is
+ * noted, and at the end again, so that what was said up to then may still go once the same person
+ * is back.
  *
  * How a machine gets one:
  *
@@ -57,29 +56,24 @@ import { isAlone, liveFile, sessionFile, type Target, targetOf } from './target.
  * | onebrain connect            | before the hooks go in        | the key's person            |
  * | onebrain login              | at once                       | the person, and the         |
  * | onebrain workspace use      | at once                       |   workspace that this saves |
- * | onebrain init, capture on   | before the hooks go in        | who is signed in then       |
+ * | onebrain capture on         | before the hooks go in        | who is signed in then       |
  * | a key in the environment    | with its first hook           | that key alone              |
  * | a key file a script put     | with its first hook           | the key's person            |
  *
- * The first hook is the one at the start of a session where a client has one, also when that prints the brief,
- * else that of a prompt (early.ts), else the one that sends. It has no time to look at every file: it notes how
- * long that of its own session is, and the sender does the rest before it sends anything (start.ts). So of the
- * other sessions what was said until then stays here too. A command that needs the connection before that does
- * the same (begin, finish), but for onebrain capture on: of the session a hook noted, too, all that was said
- * before it stays here, as it says.
+ * The first hook has no time to look at every file: it notes the length of its own session, and the
+ * sender does the rest before it sends (start.ts). A command that needs the connection earlier does
+ * the same (begin, finish); capture on also holds all a noted session said before it.
  *
- * And what waited before it:
+ * What waited before it:
  *
- * - The sign-in before was of the same person and workspace: it is one connection, and all goes on, also
- *   with another key (goOver). It was of others, or the server had refused it: that one ends, and this one
- *   begins anew. Nobody can say whose it was: the same, and connect says so first (whose.ts).
- * - An older version of this command captured for this sign-in: no beginning, all goes on (keepOlder).
- * - The script onebrain-capture did, for the same workspace: each session goes on where the script stopped
- *   (from-script.ts), and the rest begins anew.
- * - It was another key of an environment, and init or capture on sets the hooks up for this one: that one
- *   ends (otherKeys), and goes on where it was when it is set up again.
- * - Two sign-ins are good at once, as in two shells: what a session says is of the one whose hook noted it
- *   last (holdBack), from that hook on, also one that only prints (early.ts).
+ * - Same person and workspace: one connection, all goes on (goOver). Others, or a refused sign-in:
+ *   that one ends and this one begins anew; connect says first whose it was (whose.ts).
+ * - An older version of this command captured for this sign-in: all goes on (keepOlder).
+ * - The onebrain-capture script did: each session goes on where it stopped (from-script.ts).
+ * - Another environment key, when capture on sets the hooks up for this one: it ends
+ *   (otherKeys), and goes on where it was when set up again.
+ * - Two sign-ins good at once, as in two shells: what a session says is of whose hook noted it last
+ *   (holdBack).
  */
 
 /** The folders above the session files of each client, and what is a session file there. */
@@ -170,8 +164,8 @@ const hold = (files: Connection['files'], path: string, held: Held) => {
 };
 
 /**
- * Reads what is kept of a connection. A file that is damaged is set aside: nobody can tell any more what
- * it held back, so nothing counts as said over it.
+ * Reads what is kept of a connection. A damaged file is set aside: what it held back is unknown, so
+ * nothing counts as said over it.
  */
 function read(file: string, damaged: string[]): Connection | null {
   try {
@@ -204,8 +198,8 @@ export const writtenAnew = (home: string, connection: string, path: string, size
   change(home, connection, (is) => holdUpTo(is, path, size));
 
 /**
- * These sessions go on where another capture for the same team stopped. Each stays known to the connection,
- * with nothing held: one it does not know came to this machine later (pastHeld in sync.ts).
+ * These sessions go on where another capture for the same team stopped. Each stays known with
+ * nothing held: an unknown one came to this machine later (pastHeld in sync.ts).
  */
 export const openSessions = (home: string, connection: string, sessions: Iterable<string>) =>
   change(home, connection, ({ files }) => {
@@ -213,10 +207,8 @@ export const openSessions = (home: string, connection: string, sessions: Iterabl
   });
 
 /**
- * A hook notes a session under this sign-in that it noted under another one before, which is good too: what
- * the session says by now was said to that one. `start`: the session's file, where the hook is at a start
- * of it and all in it is from before. Then the other one may be over too, while this one went on. And it may
- * be a session that no hook noted, where another sign-in may have said it (hasOthers).
+ * A hook notes a session that another sign-in, also good, had noted: what it says by now was said
+ * to that one. `start`: the file, where the hook is at its start and all in it is from before.
  */
 export function holdBack(
   home: string,
@@ -237,9 +229,8 @@ export function holdBack(
 }
 
 /**
- * The name a session file is noted under. Two config folders may share a folder of sessions by a link, and
- * the hooks of each name the file by their own: noted twice, the sender of the key before would go on with
- * what is said under the next one.
+ * The name a session file is noted under. Config folders may share sessions by a link: noted twice,
+ * the previous key's sender would go on with what is said under the next one.
  */
 export function notedAs(
   { home, env }: Pick<Io, 'home' | 'env'>,
@@ -259,10 +250,7 @@ export function notedAs(
   return [real, ...others].find(isIt) ?? path;
 }
 
-/**
- * What a session file gained since `from` is held too: at a hook of a sign-in whose last hook, or what it
- * took up again of the session, ended there, in a home where another sign-in may have said it meanwhile.
- */
+/** Also holds what a file gained since `from`, where another sign-in may have said it meanwhile. */
 export const holdSince = (home: string, connection: string, path: string, from: number) =>
   change(home, connection, ({ files }) => {
     const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
@@ -271,8 +259,8 @@ export const holdSince = (home: string, connection: string, path: string, from: 
   });
 
 /**
- * Up to where a session is from before the hook that noted it. All of it, when that fits its file no more: as
- * the file is now, and not as a list has it, which may be older than the note.
+ * Up to where a session is from before the hook that noted it; all of it when that no longer fits
+ * the file as it is now.
  */
 function endOfOlder({ client, path, size, last }: Start): number {
   const now = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
@@ -295,8 +283,8 @@ export function takeStarts(home: string, target: Pick<Target, 'id' | 'connection
   if (!connection || !existsSync(liveFile(home, connection))) return;
   const starts = startsOf(home, target);
   if (starts.length === 0) return;
-  // One under the name that its key had until the server said whose it is: that person's had begun before, so
-  // only what was said to others is held.
+  // One noted under the key's temporary name was that person's, begun before: only what was said to
+  // others is held.
   const held = starts.filter(
     (one) => one.connection === connection || (one.other && one.other !== connection),
   );
@@ -335,9 +323,8 @@ function rootOf(home: string, path: string): string {
 }
 
 /**
- * Whether a shell of another sign-in that is good here now may go on with a session file: that one noted a
- * session in the same folder of a client (`~/.claude`, or the one its projects are linked to). Accounts that
- * each have a config folder of their own never meet in a file, and send as a home with one sign-in does.
+ * Whether a shell of another live sign-in may go on with a session file: it noted a session in the
+ * same client folder. Accounts with config folders of their own never meet in a file.
  */
 export function sharedWith(
   home: string,
@@ -370,10 +357,8 @@ const isOfNobody = (home: string, { target, connection }: SessionState) =>
   !existsSync(join(configDir(home), `capture-${target}.config.json`));
 
 /**
- * Until when an older version of this command captured for a sign-in, or null when none did.
- *
- * npm's 0.2.1 kept no note of a session: each went up whole when it ended. So all that was said since it was
- * set up counts, and that is told by the oldest file it left. This version makes its own folder first.
+ * Until when an older version captured for a sign-in, or null. npm's 0.2.1 kept no note of a
+ * session, so the oldest file it left tells; this version makes its own folder first.
  */
 function olderUntil(home: string, env: Io['env'], target: Target, all: SessionState[]) {
   const own = all.filter((state) => isOlder(state, target));
@@ -416,9 +401,8 @@ function saidAfter(path: string, time: number): number {
 }
 
 /**
- * An older version of this command captured for a sign-in and noted no beginning: it goes on, each session
- * where its own state says it was. Of one it noted nothing of, what was said since it last ran goes. Does
- * nothing where a beginning is noted. `was`: what that version called the sign-in.
+ * An older version noted no beginning: its sessions go on where their state says, and of one it
+ * noted nothing of, what was said since it last ran goes. `was`: what it called the sign-in.
  */
 export function keepOlder(home: string, env: Io['env'], target: Target, was = target): void {
   const { connection } = target;
@@ -465,8 +449,8 @@ export type Begun = {
 };
 
 /**
- * Begins the connection of `target`, unless it has begun: then null. `fromNow`: also what a session said since
- * a hook noted it stays here, as onebrain capture on says that nothing said before now is sent.
+ * Begins the connection of `target`; null when it has begun. `fromNow`: also what a session said
+ * since a hook noted it stays here (capture on).
  */
 export function begin(home: string, env: Io['env'], target: Target, fromNow = false): Begun | null {
   const { connection } = target;
@@ -516,9 +500,8 @@ export function begin(home: string, env: Io['env'], target: Target, fromNow = fa
   dropStarts(home, starts);
   rmSync(over, { force: true });
   /**
-   * Takes a session up again for what was left of it. Not one that another sign-in, which is good too, sends
-   * now. And of one that another sign-in noted since, which is over, only that rest: what the session says
-   * next is of whose hook notes it next, as a shell may still hold the other key.
+   * Not one that another live sign-in sends now. Of one that an ended sign-in noted since, only
+   * that rest: what comes next is of whose hook notes it next.
    */
   const takeUp = (path: string, at: number, end: number) => {
     const id = readSession(home, path)?.connection ?? connection;
@@ -550,8 +533,8 @@ export function beginHere(io: Here, fromNow = false): Begun | null {
 }
 
 /**
- * The connections of other keys that an environment had, which end when a person sets the hooks up for the one
- * it has now (beginInstead in stop.ts). What this machine itself is signed in with stays beside it.
+ * Connections of an environment's other keys, which end when the hooks are set up for this one.
+ * This machine's own stays.
  */
 export function otherKeys(io: Here): string[] {
   const own = [targetOf(io), targetOf({ env: {}, home: io.home })].map(
@@ -561,8 +544,7 @@ export function otherKeys(io: Here): string[] {
 }
 
 /**
- * Before the hooks of this version go in: from then on they do not tell an older setup any more, though
- * nobody may be signed in yet.
+ * Before the hooks of this version go in: from then on they do not tell an older setup any more.
  */
 export function noteSetUp({ home, env }: Here): void {
   if (hookedFolders(home, env).length > 0) return;
@@ -582,10 +564,9 @@ function finish(home: string, env: Io['env'], of: Target | { connection: string 
 }
 
 /**
- * The connection is over. `refused`: the server does not take its sign-in any more. Then a session file
- * counts as long as it was when the server last took it (SessionState.good), as what was said between that
- * and the refusal may be from after the end. Where nobody here saw the refusal, nothing more goes. Answers
- * of the files that were damaged and set aside: then nothing more goes either.
+ * Ends the connection. `refused`: a file counts only as long as when the server last took the
+ * sign-in (SessionState.good); where nobody here saw the refusal, nothing more goes. Answers the
+ * damaged files that were set aside; then nothing goes either.
  */
 export function end(
   home: string,
@@ -641,10 +622,7 @@ export function end(
   return damaged;
 }
 
-/**
- * What a sign-in goes by here, and what its sessions are noted under: a setup script may write the file of a
- * key once more, and whose it is was known until then.
- */
+/** The connection names a sign-in goes by here: a setup script may rewrite a key file. */
 export const namesOf = (home: string, { id, connection }: Target): string[] => [
   ...new Set(
     [
@@ -655,8 +633,8 @@ export const namesOf = (home: string, { id, connection }: Target): string[] => [
 ];
 
 /**
- * From one sign-in to the next. Of the same person and workspace it is one connection, and all goes on: then
- * true. Else, and where the server had refused the one before, that one ends.
+ * From one sign-in to the next: same person and workspace goes on (true); else, or when refused,
+ * the one before ends.
  */
 export function goOver(
   { home, env }: Here,
@@ -686,10 +664,7 @@ export function moveOn(io: Here, before: Target, refused = false): void {
 /** How long the server may take to say whether it takes the sign-in again. */
 const ASK_MS = 10_000;
 
-/**
- * What the server refused this sign-in with, while it does. With no answer that is still so. `target`: the
- * id of the sign-in's target, from a caller that read it just now.
- */
+/** The code the server refuses this sign-in with; with no answer, the last one noted. */
 export const isRefused = (io: Io, now?: number, target?: string): Promise<string | null> =>
   within(ASK_MS, (fetch, signal) => {
     const client = () => io.client({ needWorkspace: false, fetch, signal, retryBusy: false });
@@ -697,8 +672,8 @@ export const isRefused = (io: Io, now?: number, target?: string): Promise<string
   }).catch(() => readRefusal(io.home, targetOf(io).id)?.stopped ?? null);
 
 /**
- * Every connection of this machine is over: no hook notes what comes. `device`: that of its own key, which
- * an older version of this command may have made without noting it.
+ * Ends every connection of this machine. `device`: of its own key, which an older version may not
+ * have noted.
  */
 export function endAll(
   home: string,
@@ -735,8 +710,8 @@ export function goOnAs(home: string, before: Target, next: Target): void {
 }
 
 /**
- * The person of a key is known now, which `save` notes: what was kept under the name it had until then goes
- * on under theirs. First there, so that no hook finds neither.
+ * The key's person is known now (`save` notes it): the connection moves to their name, first there
+ * so that no hook finds neither.
  */
 export function rename(home: string, from: string, to: string, save: () => void): void {
   const [old, own] = [liveFile(home, from), liveFile(home, to)];

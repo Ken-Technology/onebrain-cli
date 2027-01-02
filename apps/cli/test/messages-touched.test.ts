@@ -156,8 +156,8 @@ describe.skipIf(process.platform === 'win32')('a file that an agent changed', ()
     await vi.waitUntil(() => !readdirSync(dir).some((name) => name.startsWith('touched')));
   });
 
-  // DEV-35730: ken-backend's config was 844 KB, of which 256 KB were read. A session there had no
-  // repository, and no file it changed was told.
+  // DEV-35730: after thousands of branches a repository's config is over the 256 KB that were read of
+  // it. A session there had no repository, and no file it changed was told.
   it('is told from a repository whose git config is 1 MB, and so is the repository of its session', async () => {
     const [{ root }, { root: shut }] = [repository('main'), repository('main')];
     const branches = Array.from(

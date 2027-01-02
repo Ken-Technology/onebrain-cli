@@ -1,0 +1,2 @@
+ALTER TABLE "memory_evidence" ADD COLUMN "source_tier" smallint;--> statement-breakpoint
+ALTER TABLE "memory_evidence" ADD CONSTRAINT "memory_evidence_source_tier_check" CHECK ("source_tier" between 1 and 6);

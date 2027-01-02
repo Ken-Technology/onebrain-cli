@@ -21,9 +21,8 @@ export type Device = {
 const FILE = 'device.json';
 
 /**
- * Writes `value` to `<home>/.config/onebrain/<name>` as JSON for the user alone: file mode 600,
- * folder mode 700, and on Windows by access list (private.ts). It goes through a temporary file
- * and a rename, as hooks read the file at every prompt and must never see half of it.
+ * JSON for the user alone (0600/0700, Windows ACL), via temporary file and rename, as hooks read
+ * it.
  */
 export function writePrivate(
   home: string,

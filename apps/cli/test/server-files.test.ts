@@ -525,11 +525,18 @@ describe('renderServer', () => {
   });
 
   it('names the images by version, or as they are given, with a full digest', () => {
-    expect(service(base, 'api')).toContain('image: ghcr.io/ken-technology/onebrain:0.3.0\n');
-    for (const name of ['prepare', 'postgres', 'backup']) {
-      expect(service(base, name)).toContain(
-        'image: ghcr.io/ken-technology/onebrain-postgres:0.3.0\n',
-      );
+    // Before 0.4.0 they were private, under names of their own. No others exist for those versions.
+    for (const [version, image] of [
+      ['0.3.5', 'onebrain'],
+      ['0.4.0', 'onebrain-server'],
+      ['0.10.0', 'onebrain-server'],
+      ['1.0.3', 'onebrain-server'],
+    ]) {
+      const settings = { ...base, version: version as string };
+      const at = `image: ghcr.io/ken-technology/${image}`;
+      expect(service(settings, 'api')).toContain(`${at}:${version}\n`);
+      for (const name of ['prepare', 'postgres', 'backup'])
+        expect(service(settings, name)).toContain(`${at}-postgres:${version}\n`);
     }
     const digest = `sha256:${'ab'.repeat(32)}`;
     const images = {

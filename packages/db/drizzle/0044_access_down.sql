@@ -1,0 +1,1 @@
+ALTER TABLE "loop_settings" ADD COLUMN "access_down_since" timestamp with time zone;

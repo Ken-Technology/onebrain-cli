@@ -78,8 +78,8 @@ import {
 /** The waits of a line, in milliseconds. Tests make them shorter. */
 export const WAITS = {
   /**
-   * After a drop: the first wait, which doubles up to the longest. Each is up to half longer at
-   * random, and the first one up to `spread`: a deploy drops about 1,000 lines at once.
+   * After a drop: the first wait, doubling up to the longest, each with up to half of jitter and
+   * the first up to `spread`: a deploy drops every open line at once.
    */
   first: 1_000,
   spread: 10_000,
@@ -95,9 +95,8 @@ export const WAITS = {
   /** Between two looks at the folder: a watcher can miss a change, and another window can close. */
   look: 10_000,
   /**
-   * From a start until it takes away what is old: a look at 50,000 folders holds up this process for a
-   * second, and the first prompt of a run without a terminal waits for the tool list. That is out by
-   * now, and hardly a session ends before.
+   * Delay from a start until old folders are removed: that look can take a second, and a headless
+   * run's first prompt waits for the tool list first.
    */
   sweep: 1_000,
   /** Between two knocks for a message that waits for an idle agent. */
@@ -114,9 +113,8 @@ export const WAITS = {
   git: GIT_MS,
 };
 /**
- * The server counts a session as gone that it did not see for 11 minutes, and it sees one with an
- * open line every 5 (routes/agent-messages-line.ts of the API). So it may have done so once its line
- * was silent for the 6 between them.
+ * The server counts a session gone after 11 minutes unseen and sees an open line every 5, so it may
+ * have after 6 minutes of silence.
  */
 const GONE_MS = 6 * 60_000;
 /** What the server answers while messages are off. It ends the line until they are on again (off.ts). */
@@ -128,8 +126,8 @@ export type Line = {
   /** The session's address, from the moment it has one. */
   address: () => string | null;
   /**
-   * The address of the agent that makes a call of the tool `message`, by the call's id. A
-   * sub-agent's is waited for; null when it has none, and never the session's then.
+   * The calling agent's address by the tool call's id; a sub-agent's is waited for, null rather
+   * than ever the session's.
    */
   sender: (toolUse: string) => Promise<string | null>;
   /** The agent asked `to` the question of this name: its answer is waited for. `from` is who asked, else the session. */
@@ -188,12 +186,9 @@ type Options = {
 };
 
 /**
- * The folder of the session this Claude Code is in now, or null when nothing says so. The pointer
- * does (moved.ts). Before there is one, as when messages were never on here, it is the list Claude
- * Code keeps of its own processes, which nobody has to pay for. That is no documented file: without
- * it, a session that was cleared before gets its messages after its next /clear or start. Only what
- * was written since we started counts, as our environment had the id of then: an older file can be
- * of another Claude Code with the same process id.
+ * The folder of the session Claude Code is in now, or null when nothing says so: by the pointer
+ * (moved.ts), else by Claude Code's undocumented process list, only if written since we started
+ * (pids are reused).
  */
 function folderNow({ env, home }: Options): string | null {
   const pointer = pointerOf(home, process.ppid);
@@ -209,16 +204,10 @@ function folderNow({ env, home }: Options): string | null {
 }
 
 /**
- * Registers the session and keeps its line until `signal` aborts. Never throws, and never holds a
- * tool call up. What comes down the line goes into the session's mail folder (mail.ts), where the
- * hooks find it, and what the hooks write there goes to the server.
- *
- * One process keeps the line of a session: in a second window it has the same id. The other one
- * waits until that one is gone (`held`, mail.ts).
- *
- * `as` names a session of another client. Without it, it is the one of Claude Code around us, which
- * can go on in another session. Mostly the agent goes along (moved.ts). Where it cannot, it has
- * ended, and the session of now is an agent of its own.
+ * Registers the session and keeps its line until `signal` aborts; never throws or holds a tool call
+ * up. Messages go into the mail folder (mail.ts) and what hooks write there goes up. One process
+ * per session holds it; others wait (`held`). `as` names another client's session; without it,
+ * Claude Code's, which may go on in another one (moved.ts).
  */
 export function keepLine(options: Options): Line {
   let agent = keepAgent(options, true);
@@ -355,10 +344,8 @@ function keepAgent(options: Options, isFirst = false): Agent {
       )) as typeof fetch;
 
   /**
-   * Who else is at work: the tool `message`, asked with `at_work`, which answers them under that
-   * name. A server from before refuses it, and its `agents`, the answer to find, are no such line:
-   * they name the orchestrator, agents that wait and the reader's own brief (DEV-37310). Without an
-   * answer the agent is told its address alone.
+   * Who else is at work (`message` with `at_work`). Older servers refuse it; their `agents` answer
+   * is another line (DEV-37310). Without an answer the agent gets its address alone.
    */
   async function othersAtWork(own: string): Promise<AtWork[]> {
     try {
@@ -383,9 +370,9 @@ function keepAgent(options: Options, isFirst = false): Agent {
   }
 
   /**
-   * Goes on in the folder's new name after /clear, a resume or a fork, and answers whether it has
-   * one. Asked before anything here reads or writes the folder, and again after each wait: else what
-   * is written would make the old one again. `left` is aborted where the agent does not go along.
+   * Goes on in the folder's new name after /clear, resume or fork; asked before any read or write
+   * and after each wait, else a write would recreate the old one. True when it moved. `left` aborts
+   * where the agent does not go along.
    */
   function follow(): boolean {
     if (pointer === null || left.signal.aborted) return false;
@@ -427,8 +414,8 @@ function keepAgent(options: Options, isFirst = false): Agent {
   }
 
   /**
-   * Says which folder this Claude Code uses, for the hook that gives it another name. What that hook
-   * wrote stands. Where it cannot be written, Claude Code's own list says it (`folderNow`).
+   * Notes which folder this Claude Code uses, for the hook that renames it; what that hook wrote
+   * stays. Where it cannot be written, Claude Code's own list says it (`folderNow`).
    */
   function point(): void {
     if (pointer === null) return;
@@ -442,11 +429,8 @@ function keepAgent(options: Options, isFirst = false): Agent {
   }
 
   /**
-   * Takes hold of the folder. False: another process has it. No two that run may be known by one id
-   * (moved.ts), so where another one has ours, this agent gets a new one, and with it an address of
-   * its own. First it holds and then it looks: of two that start at once, one at least sees the
-   * other. It looks twice, as a folder can get another name in the middle of it. The others are found
-   * by their notes (KEPT in mail.ts).
+   * Takes hold of the folder; false when another has it. No two running may share an id, so if
+   * another has ours we take a new one. Hold first, then look (twice, as folders get renamed).
    */
   function claim(): boolean {
     if (heldBy(dir) === process.pid) return true;
@@ -477,11 +461,7 @@ function keepAgent(options: Options, isFirst = false): Agent {
     return true;
   }
 
-  /**
-   * Gives up an id that another process had when we took hold: an older `onebrain mcp`, which wrote no
-   * note and had not removed the mark yet (KEPT in mail.ts). It does not look again, so we do, and go
-   * on as an agent of our own. Who took hold after us saw us, and gets another id itself.
-   */
+  /** Gives up an id an older `onebrain mcp` (no note, KEPT in mail.ts) had when we took hold. */
   function giveUpId(): void {
     follow();
     if (signal.aborted || !told || address === null || !isOurs()) return;
@@ -572,9 +552,8 @@ function keepAgent(options: Options, isFirst = false): Agent {
   const isOurs = () => heldBy(dir) === process.pid && readCard(dir) !== null;
 
   /**
-   * Keeps the introduction in the folder, and puts it in front of the agent when it was not there.
-   * It comes with every registration, so what goes wrong once is mended by the next one. An agent of
-   * Claude Code that had its start words from a hook (hooks.ts) lacks its address alone.
+   * Keeps the introduction in the folder and shows it when new. It comes with every registration,
+   * so a failure mends itself. An agent told by a start hook lacks only its address.
    */
   function introduce({ address: to, orchestrator, intro }: Card, others: AtWork[] = []): void {
     follow();
@@ -590,10 +569,7 @@ function keepAgent(options: Options, isFirst = false): Agent {
     writeWhole(dir, INTRO, whole);
   }
 
-  /**
-   * Holds the FIFO of a folder that is ours since now, and looks at what the hooks do there. Before
-   * the session is registered: a server that is slow or down leaves nobody waiting for us.
-   */
+  /** Holds the FIFO before registering, so a slow or down server leaves nobody waiting for us. */
   async function settle(): Promise<void> {
     if (!isFresh) return;
     isFresh = false;
@@ -633,11 +609,9 @@ function keepAgent(options: Options, isFirst = false): Agent {
       seen.add(id);
       unconfirmed.add(id);
     }
-    // Asked with the address set: the agent's own first message waits for that 2 seconds
-    // (senderOf in commands/mcp.ts), and went out without a sender while this took longer. The
-    // server refused it then, or took it for one from the fixed address of its key (DEV-37310).
-    // The introduction waits for the answer, and looks for the folder's name once more. Whatever
-    // registers the session again meanwhile leaves the introduction to this (`tell`).
+    // Asked with the address already set: the agent's first message waits 2 s for the address
+    // (senderOf in commands/mcp.ts) and went out without a sender when this took longer (DEV-37310).
+    // The introduction waits for the answer, also when the session registers again meanwhile (`tell`).
     const asked = isNew ? { card } : undefined;
     asking = asked;
     const others = asked
@@ -672,9 +646,8 @@ function keepAgent(options: Options, isFirst = false): Agent {
   };
 
   /**
-   * Once for all that changes in a moment: 20 ms after the last of it, so that a hook that gives the
-   * folder a new name is done with that, and 200 ms after the first, as messages can come without a
-   * pause.
+   * Debounced: 20 ms after the last change (a hook renaming the folder is done) and at most 200 ms
+   * after the first.
    */
   function lookSoon(): void {
     if (soon === undefined) changedAt = Date.now();
@@ -723,9 +696,8 @@ function keepAgent(options: Options, isFirst = false): Agent {
   }
 
   /**
-   * Tells whoever stayed in its turn past the wait for an answer that none came (noAnswer in
-   * wake.ts): a sub-agent, and the session itself where it is a run that ends when it stops. A
-   * window waits for nothing: its answer wakes it whenever it comes.
+   * Tells whoever stayed in its turn past the wait that no answer came: a sub-agent, or a run that
+   * ends when it stops.
    */
   function tellLate(): void {
     for (const name of namesIn(dir)) {
@@ -765,9 +737,8 @@ function keepAgent(options: Options, isFirst = false): Agent {
     () => !same(told, about()), // the folder can be marked private in the middle of a turn
     async () => {
       const { card } = await register(within(waits.request));
-      // A headless session notes its task right after it is registered, while `prepare` still asks
-      // who else is at work. Introduced here, it was told its address alone, and the answer found
-      // an introduction in the folder and was dropped (DEV-37310).
+      // A headless session may note its task while `prepare` still asks who else is at work: introducing
+      // it here would drop that answer (DEV-37310).
       if (asking) asking.card = card;
       else introduce(card);
     },
@@ -878,10 +849,7 @@ function keepAgent(options: Options, isFirst = false): Agent {
     }
   }
 
-  /**
-   * Takes the folder of a session without an address away again (makeFolder in commands/mcp.ts). Not
-   * while an idle Claude Code waits there: the next `onebrain mcp` may get one.
-   */
+  /** Removes the folder of a session without an address, unless an idle Claude Code waits there. */
   function dropUnused(): void {
     if (address !== null || isElsewhere() || existsSync(join(dir, FLAG))) return;
     if (pointer !== null && wordsIn(dir, waitOf(process.ppid)) !== null) return;

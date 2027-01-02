@@ -22,6 +22,7 @@ import {
   sessionIn,
 } from './place.ts';
 import { noteFolders } from './private.ts';
+import { saveStopped } from './refusal.ts';
 import { type CaptureSettings, DEFAULTS } from './settings.ts';
 import { partEnd } from './slim.ts';
 import {
@@ -36,7 +37,6 @@ import {
   removeSession,
   SETTLED_MS,
   type SessionState,
-  saveStopped,
   takeLock,
   updateSession,
   whenNoted,
@@ -61,17 +61,13 @@ import {
 import { senderLock, type Target } from './target.ts';
 
 /**
- * The one sender of a target (target.ts): it sends what is new in every session registered for it,
- * part by part, and notes how far the server has each. It leaves the sessions of other targets to
- * their own sender. All it needs to go on is in the state files, so it may die at any moment: the
- * next one starts where the server is.
+ * The one sender of a target: sends what is new in its sessions part by part. All it needs is in
+ * the state files, so it may die at any moment.
  */
 
 /**
- * Sends one part and answers the server's status, with the seconds of its Retry-After. It rejects
- * when the server cannot be reached, and has to end by itself: the sender waits for it. `kept`: it
- * was not sent. `own`: whether One Brain itself refused who sends it (Refusal.own). A WorkspaceNeeded ends
- * the sender, and what waits stays as it is.
+ * Sends one part, answering status and Retry-After; rejects when unreachable and ends by itself.
+ * `kept`: not sent. `own`: One Brain itself refused (Refusal.own). WorkspaceNeeded ends the sender.
  */
 export type SendPart = (part: {
   ref: string;
@@ -88,11 +84,8 @@ export type SendPart = (part: {
 }) => Promise<{ status: number; retryAfter: number | null; kept?: Kept; own?: boolean }>;
 
 /**
- * Why a part was not sent. never: its session ran in a folder nothing is sent from. unknown: nobody
- * can tell whether it did. no_private: it is only for its person, and this key has no private place.
- * no_folder: the folder ONEBRAIN_CAPTURE_FOLDER names is not there.
- * Or some of it may be from before `until`, when such a mark was taken off. Or it was in a folder
- * that may be one nothing is sent from (`unclear`, as in a session's state).
+ * Why a part was not sent: never (folder), unknown (cannot tell), no_private, no_folder
+ * (ONEBRAIN_CAPTURE_FOLDER missing), before `until` (mark taken off), or an `unclear` folder.
  */
 type Kept =
   | 'never'
@@ -114,29 +107,23 @@ type Options = {
   /** The target it sends to now: a person may sign in or be connected elsewhere while it runs. */
   target: () => Target;
   send: SendPart;
-  /**
-   * What the team chose, asked before each look: it says itself when that is worth a request. `turn`, here
-   * and below: the target as the sender read it just before. Without it each reads the target itself.
-   */
-  settings?: (turn?: Target) => CaptureSettings | Promise<CaptureSettings>;
+  /** The team's choices, asked before each look. `turn` here and below: the target just read. */
+  settings: (turn?: Target) => CaptureSettings | Promise<CaptureSettings>;
   /** What its session files hold that never goes there (place.ts). Null: nobody can tell, so nothing goes. */
-  connection?: (turn?: Target) => Connection | null;
-  /**
-   * Whether another sign-in that is good here now may hold a file: it goes only up to our last hook. `turn`:
-   * the target as the sender read it for this look.
-   */
-  others?: (sessions: SessionState[], turn?: Target) => (path: string) => boolean;
+  connection: (turn?: Target) => Connection | null;
+  /** Whether another good sign-in may hold a file: then it goes only up to our last hook. */
+  others: (sessions: SessionState[], turn?: Target) => (path: string) => boolean;
   /** Notes that a session file was written anew: all that stands in it before `size` is held now. */
-  anew?: (path: string, size: number) => void;
+  anew: (path: string, size: number) => void;
   /** The code of a refusal that still holds, or null. */
-  refusedBy?: (turn?: Target) => Promise<string | null>;
+  refusedBy: (turn?: Target) => Promise<string | null>;
   /** When the server last answered with the settings: it took the sign-in then. */
-  answeredAt?: (turn?: Target) => number;
+  answeredAt: (turn?: Target) => number;
   /** Leaves out what One Brain never reads, by client. */
   slim: (client: string, bytes: Uint8Array) => Uint8Array;
   /** Takes the secrets out. */
   mask: (text: string) => string;
-  beside?: () => Beside;
+  beside: () => Beside;
   /** Tests replace the clock. */
   now?: () => number;
   /** `atRest`: nothing is left to send, and it only holds the line. */
@@ -162,10 +149,8 @@ const LOOK_MS = 5 * SECOND;
 const LOOK_AT_LEAST_MS = 10 * MINUTE;
 const IDLE_MS = 60 * SECOND;
 /**
- * While a file of this name is in ~/.config/onebrain, each look asks every state file and works out the
- * answer for every session anew, as each did before the sender remembered any: a way back that needs no
- * other version of the command. A sender that runs goes by it at its next look, and onebrain disconnect
- * leaves it, as it leaves capture.off.
+ * While this file is in ~/.config/onebrain, each look asks every state file and works each session
+ * out anew: a way back that needs no other version of the command.
  */
 export const EACH_LOOK = 'sender.look-at-all';
 /** How long after the last change it ends, when it has a line to hold for the next prompt. */
@@ -180,7 +165,9 @@ const GONE_MS = 7 * DAY;
 const KEEP_MS = 30 * DAY;
 const LOG_MAX_BYTES = 1024 * 1024;
 
-type Run = Omit<Required<Options>, 'target'> & {
+type Run = Omit<Options, 'target' | 'now' | 'sleep'> & {
+  now: () => number;
+  sleep: (ms: number, atRest?: boolean) => Promise<void>;
   target: Target;
   /** What the team chose, as it was before this look. */
   chosen: CaptureSettings;
@@ -219,9 +206,8 @@ type Run = Omit<Required<Options>, 'target'> & {
 };
 
 /**
- * Runs until nothing is left to send. A second sender of the same target ends at once. It rejects only
- * when its own files cannot be written, as on a full disk, or when a person has to name the workspace
- * (WorkspaceNeeded): then nothing more is sent.
+ * Runs until nothing is left. A second sender of a target ends at once. Rejects only when its files
+ * cannot be written, or a person has to name the workspace.
  */
 export async function syncSessions(
   options: Options,
@@ -232,17 +218,10 @@ export async function syncSessions(
     ...options,
     now,
     target,
-    beside: options.beside ?? (() => ({ end: () => {}, holds: () => false })),
-    settings: options.settings ?? (() => DEFAULTS),
-    connection: options.connection ?? (() => ({ files: {} })),
-    anew: options.anew ?? (() => {}),
-    refusedBy: options.refusedBy ?? (async () => null),
-    answeredAt: options.answeredAt ?? (() => 0),
-    others: options.others ?? (() => () => false),
     held: null,
     isShared: () => false,
     isGood: false,
-    goodAt: options.answeredAt?.(target) ?? 0,
+    goodAt: options.answeredAt(target),
     chosen: DEFAULTS,
     copies: new Map(),
     alike: new Map(),
@@ -315,9 +294,8 @@ async function sendAll(
   };
   const goesOn = () => ours() !== null;
   for (;;) {
-    // Reading the target opens the sign-in's files, about 40 file calls. Each question of a turn read it
-    // for itself, nine times a look, which was most of what a look costs (DEV-35565). Now it is read once
-    // before the questions that wait for nothing, and once more after those that may wait for the server.
+    // Reading the target costs about 40 file calls (DEV-35565): once before the questions that wait for
+    // nothing, and once after those that may wait for the server.
     let turn = ours();
     if (!turn) return null;
     run.chosen = await run.settings(turn);
@@ -357,9 +335,8 @@ async function sendAll(
     if (moved) continue; // there may be more of it
     const next = [run.pausedUntil, ...unsent.map(({ dueAt }) => dueAt)].filter((at) => at > now);
     await run.sleep(Math.max(0, Math.min(now + LOOK_MS, ...next) - run.now()));
-    // A hook that this look was the first to see: once more now, for what its client wrote right after it. A
-    // subagent's folder may be gone within the minute, and then nobody can say any more whose it was. That
-    // look came before only as this one's own note had a later time than the hook's (DEV-35565).
+    // A hook first seen by this look: look once more for what its client wrote right after it, as a
+    // subagent's folder may be gone within a minute (DEV-35565).
     if (now - run.hookSeenAt < LOOK_MS) continue;
     // With quiet minutes a part may be due in an hour, and nothing a client writes makes that sooner:
     // it rests until then. A hook wakes it, and once more it looks for what a client wrote just after one.
@@ -371,9 +348,8 @@ async function sendAll(
 }
 
 /**
- * Stays for the line alone, or for a part that is not due yet. It reads no session and sends nothing:
- * once a minute it asks whether it is still held, and a hook that notes a session wakes it. True: it has
- * to look at the sessions again.
+ * Waits for the line alone or a part not due yet, asking once a minute whether it is held. True:
+ * look again (a hook noted a session).
  */
 async function rest(
   run: Run,
@@ -400,9 +376,8 @@ const isOurs = ({ target }: Run, state: SessionState) =>
   state.target === undefined ? target.device : state.target === target.id;
 
 /**
- * The sessions with something to send, the one due first in front. After a hook it looks for IDLE_MS
- * again, whatever it finds now: a client may write the last lines of a turn just after its hook. The
- * hook's time only says that there was one: on another machine's disk it is by that one's clock.
+ * Sessions with something to send, due first in front. After a hook it looks for IDLE_MS again: the
+ * client may write the last lines of a turn right after its hook.
  */
 async function look(run: Run): Promise<Unsent[]> {
   const now = run.now();
@@ -435,9 +410,8 @@ async function look(run: Run): Promise<Unsent[]> {
 type Still = Pick<Stats, 'size' | 'mtimeMs' | 'ctimeMs'> & { until: number };
 
 /**
- * Notes that there is nothing to send of a session, and nothing to note of it, for as long as its state, its
- * transcript and who asks (Run.stillFor) are as they are now. That is so of nearly all of 30,000 sessions at
- * each look, and to work it out for each one again was a third of what a look cost.
+ * Nothing to send for as long as state, transcript and asker are unchanged: working it out for
+ * 30,000 sessions each look was a third of its cost.
  */
 function noteStill(
   run: Run,
@@ -467,8 +441,8 @@ const isDone = (run: Run, unsent: Unsent[]) =>
   unsent.length === 0 && run.now() - run.changedAt >= IDLE_MS;
 
 /**
- * When the next part of a session is due, or null when it has none for this sender. Notes what became
- * of it. Of another target's session only that its transcript is gone: its sender may never run again.
+ * When the next part is due, or null. Of another target's session only that its transcript is gone
+ * is noted: its sender may never run again.
  */
 function lookAt(run: Run, known: SessionState): Unsent | null {
   const now = run.now();
@@ -565,9 +539,8 @@ function lookAt(run: Run, known: SessionState): Unsent | null {
 }
 
 /**
- * Goes past what of a session never goes over this connection. A session that was forked starts with the text
- * of another one, which a client may have dated and numbered anew: where that ends nobody can tell. So all
- * that is in its file when it is first seen counts as from before, when anything on this machine is.
+ * Skips what never goes over this connection. A fork starts with another session's text, maybe
+ * redated: so all in its file when first seen counts as from before.
  */
 function pastHeld(
   run: Run,
@@ -642,10 +615,8 @@ function copiesIn(all: SessionState[]): Map<string, string[]> {
 }
 
 /**
- * One session may be in several files: a person goes on with it under another account, and its file
- * is copied or moved there. What two files share goes up from one of them, the one that is further
- * on (`first`). The other waits for that, and goes on after it as a text of its own. What went up with
- * another key counts too, as it does for one file that goes on under a new key.
+ * One session may be in several files (another account copies or moves it). What two share goes up
+ * from the one further on (`first`); the other waits, then goes on after it as a text of its own.
  */
 function pastCopies(
   run: Run,
@@ -722,8 +693,8 @@ function isReadable(path: string): boolean {
 }
 
 /**
- * Up to where two transcripts are the same text: whole lines, or up to where one of them was sent,
- * as the last line of a session that ended goes without its line end.
+ * Up to where two transcripts are the same: whole lines, or up to what was sent (an ended session's
+ * last line goes without its line end).
  */
 function sharedUpTo(run: Run, state: SessionState, other: SessionState): number {
   // A document that is written anew each turn is only sent whole.
@@ -749,9 +720,8 @@ const bothOf = (one: SessionState, other: SessionState) => ({
 });
 
 /**
- * Goes on with a session whose file its client put elsewhere. Codex does so with one that is archived
- * and taken back, and no hook says so. The old state goes last: a sender that died before that does
- * the same again. Null: it is not there.
+ * Follows a file its client moved (Codex archiving). The old state goes last, so a sender that died
+ * before does it again. Null: not there.
  */
 function follow(run: Run, state: SessionState): SessionState | null {
   const path = state.client === 'codex' ? otherPlace(state.path) : null;
@@ -794,9 +764,8 @@ const NOTHING_SENT = {
 } satisfies Partial<SessionState>;
 
 /**
- * Whether the transcript is another text than the one that was sent: shorter, with another first or
- * last line of what was sent, or with no line starting where the next part would. What an older version
- * sent has no last line noted.
+ * Whether the transcript is another text than sent: shorter, another first or last sent line, or no
+ * line at the next part's start. Older versions noted no last line.
  */
 function isRewritten(state: SessionState, file: { size: number; mtimeMs: number }): boolean {
   if (file.size < (state.cut ?? state.offset)) return true;
@@ -813,8 +782,8 @@ function isRewritten(state: SessionState, file: { size: number; mtimeMs: number 
 }
 
 /**
- * Leaves out what a session said before `until`, when a --never mark on one of its folders was taken
- * off: what was said under it is not sent later either. In doubt a line is from before.
+ * Leaves out what was said before `until` when a --never mark is taken off; in doubt a line is
+ * before.
  */
 export function passOver(home: string, path: string, until: string): void {
   const made = madeAt(path);
@@ -976,9 +945,8 @@ async function sendNext(run: Run, path: string): Promise<boolean> {
 }
 
 /**
- * Whether the server will never take this part as it is: it is too large, or its text was refused
- * three times in a row. Of a part refused before, each piece counts at once. A 400 does not count:
- * the server says that of a workspace without a folder for sessions too, and no line is at fault.
+ * Too large, or refused three times in a row (pieces of a refused part count at once). Not 400:
+ * that also means no folder for sessions.
  */
 function isRefused({ refusedTo, lastCode, failures }: SessionState, status: number): boolean {
   if (status === 413) return true;
@@ -999,9 +967,8 @@ type Part = {
 };
 
 /**
- * The next part as it is sent: slimmed, masked, and with the session's head in front. It never ends
- * between a tool call and its answer: the server knows One Brain's own answers, which are no news,
- * by the calls they answer. Null: all there is waits for an answer. `to`: where what may go ends.
+ * Next part, slimmed, masked, head in front. Never ends between a tool call and its answer: the
+ * server knows One Brain's answers by their calls. Null: waits for an answer.
  */
 function nextPart(run: Run, state: SessionState, to: number): Part | null {
   const { path, offset, cut, ended, headless } = state;

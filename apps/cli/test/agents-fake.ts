@@ -1,5 +1,8 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createOneBrainClient } from '@useonebrain/sdk';
 import { setMark } from '../src/capture/private.ts';
+import type { Io } from '../src/client.ts';
 import agents from '../src/commands/agents.ts';
 import { main } from '../src/main.ts';
 import { type FakeReply, fakeFetch, testIo } from './helpers.ts';
@@ -32,7 +35,15 @@ export const hang = (): Promise<never> => new Promise(() => {});
 export async function run(
   args: string[],
   answers: Answers = {},
-  options: { stdin?: string; workspace?: string; never?: boolean } = {},
+  options: {
+    stdin?: string;
+    workspace?: string;
+    never?: boolean;
+    /** Files in the folder it runs in, by their names. */
+    files?: Record<string, string | Buffer>;
+    /** What else the test puts there, before the command runs. */
+    before?: (io: Io) => void;
+  } = {},
 ) {
   const asked: [op: string, body: Body][] = [];
   const routes = Object.fromEntries(
@@ -58,6 +69,10 @@ export async function run(
     })) as typeof fetch;
   const api = createOneBrainClient({ baseUrl: 'http://brain.test', token: 't', fetch: cuttable });
   const t = testIo({ api, stdin: options.stdin ?? null });
+  for (const [name, content] of Object.entries(options.files ?? {})) {
+    writeFileSync(join(t.io.cwd, name), content);
+  }
+  options.before?.(t.io);
   if (options.never) setMark(t.home, t.io.cwd, 'never');
   const io = { ...t.io, workspace: options.workspace ?? null };
   const code = await main(['agents', ...args], io, [agents]);

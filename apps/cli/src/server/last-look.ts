@@ -10,23 +10,15 @@ import { commandFor, folderOf, lookHere, settingsIn } from './servers.ts';
 import { caddyHolds, HTTPS, type Open, stillOpen } from './tailnet.ts';
 import type { Around } from './up.ts';
 
-// The last look of every `onebrain server` command, wherever it ends. An address that a command put on
-// the tailnet leads to a port of this machine alone. While One Brain has that port, only One Brain
-// answers there. Once it does not (Docker stopped the server, the part's socket is gone), the address
-// leads to whatever program of this machine takes the port next. So a command never ends on that
-// without a word, and `status` never ends well on it. Each address of the part is judged by the port
-// that it leads to: systemd may have lost one of them alone.
-//
-// It asks Tailscale only where a command wrote down that it put an address there (tailnet.json in the
-// server's folder), in one question, and waits 10 seconds for the answer: the command is over, and
-// one that gets none says that the address may still be there. A server that never was on a tailnet
-// makes no call at all, but for a command that ended before it knew its server and named a folder:
-// Docker is then asked which server this machine runs.
+// The last look of every `onebrain server` command. A tailnet address leads to a port of this
+// machine; once One Brain lets go of it, any program may take it. So a command never ends on that
+// silently, and `status` never ends well. Each address is judged by its own port (systemd may lose
+// one alone). Tailscale is asked only where tailnet.json says something was published, once, for 10
+// s. A command that ended before knowing its server and named a folder also asks Docker.
 
 /**
- * The server that a command found, for its look: the command writes the folder of its files here as
- * soon as it knows it (`findServer`). Without --dir that is the server this machine runs, which a
- * restore may have put under another folder than the arguments name.
+ * The server folder a command found (`findServer`). Without --dir it is the running server's, which
+ * after a restore may be another folder than the arguments name.
  */
 export type Found = { dir?: string };
 
@@ -39,11 +31,8 @@ function withRestored(folder: string): string[] {
 }
 
 /**
- * The folders that may hold a server's files: the one of the server that the command worked on, and
- * what restores put in it. A command that did not get that far goes by the folder its arguments name.
- * With --dir that may be why it ended: the folder is not the one of the server that this machine runs
- * (`findServer`). So Docker is asked for that server as the command asked, and its folder is looked at
- * too. Without an answer the named folder is all there is.
+ * Folders that may hold a server's files: the found one and those restores put in it, else the
+ * named one. With --dir that may not be the running server, so Docker is asked for it too.
  */
 async function foldersOf(args: string[], home: string, found: Found, run: Run): Promise<string[]> {
   if (found.dir) return withRestored(folderOf(found.dir));
@@ -111,11 +100,8 @@ async function openEnds(args: string[], io: Io, around: Around, found: Found): P
 }
 
 /**
- * Runs a command to its end, and then looks. What it finds is said last on stderr, after the command's
- * own words. The exit code stays, but for `status`, which is not well with such an address.
- *
- * A command that was not understood (exit code 2) ends without the look: it did not get to the
- * server, and asks no program of this machine anything.
+ * Runs a command, then looks; findings go last on stderr. The exit code stays, but `status` is not
+ * well with such an address. Exit 2 (not understood) skips the look: it asks no program anything.
  */
 export async function lastLook(
   args: string[],

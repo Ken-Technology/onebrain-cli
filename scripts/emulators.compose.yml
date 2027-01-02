@@ -1,0 +1,64 @@
+# The emulators the cloud adapters' tests run against. Start them only with scripts/emulators.sh,
+# which names the project, makes up Azurite's account key and reads the ports. Every port is
+# published on 127.0.0.1 at a port Docker picks: Docker's port publishing skips the host firewall,
+# and several checkouts and CI jobs may share one machine. Nothing is kept: each holds its data in memory,
+# Azurite's and SeaweedFS's /data in a tmpfs, so neither image's `VOLUME /data` leaves an anonymous
+# volume behind a job that dies before `down`. Every service is on Docker's default bridge
+# (network_mode: bridge), so the project makes no network of its own: no emulator talks to another.
+# Images are pinned by tag and digest.
+services:
+  azurite:
+    # Azure Blob Storage, blob service only. Account onebrainemu, with the key scripts/emulators.sh
+    # makes up on `up` (no key is written into the repository); the endpoint is
+    # http://<host>:<port>/onebrainemu. Naming an account turns off Azurite's default one.
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+    command:
+      - azurite-blob
+      - --blobHost
+      - 0.0.0.0
+      - --blobPort
+      - "10000"
+      - --inMemoryPersistence
+      - --skipApiVersionCheck
+      - --loose
+    environment:
+      AZURITE_ACCOUNTS: onebrainemu:${AZURITE_KEY:-}
+    tmpfs: [/data]
+    network_mode: bridge
+    ports:
+      - 127.0.0.1::10000
+  seaweedfs:
+    # S3 (task 04). `weed mini` with no AWS keys set runs without authentication: any access key
+    # and secret pass. A test creates its own bucket.
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    command: [mini, -dir=/data]
+    tmpfs: [/data]
+    network_mode: bridge
+    ports:
+      - 127.0.0.1::8333
+  fake-gcs:
+    # Google Cloud Storage (task 05), over plain http, in memory. An upload must be one request
+    # (resumable: false): a resumable upload's next address is built from the server's own host
+    # and port, which the host cannot reach.
+    image: fsouza/fake-gcs-server:1.56.1@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef
+    command: [-scheme, http, -port, "4443", -backend, memory]
+    network_mode: bridge
+    ports:
+      - 127.0.0.1::4443
+  lowkey-vault:
+    # Azure Key Vault (task 06), over https with a self-signed certificate. Relaxed ports: the
+    # default vault https://127.0.0.1:8443 answers on whatever host port Docker picked. It checks
+    # that a bearer token is there and ignores its value.
+    image: nagyesta/lowkey-vault:7.4.30@sha256:21a8e84303082a26054c4b82b0fb86621b5c77e8363709d5f3741c2176e1c9bf
+    environment:
+      LOWKEY_ARGS: --LOWKEY_VAULT_RELAXED_PORTS=true
+    network_mode: bridge
+    ports:
+      - 127.0.0.1::8443
+  local-kms:
+    # AWS KMS (task 07). Account 111122223333 and region eu-west-2, its defaults. A test makes its
+    # key with CreateKey.
+    image: nsmithuk/local-kms:3.11.7@sha256:360d7377b6f3687c89a622236791e4fa3f7316366267b437829edbdfa8a5fc60
+    network_mode: bridge
+    ports:
+      - 127.0.0.1::8080

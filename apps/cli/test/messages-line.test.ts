@@ -308,14 +308,14 @@ describe('the introduction', () => {
         { who: 'p3xq' },
         { who: "m3qa (Bob's agent)" },
         { who: 'k7f2.1 (your sub-agent)' },
-        { who: "grok-bot (a teammate's agent)" },
+        { who: "help-bot (a teammate's agent)" },
       ];
       server.answerWith(answer(JSON.stringify({ at_work: named })));
       told();
       start();
       await server.open();
       expect(shows()).toEqual([
-        "One Brain: you are k7f2. Also at work, whom your changes may touch: p3xq; m3qa (Bob's agent); k7f2.1 (your sub-agent); grok-bot (a teammate's agent). Their news comes by itself: ask only what stops you.",
+        "One Brain: you are k7f2. Also at work, whom your changes may touch: p3xq; m3qa (Bob's agent); k7f2.1 (your sub-agent); help-bot (a teammate's agent). Their news comes by itself: ask only what stops you.",
       ]);
     });
 
@@ -830,9 +830,10 @@ describe.skipIf(process.platform === 'win32')('a session that goes on under anot
     expect([refusals, folders()]).toEqual([1, []]); // and it is not asked again
   });
 
-  // A busy machine stops the hook between the pointer and the folder's new name (161 ms in one run).
+  // A busy machine can stop the hook between the pointer and the folder's new name.
   // `onebrain mcp` goes where the pointer says and gives the folder that name itself. The hook found
-  // it gone and said nothing: the introduction came after a tool call, where Haiku does not follow it.
+  // it gone and said nothing: the introduction came after a tool call, where a small model does not
+  // follow it.
   it.each(['clear', 'resume', 'fork'] as const)(
     'is introduced after a %s too when onebrain mcp is faster than the hook',
     async (source) => {

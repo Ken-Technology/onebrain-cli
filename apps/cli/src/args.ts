@@ -26,11 +26,8 @@ export function splitGlobalFlags(argv: string[]): { args: string[]; workspace: s
 }
 
 /**
- * True when Node started this file as the program (`node <path>`, an npm bin shim, a hook), not
- * when a test imports it. Both paths go through the same native realpath, which on Windows gives
- * each name as the disk spells it (a drive letter's case, a short name such as CRIST~1, a
- * junction), and on Windows they are compared as Windows compares names, ignoring case. False
- * when either cannot be resolved.
+ * True when Node runs this file as the program (not imported by a test). Real paths, compared
+ * without case on Windows. False when one cannot be resolved.
  */
 export function isEntry(
   argv1: string | undefined,

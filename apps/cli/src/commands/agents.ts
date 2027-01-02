@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ApiError, CliError, type Command, type Io } from '../client.ts';
 import { ADMINS } from './agents/admin.ts';
 import { ANSWER_CHANGES, ANSWERS } from './agents/answers.ts';
@@ -6,6 +7,7 @@ import { type Ask, asking } from './agents/call.ts';
 import { keyed, mayGoOut } from './agents/change.ts';
 import { CHANGES } from './agents/changes.ts';
 import { type AgentCommand, helpOf, misuse, read, text } from './agents/command.ts';
+import { ADD_FILE, uploaded } from './agents/files.ts';
 import { login, logout } from './agents/key.ts';
 import { clean, exact, lines, str } from './agents/print.ts';
 import { READS } from './agents/reads.ts';
@@ -42,6 +44,7 @@ The key itself still works for whoever has it: onebrain admin keys revoke ends i
 /** Every command, by the names the server's list of operations has for them. */
 export const AGENT_COMMANDS: AgentCommand[] = [
   ...CHANGES,
+  ADD_FILE,
   ...ANSWER_CHANGES,
   ATTACH,
   ...READS,
@@ -103,12 +106,15 @@ async function run(command: AgentCommand, args: string[], io: Io): Promise<numbe
     };
     return (await command.run?.({ ...given, ask })) ?? 0;
   }
-  const body = (await command.body?.(given)) ?? given.body;
+  let body = (await command.body?.(given)) ?? given.body;
   try {
     const plain = await asking(io);
-    const key = given.values['idempotency-key'] as string | undefined;
+    const key = (given.values['idempotency-key'] as string | undefined) ?? randomUUID();
     const changes = command.change === true && !LOOKS.includes(str(body.action));
     if (changes) mayGoOut(io);
+    if (command.flags?.attachments && body.files) {
+      body = { ...body, files: await uploaded(io, plain, body.files as string[], key) };
+    }
     const ask = changes ? keyed(io, plain, command.op, key) : plain;
     const all = { ...given, body, ask };
     if (command.run && (command.runs?.(all) ?? true)) return await command.run(all);

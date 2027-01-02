@@ -1,18 +1,10 @@
 import { typedWords } from './hook.ts';
 
 /**
- * Prompts with no subject of their own, for which `onebrain recall` asks the server nothing
- * (DEV-32630): a bare confirmation ("yes", "undo that"), a prompt left with at most one word that
- * carries meaning once the common words of its language are dropped ("make it shorter"), and a
- * slash command whose arguments, if any, are such a prompt ("/compact"). The server would answer
- * nothing for most of them anyway; asking costs a person time on every such prompt. When in doubt
- * it asks: a second word that carries meaning ("center the div"), a name after the first word, a
- * number, or a script written without spaces, where words cannot be counted. A question needs only
- * one word that carries meaning ("when do we deploy?"): it is what a team's memory is for. With none
- * ("why?", "what is this?") it has no subject either. Nor has a prompt that nobody typed, as Claude
- * Code sends one when a background command ends (typedWords in hook.ts): what would be sent of it is
- * ids and paths, and it takes one of the searches a minute that all agents with the key share.
- * Keep the lists short: the server's own bar is what keeps recall quiet.
+ * Prompts with no subject, for which recall asks nothing (DEV-32630): a bare confirmation, one with
+ * at most one meaningful word, a slash command with such arguments, or one nobody typed
+ * (typedWords). In doubt it asks; a question needs only one meaningful word. Keep lists short: the
+ * server's bar keeps recall quiet.
  */
 
 /** At most this many words that carry meaning, and a prompt that is no question has no subject. */

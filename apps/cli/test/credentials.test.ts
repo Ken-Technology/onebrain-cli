@@ -123,7 +123,7 @@ describe('credential store', () => {
     ]);
   });
 
-  // The real thing, on the Windows laptop: icacls lists the user alone. In a scratch folder of the
+  // The real thing, on a Windows machine: icacls lists the user alone. In a scratch folder of the
   // checkout, never a real login.
   it.runIf(process.platform === 'win32')(
     'on Windows the login file and its folder list this user alone',

@@ -1,0 +1,149 @@
+{
+  "workspace": "team-bench",
+  "owner": "maria@bench.test",
+  "members": [
+    { "email": "tom@bench.test", "role": "editor" },
+    { "email": "ana@bench.test", "role": "editor" },
+    { "email": "raj@bench.test", "role": "editor" }
+  ],
+  "groups": [
+    { "name": "sales", "members": ["tom@bench.test", "ana@bench.test"] },
+    { "name": "finance", "members": ["ana@bench.test"] }
+  ],
+  "folders": [
+    { "path": "handbook", "access": "open" },
+    {
+      "path": "clients/acme",
+      "access": "restricted",
+      "grants": [{ "group": "sales", "role": "edit" }]
+    },
+    {
+      "path": "clients/globex",
+      "access": "restricted",
+      "grants": [{ "group": "sales", "role": "edit" }]
+    },
+    {
+      "path": "finance",
+      "access": "restricted",
+      "grants": [{ "group": "finance", "role": "edit" }]
+    }
+  ],
+  "agents": [
+    { "name": "tom-claude", "owner": "tom@bench.test" },
+    { "name": "ana-claude", "owner": "ana@bench.test" }
+  ],
+  "items": [
+    {
+      "key": "handbook-pto",
+      "kind": "file",
+      "writer": "maria@bench.test",
+      "path": "handbook/pto.md",
+      "text": "# Paid time off\n\nEvery employee gets 25 days of paid time off per year.\n"
+    },
+    {
+      "key": "handbook-expenses",
+      "kind": "file",
+      "writer": "maria@bench.test",
+      "path": "handbook/expenses.md",
+      "text": "# Expenses\n\nExpense receipts go through the expenses form within 30 days.\n"
+    },
+    {
+      "key": "acme-overview",
+      "kind": "file",
+      "writer": "tom@bench.test",
+      "path": "clients/acme/overview.md",
+      "text": "# Acme\n\nAcme is a logistics client since 2019. The main contact is Jan Visser, head of operations. Acme requires a security review before each release.\n"
+    },
+    {
+      "key": "globex-overview",
+      "kind": "file",
+      "writer": "ana@bench.test",
+      "path": "clients/globex/overview.md",
+      "text": "# Globex\n\nGlobex is a retail client since 2021. The main contact is Lena Brandt.\n"
+    },
+    {
+      "key": "finance-budget",
+      "kind": "file",
+      "writer": "ana@bench.test",
+      "path": "finance/budget.md",
+      "text": "# Budget\n\nThe marketing budget for 2027 is 400,000 euros.\n"
+    },
+    {
+      "key": "acme-renewal",
+      "kind": "memory",
+      "writer": "tom@bench.test",
+      "folder": "clients/acme",
+      "text": "Acme renews its contract on 1 March each year."
+    },
+    {
+      "key": "acme-renewal-agent",
+      "kind": "memory",
+      "writer": "ana-claude",
+      "folder": "clients/acme",
+      "text": "Acme renews its contract on 1 June each year."
+    },
+    {
+      "key": "globex-price",
+      "kind": "memory",
+      "writer": "ana@bench.test",
+      "folder": "clients/globex",
+      "text": "Globex pays 12 euros per seat each month."
+    },
+    {
+      "key": "globex-price-agent",
+      "kind": "memory",
+      "writer": "tom-claude",
+      "folder": "clients/globex",
+      "text": "Globex pays 15 euros per seat each month."
+    },
+    {
+      "key": "standup",
+      "kind": "memory",
+      "writer": "raj@bench.test",
+      "folder": "handbook",
+      "text": "The team standup is on Monday at 10:00."
+    },
+    {
+      "key": "standup-agent",
+      "kind": "memory",
+      "writer": "tom-claude",
+      "folder": "handbook",
+      "text": "The team standup is on Tuesday at 10:00."
+    },
+    {
+      "key": "tom-private",
+      "kind": "memory",
+      "writer": "tom@bench.test",
+      "text": "Tom takes client calls only before noon."
+    },
+    {
+      "key": "ana-private",
+      "kind": "memory",
+      "writer": "ana@bench.test",
+      "text": "Ana's salary review is in October."
+    },
+    {
+      "key": "finance-vendor",
+      "kind": "memory",
+      "writer": "ana@bench.test",
+      "folder": "finance",
+      "text": "Finance pays vendor invoices on the 15th of each month."
+    },
+    {
+      "key": "acme-security",
+      "kind": "memory",
+      "writer": "tom-claude",
+      "folder": "clients/acme",
+      "near": "acme-overview",
+      "text": "Acme requires a security review 5 days before each release."
+    },
+    {
+      "key": "expenses-agent",
+      "kind": "memory",
+      "writer": "ana-claude",
+      "folder": "handbook",
+      "near": "handbook-expenses",
+      "text": "Expense receipts go through the expenses form."
+    }
+  ]
+}

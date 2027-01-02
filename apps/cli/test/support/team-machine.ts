@@ -17,13 +17,14 @@ import { type Command, getClient, type Io } from '../../src/client.ts';
 import capture, { syncCaptures } from '../../src/commands/capture.ts';
 import connectCommand from '../../src/commands/connect.ts';
 import { disconnect } from '../../src/commands/disconnect.ts';
-import init, { handleHook } from '../../src/commands/init.ts';
+import { handleHook } from '../../src/commands/init.ts';
 import login from '../../src/commands/login.ts';
 import recall from '../../src/commands/recall.ts';
 import { captureLines } from '../../src/commands/status.ts';
 import workspace from '../../src/commands/workspace.ts';
 import { clock } from '../../src/hook.ts';
 import { type FakeCall, type FakeReply, type FakeRoutes, serveFake, testIo } from '../helpers.ts';
+import { oldInit } from './old-init.ts';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -127,6 +128,13 @@ export async function team() {
   let url = '';
   const routes: FakeRoutes = {
     'POST /v1/join': () => {
+      made += 1;
+      const key = `ob_key_${made}`;
+      good.set(key, person);
+      return { body: { workspace: 'kenso', key, agentId: `agent-${made}`, person: {} } };
+    },
+    // The key a person who signed in with the browser gets for their machine.
+    'POST /v1/device': () => {
       made += 1;
       const key = `ob_key_${made}`;
       good.set(key, person);
@@ -344,7 +352,7 @@ export function machine(env: Record<string, string> = {}) {
       return run(login);
     },
     use: (slug: string) => run(workspace, 'use', slug),
-    init: () => run(init, '--client', 'claude-code', '--share-captures'),
+    init: () => oldInit(ioFor().io),
     captureOn: async () => (await run(capture, 'on')).out,
     disconnect: async () => {
       const { io, stdout, stderr } = ioFor();

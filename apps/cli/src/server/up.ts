@@ -55,7 +55,7 @@ import {
   serverOffByHand,
   takeOff,
 } from './tailnet.ts';
-import { onTailnet, renderServer } from './templates.ts';
+import { hasPrivateImages, onTailnet, renderServer } from './templates.ts';
 import { forgetKept, keepFiles, putBack } from './way-back.ts';
 import { type Files, writeServer } from './write.ts';
 
@@ -251,21 +251,30 @@ type Pulled = { version: string; images?: unknown };
 export async function pullImage(run: Run, image: string, saved: Pulled): Promise<void> {
   if ((await run('image', 'inspect', '--format', '{{.Id}}', image)).code === 0) return;
   const { code, stderr } = await run('pull', '--quiet', image);
-  if (code !== 0) throw new CliError(pullProblem(stderr, saved));
+  if (code !== 0) throw new CliError(pullProblem(stderr, saved, image));
 }
 
-function pullProblem(stderr: string, { version, images }: Pulled): string {
+function pullProblem(stderr: string, { version, images }: Pulled, image = ''): string {
   if (images) {
     return `${lastLines(stderr, 5)}\nThe images were given by name: check the names, or sign in to their registry with docker login.`;
   }
-  // GitHub answers "denied" for an image that is not there too, unless the person may read them all.
-  if (/denied|unauthorized|authentication required|forbidden|\b40[13]\b/i.test(stderr)) {
-    return `The images are private for now, and GitHub refused them. Sign in with a GitHub user who may read them and a token with read:packages, then run this again:
+  if (/manifest unknown|not found/i.test(stderr))
+    return `There are no images of version ${version}. \`npm view @useonebrain/cli versions\` lists the versions there are. The images of a new one follow it within the hour.`;
+  const refused = /denied|unauthorized|authentication required|forbidden|\b40[13]\b/i.test(stderr);
+  const board = image.includes('/onebrain-orchestration:');
+  if (refused && (board || hasPrivateImages(version))) {
+    const what = board
+      ? 'The image of the board is private, and GitHub refused it.'
+      : `The images of version ${version} are private, and GitHub refused them. From 0.4.0 on they are public.`;
+    return `${what} Sign in with a GitHub user who may read ${board ? 'it' : 'them'} and a token with read:packages, then run this again:
   docker login ghcr.io --username <github user> --password-stdin < token.txt`;
   }
-  if (/manifest unknown|not found/i.test(stderr))
-    return `There are no images of version ${version}.`;
-  return lastLines(stderr);
+  // Anybody may pull the others. So a refusal means that GitHub does not know this image, or that somebody
+  // else answered: an old sign-in of this machine, or a proxy.
+  if (refused) {
+    return `${lastLines(stderr, 5)}\nGitHub refused the images of version ${version}, which need no sign-in. Check that this version exists (\`npm view @useonebrain/cli versions\`); the images of a new one follow it within the hour. If it does, an old sign-in on this machine may be in the way: run \`docker logout ghcr.io\` and then this again. A proxy between this machine and ghcr.io can refuse them too.`;
+  }
+  return `${lastLines(stderr, 5)}\nThe images did not arrive. This machine has to reach ghcr.io and pkg-containers.githubusercontent.com over HTTPS: check its network, its DNS and any proxy, then run this again.`;
 }
 
 export type Step = <T>(line: string, services: string[], work: () => Promise<T>) => Promise<T>;

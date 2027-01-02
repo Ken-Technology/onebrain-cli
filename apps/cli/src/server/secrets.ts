@@ -17,19 +17,13 @@ export type ServerSecrets = {
   backupPassphrase: string;
 };
 
-/**
- * Holds them all, and is the first file written (renderServer), so a run that stopped half way is
- * taken up again with the same secrets.
- */
+/** All secrets; written first (renderServer), so a half-done run resumes with the same ones. */
 export const SECRETS_FILE = 'secrets.json';
 
 // Letters, digits, - and _: they go into URLs and env files as they are.
 const password = () => randomBytes(32).toString('base64url');
 
-/**
- * New secrets for a new server. Show the person the recovery private key before the folder is
- * written: it is in no file, and a second run finds the folder and makes no other.
- */
+/** New secrets. Show the recovery private key before the folder is written: it is in no file. */
 export function createSecrets(): { secrets: ServerSecrets; recoveryPrivateKey: string } {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', {
     modulusLength: 4096,
@@ -81,8 +75,8 @@ function parse(text: string): ServerSecrets | null {
 }
 
 /**
- * The secrets of a server folder made before, or null. Null means "make new ones", so a folder
- * that holds a server but not its secrets is an error: with new keys the data would never open.
+ * A server folder's secrets, or null to make new ones. A server without its secrets is an error:
+ * new keys would never open the data.
  */
 export function readSecrets(dir: string): ServerSecrets | null {
   const file = join(dir, SECRETS_FILE);

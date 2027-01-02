@@ -26,12 +26,10 @@ import { isOff } from './switch.ts';
 import { readTail } from './tail.ts';
 import { liveFile, sessionFile, type Target } from './target.ts';
 
-export { saveStopped } from './refusal.ts';
-
 /**
- * What this machine knows of each session it captures: one small file per transcript under
- * ~/.config/onebrain/sessions. A hook registers a session and is gone; the one sender of its
- * target (sync.ts) notes in the same file how far the server has it.
+ * One small file per captured transcript under ~/.config/onebrain/sessions. Hooks register
+ * sessions; the one sender of the target (sync.ts) notes in the same file how far the server has
+ * each.
  */
 export type SessionState = {
   client: string;
@@ -39,31 +37,27 @@ export type SessionState = {
   path: string;
   cwd: string | null;
   /**
-   * Every folder a hook or its transcript ever named, each asked while it was there, and by its real
-   * path too: a Cursor window may have more than the one it is filed by, and close one while the
-   * session goes on. What was found then holds once the folder is gone, as a deleted worktree is.
+   * Every folder a hook or the transcript named, by its real path too, each asked while it was
+   * there: what was found then holds once the folder is gone.
    */
   folders?: string[] | undefined;
-  /** Where it goes and as whom (target.ts), as its last hook ran. None: noted before there was one. */
+  /** Target (target.ts) of its last hook. None: noted before targets existed. */
   target?: string | undefined;
-  /** The connection that one belongs to (connection.ts). Null: nobody was signed in then, so it is of none. */
+  /** That target's connection (connection.ts). Null: nobody was signed in, so it is of none. */
   connection?: string | null | undefined;
-  /**
-   * How long its file was when the server last took the sign-in: up to there it was said on the team, also
-   * when a refusal comes next.
-   */
+  /** File size when the server last took the sign-in: up to there it was said on the team. */
   good?: number | undefined;
   /**
-   * How long its file was at the last hook of its target, or where what a connection had left of it ends when
-   * that one took it up again (`taken`). In a home with more than one sign-in nothing after it is sent before
-   * the next such hook: nobody can say under which key it was said.
+   * File size at the last hook of its target, or where the rest ends that a connection took up
+   * again (`taken`). With several sign-ins nothing after it goes before the next hook: nobody can
+   * say under which key it was said.
    */
   upTo?: number | undefined;
   /** No hook of its target noted it since that one took it up again: `upTo` holds in any home. */
   taken?: boolean | undefined;
   /**
-   * Its first hook here said that it goes on, and its file was this long: it came to this machine with what
-   * it said elsewhere. That part does not go over a connection that began before the file was here.
+   * File size at a first hook that said the session goes on. That part was said elsewhere and does
+   * not go over a connection that began before the file was here.
    */
   before?: number | undefined;
   /** Claude Code made it as a fork: its file starts with another session's text. */
@@ -71,18 +65,18 @@ export type SessionState = {
   /** true: only its person may see what it teaches */
   private: boolean;
   /**
-   * true: one of its folders is marked --never. Nothing of it is sent or waits. Only this note
-   * stays, so that it is still private, and known by all its folders, once the mark is off.
+   * One of its folders is marked --never: nothing is sent or waits. The note stays, so it is still
+   * private and known by all its folders once the mark is off.
    */
   never?: boolean | undefined;
   /**
-   * The folder that is why, when no mark is: its `.git` file names a repository that does not know it,
-   * so it may be a worktree of one that is marked. onebrain capture status names it.
+   * The folder that is why when no mark is: its `.git` file names a repository that does not know
+   * it, so it may be a worktree of a marked one.
    */
   unclear?: string | undefined;
   /**
-   * Nothing it said before `until` is sent, when a --never mark was taken off. `any`: whether it said
-   * something before. An empty `until`: how much that is has to be found again.
+   * Set when a --never mark was taken off: nothing said before `until` is sent. `any`: it did say
+   * something before. Empty `until`: how much has to be found again.
    */
   held?: { until: string; any: boolean } | undefined;
   ended: boolean;
@@ -102,8 +96,8 @@ export type SessionState = {
   retryAt: string | null;
   lastCode: string | null;
   /**
-   * Where the part ends that is on its way, until the server took it. After a lost answer or a
-   * crash the same bytes go again, though the transcript grew: the server knows those.
+   * End of the part on its way, until the server takes it: a retry sends the same bytes, which the
+   * server knows.
    */
   cut?: number | null;
   /** where a part ends that the server refused: up to there it goes in smaller parts */
@@ -119,15 +113,11 @@ export type SessionState = {
   /** who drove it, as far as its transcript was read for that */
   origin?: Origin | undefined;
   /**
-   * Why nothing more of it is sent, though it is not marked. automated: a script drove it, and the
-   * team sends only what a person did. no_private: it is only for its person, and the key of its
-   * target has no private place.
+   * automated: a script drove it, and the team sends only what a person did. no_private: only for
+   * its person, and the target's key has no private place.
    */
   leftOut?: 'automated' | 'no_private' | undefined;
-  /**
-   * The script onebrain-capture sent it until now (from-script.ts), and noted none of its folders: they are
-   * looked up once, those too that are gone by now.
-   */
+  /** The onebrain-capture script sent it and noted no folders (from-script.ts): looked up once. */
   fromScript?: boolean | undefined;
 };
 
@@ -144,22 +134,16 @@ type Registration = Pick<
   goesOn?: boolean;
 };
 
-/**
- * The folders that were named for a session. Without a list its `cwd` is the one. With an empty one
- * nobody named any, and its `cwd` is only where the hook itself ran.
- */
+/** Without a list `cwd` is the folder; an empty list means `cwd` is only where the hook ran. */
 export const namedFolders = ({ folders, cwd }: Pick<SessionState, 'folders' | 'cwd'>): string[] =>
   folders ?? (cwd === null ? [] : [cwd]);
 
 const sessionsDir = (home: string) => join(configDir(home), 'sessions');
-/** The state file of a transcript. */
-const fileOf = sessionFile;
 
 /**
- * Notes a session to send, or that it ended. Quick enough for a hook: it never opens the
- * transcript. Registered again, a session keeps how far it was sent, and stays private once it was:
- * after a disconnect too, by the note it left. `isBegun`: whether its connection has begun. Until then
- * the time of the last hook tells of an older version (keepOlder in connection.ts).
+ * Notes a session to send, or that it ended; never opens the transcript. A known session keeps its
+ * progress and stays private, after a disconnect too (by its note). Until a connection has begun,
+ * the hook file's time still tells of an older version (keepOlder in connection.ts).
  */
 export function registerSession(home: string, session: Registration, isBegun = true): void {
   const { size, goesOn } = session;
@@ -199,10 +183,7 @@ export function registerSession(home: string, session: Registration, isBegun = t
 /** Its time says when a hook of the target last ran. */
 const hookFile = (home: string, target: string) => join(configDir(home), `capture-${target}.hook`);
 
-/**
- * Tells the sender of a target that a hook ran. The state of the session does not: another target's
- * sender, and this one itself, write states all day.
- */
+/** A hook ran. The state file cannot tell a sender that: other senders write states too. */
 export function noteHook(home: string, target: string): void {
   try {
     replaceFile(hookFile(home, target), '');
@@ -222,10 +203,7 @@ function mtimeOf(path: string): number {
   }
 }
 
-/**
- * Every session with a readable state file. A broken one is skipped: the others still go. Who asks again
- * and again follows them (followSessions).
- */
+/** Every session with a readable state file. followSessions is for who asks again and again. */
 export function readSessions(home: string): SessionState[] {
   const dir = sessionsDir(home);
   try {
@@ -274,32 +252,25 @@ function readChanged(
   return state;
 }
 
-/** How often who follows the sessions asks each state file, whatever the system told. */
+/** followSessions asks every file this often, whatever the system told. */
 const ASK_ALL_MS = 60_000;
 /** Linux keeps 16,384 changes for who watches a folder, and drops those that come after. */
 const TOLD_AT_MOST = 10_000;
-/** File systems of one machine, by the number Linux has for each: ext4, xfs, btrfs, zfs, f2fs, overlay, tmpfs. */
+/** Linux magic numbers of local file systems: ext4, xfs, btrfs, zfs, f2fs, overlay, tmpfs. */
 const LOCAL = [0xef53, 0x58465342, 0x9123683e, 0x2fc12fc1, 0xf2f52010, 0x794c7630, 0x01021994];
 
 /**
- * Whether the system tells of every change in a folder before the change is done, as Linux does. Other
- * systems tell of it later, and in a folder that other machines write to it tells of this one's alone.
+ * Whether the system tells of a change in a folder before the change is done: Linux, on a local
+ * file system only.
  */
 const tellsAtOnce = (dir: string) =>
   process.platform === 'linux' && LOCAL.includes(statfsSync(dir).type);
 
 /**
- * The same sessions as readSessions, for who looks every few seconds: the system tells which state files
- * changed since the last time, and only these are read. To ask 30,000 of them for their size and time was
- * half of what a look cost.
- *
- * It asks each file, as readSessions does, where it is not told, or cannot be sure: the first time, where
- * the system does not tell at once (tellsAtOnce) or the folder cannot be watched, after more changes than
- * the system may have kept, and when the folder changed and nothing was said of it. And once in ASK_ALL_MS,
- * whatever it was told.
- *
- * `read` answers the same list when it found nothing new, and the same object for a state that did not
- * change. `all`: ask each file.
+ * readSessions for who looks every few seconds (30,000 sessions): reads only the files the system
+ * reported. It asks every file when it cannot trust that: first time, no watcher, too many changes,
+ * a change with nothing told, and every ASK_ALL_MS. `read` answers the same list when nothing is
+ * new, and the same object for an unchanged state.
  */
 export function followSessions(home: string, now: () => number) {
   const dir = sessionsDir(home);
@@ -337,7 +308,8 @@ export function followSessions(home: string, now: () => number) {
     return state;
   };
   const read = async (all = false): Promise<SessionState[]> => {
-    // What there is to tell is told in the next turn of the event loop. Two: this may be in the middle of one.
+    // Watch events arrive in the next turn of the event loop; two, as this may be in the middle of
+    // one.
     await nextTurn();
     await nextTurn();
     const at = notedAt(home);
@@ -384,9 +356,8 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 export const notedAt = (home: string): number => mtimeOf(sessionsDir(home));
 
 /**
- * Tells the sender of `target` at rest that a state file changed after `since.noted` (notedAt), or that
- * a hook ran after `since.hooked` (hookedAt). The system says so at once. Where it cannot, as in a
- * folder on another machine, `any` finds it by the times.
+ * Tells a resting sender of a state change after `since.noted` or a hook after `since.hooked`.
+ * Where the system cannot watch (network folder), `any` goes by the file times.
  */
 export function whenNoted(home: string, target: string, since: { noted: number; hooked: number }) {
   let isTold = false;
@@ -417,7 +388,7 @@ export function whenNoted(home: string, target: string, since: { noted: number; 
 
 /** One session's state as it is now, or null. */
 export function readSession(home: string, path: string): SessionState | null {
-  return readState(fileOf(home, path));
+  return readState(sessionFile(home, path));
 }
 
 /** Writes a session's state as it is given. The sender changes one with updateSession. */
@@ -426,10 +397,8 @@ export function saveSession(home: string, state: SessionState): void {
 }
 
 /**
- * Writes the state of a session this machine does not know yet. False: it knows it, and what it
- * knows stays. A takeover does this for 30,000 sessions, so a new file is made in one step, without
- * the lock: only one process can make it, and a hook that writes at the same moment replaces it, as
- * if it had come first. What a process that died in between left is broken, and is written anew.
+ * Writes the state of a session not known yet; false: the known one stays. Without the lock, as a
+ * takeover adds tens of thousands: `wx` lets one process win, and a broken file is written anew.
  */
 export function addSession(home: string, state: SessionState): boolean {
   const file = stateFile(home, state.path);
@@ -443,9 +412,7 @@ export function addSession(home: string, state: SessionState): boolean {
 }
 
 /**
- * Changes fields of a session's state and answers the whole of it, with what a hook wrote since it
- * was last read: a session made private while a part was on its way stays private. Null: it has
- * no state (any more).
+ * Changes fields of the state as it is now, so what a hook wrote meanwhile holds. Null: no state.
  */
 export function updateSession(
   home: string,
@@ -461,8 +428,7 @@ export function updateSession(
 }
 
 /**
- * Takes a session up again for `target` from `offset` on, by its state or by the note it left. False: this
- * machine knows none.
+ * Takes a session up again for `target` from `offset`, by its state or its note. False: unknown.
  */
 export function resumeSession(
   home: string,
@@ -472,7 +438,10 @@ export function resumeSession(
   /** Where what was left ends, of a session that another sign-in noted since: no more of it is `target`'s. */
   upTo?: number,
 ): boolean {
-  const known = readJson(fileOf(home, path)) as Pick<SessionState, 'client' | 'sessionId'> | null;
+  const known = readJson(sessionFile(home, path)) as Pick<
+    SessionState,
+    'client' | 'sessionId'
+  > | null;
   if (!known) return false;
   const again = { cut: null, refusedTo: null, lastLine: null, failures: 0, retryAt: null };
   const left = upTo === undefined ? {} : { upTo, taken: true };
@@ -482,26 +451,25 @@ export function resumeSession(
 
 /** Forgets a session. */
 export function removeSession(home: string, path: string): void {
-  rmSync(fileOf(home, path), { force: true });
+  rmSync(sessionFile(home, path), { force: true });
 }
 
 /**
- * `stopped`: the status code that ended a sender for good, until the server takes a part again, for
- * a target that has something waiting.
- * `skipped`: the lines the server refused on their own, which are not sent again.
+ * `stopped`: status that ended a sender until the server takes a part again. `skipped`: lines the
+ * server refused on their own.
  */
 export type CaptureStatus = {
   lastSentAt: string | null;
   waiting: number;
   skipped: number;
   stopped: string | null;
-  /** That was no word of One Brain's own: a wifi login page or a proxy answered in its place. */
+  /** The refusal was not One Brain's own word: a wifi login page or a proxy answered. */
   inTheWay?: boolean | undefined;
   /** Automated runs that are not sent, as the team chose. */
   automated: number;
   /** Those of them that another program started through the Agent SDK: a person may have sat there. */
   automatedBySdk: number;
-  /** The sessions that are only for their person, and whose key has no private place. */
+  /** Sessions only for their person, whose key has no private place. */
   leftOut: { session: string; folder: string | null }[];
   /** Those not sent for a folder alone that may be of a repository marked --never (`unclear` above). */
   unclear: { session: string; folder: string }[];
@@ -509,7 +477,7 @@ export type CaptureStatus = {
   off: boolean;
 };
 
-/** `here`: what this environment is signed in with. While that is nothing, its sessions wait for nobody. */
+/** `here`: the current sign-in; while it is nobody's, its sessions wait for nobody. */
 export function captureStatus(home: string, here?: Target): CaptureStatus {
   const sessions = readSessions(home);
   const isNobodys = ({ target }: SessionState) => here?.connection === null && target === here.id;
@@ -614,10 +582,8 @@ function readState(file: string): SessionState | null {
 }
 
 /**
- * What onebrain disconnect leaves of a session in its file: how far it was sent, and whether it was
- * private or under --never, with when a mark was taken off. No path, folder or text. Registered
- * again after a new connect, the session goes on from there: nothing of it goes twice, and what was
- * its person's alone stays so.
+ * What disconnect leaves of a session: its progress and whether it was private or --never. No path,
+ * folder or text. After a new connect it goes on from there, and nothing goes twice.
  */
 const NOTE_FIELDS = [
   'client',
@@ -671,10 +637,7 @@ function fromNote(
   return isWhole(state) ? state : null;
 }
 
-/**
- * Turns every session's state into its note, and answers how many notes there are. What is no
- * session's state goes: a lock, a half-written file, one that cannot be read.
- */
+/** Turns every state into its note and answers how many; anything else in the folder goes. */
 export function keepNotes(home: string): number {
   const dir = sessionsDir(home);
   let names: string[];
@@ -715,7 +678,7 @@ export function replaceFile(file: string, text: string): void {
 function stateFile(home: string, path: string): string {
   ensureConfigDir(home);
   mkdirSync(sessionsDir(home), { recursive: true, mode: 0o700 });
-  return fileOf(home, path);
+  return sessionFile(home, path);
 }
 
 /** How long a state file is waited for, and when a lock on it counts as left behind. */
@@ -723,9 +686,8 @@ const STATE_WAIT_MS = 1_000;
 const STATE_STALE_MS = 5_000;
 
 /**
- * Reads a state file, changes it and writes it, one process at a time: the sender and a hook
- * would otherwise each write back what the other just changed. It takes well under a millisecond,
- * so a hook that waited a second goes on without: a session not noted is worse.
+ * One process changes a state file at a time. It takes under a millisecond, so after a second of
+ * waiting a hook goes on without the lock: a session not noted is worse.
  */
 function change(
   home: string,
@@ -752,8 +714,8 @@ function change(
 
 export type Lock = {
   /**
-   * Whether it is still held: a lock file deleted or taken over by hand is not. Who holds one for
-   * longer than a few minutes asks this each minute: it also shows the others that it lives.
+   * Whether it is still held. Who holds one for minutes calls this each minute, which also shows
+   * the others that it lives.
    */
   mine: () => boolean;
   release: () => void;
@@ -763,17 +725,13 @@ export type Lock = {
 const UNREADABLE_MS = 10_000;
 
 /**
- * How long a lock from another machine or container may go without a sign of life (Lock.mine) until
- * its holder counts as dead. A living sender gives one each minute, and at the worst each three: a
- * part may take that long to mask and send. The other holders are done sooner.
+ * A lock from another machine or container with no sign of life this long has a dead holder. A
+ * sender signs each minute, three at worst.
  */
 const ELSEWHERE_MS = 10 * 60_000;
 const SIGN_EVERY_MS = 60_000;
 
-/**
- * Where a process id says which process: this machine, and on Linux its process number space, since
- * a container has its own. Several of them may share one home folder.
- */
+/** Which process a pid means: the host, and on Linux the pid namespace (containers share homes). */
 const HERE = { host: hostname(), space: spaceOf() };
 
 function spaceOf(): string | null {
@@ -785,11 +743,8 @@ function spaceOf(): string | null {
 }
 
 /**
- * Makes `file` as this process's lock, or answers null while another process holds it. One whose
- * process is gone is taken over: no such process, another one under its id by now (`started`), where
- * no start is known a lock from before the machine started, or one older than `staleMs`. Of a lock
- * from another machine or container only its age tells (ELSEWHERE_MS): its process cannot be seen
- * from here.
+ * Makes `file` this process's lock, or null while another holds it. A dead holder's lock is taken
+ * over (isLeft).
  */
 export function takeLock(
   file: string,
@@ -857,10 +812,7 @@ function isLeft(file: string, held: string, staleMs: number): boolean {
   return age > uptime() * 1000 + 60_000;
 }
 
-/**
- * When a process started, as the system says it: tells a process from a later one with its id.
- * Null where that cannot be had cheaply (Windows): there the id alone counts.
- */
+/** When a process started, which tells it from a later one with its pid. Null on Windows. */
 export function startOf(pid: number): string | null {
   try {
     if (process.platform === 'linux') {
@@ -882,9 +834,8 @@ export function startOf(pid: number): string | null {
 }
 
 /**
- * Removes a dead lock. Many processes may find it dead at once, and one that is late would remove
- * the lock of the process that took it over. So only the one that makes the file beside it may
- * remove it, and looks at it again first.
+ * Removes a dead lock. Only who makes the claim file may, after looking again: else a late process
+ * removes the lock of the one that took it over.
  */
 function removeDead(file: string, dead: string): void {
   const claim = `${file}.claim`;

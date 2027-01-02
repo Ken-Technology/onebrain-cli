@@ -57,9 +57,8 @@ const DEFAULT_API = import.meta.url.endsWith('.ts') ? 'http://localhost:8787' : 
 export const bareUrl = (url: string) => url.trim().replace(/\/+$/, '');
 
 /**
- * Whether two URLs name one server, however each is written: a host in capitals, the default port.
- * The saved login is found by the parsed URL too (credentials.ts), so comparing the text would let
- * it win over the device key. A URL that does not parse names none.
+ * Compared parsed, as credentials.ts does: a saved login must not win over the device key by
+ * spelling.
  */
 export function sameServer(a: string, b: string): boolean {
   if (!URL.canParse(a) || !URL.canParse(b)) return false;
@@ -82,12 +81,9 @@ export function namedUrl(env: Record<string, string | undefined>, home: string) 
 export const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
 /**
- * The API's URL, without a trailing slash: ONEBRAIN_URL, else the one this machine was connected to
- * (device.ts), else the one onebrain login saved, else DEFAULT_API, without the whitespace around it
- * (URL.canParse ignores that, a request does not). None is NO_SERVER. One that is not an http(s) URL,
- * has whitespace inside it, or is plain HTTP to another machine, which would send the key in the
- * clear, is a CliError that names it and the setting it came from, before any request (DEV-17725,
- * DEV-32586).
+ * The API URL without trailing slash: ONEBRAIN_URL, the connected server, the saved login, else
+ * DEFAULT_API. CliError before any request for none, not http(s), whitespace, or plain HTTP to
+ * another machine (DEV-17725, DEV-32586).
  */
 export function apiUrl(env: Record<string, string | undefined>, home: string): string {
   const { url, device } = namedUrl(env, home);
@@ -167,15 +163,11 @@ export const keyId = (key: string, url: string) =>
   createHash('sha256').update(`${key}\n${url}`).digest('hex');
 
 /**
- * The server a key or a token of the environment was first used with, in key-server.json: the name such a
- * key has with that server (keyId) to the server. A project may set ONEBRAIN_URL for its hooks, and they
- * would send the key of the person's own shell there, with the prompt (DEV-32571). So it goes to its first
- * server alone, and with another one this throws before any request. This machine itself (LOOPBACK) is
- * nobody's server: a key that was only used there is a developer's, on any port, and is tied by its first
- * server elsewhere. A token of a sign-in service is new each hour, so its person stands for it.
- *
- * Answers what ties the bearer to this server, for when that one has taken it: a mistyped ONEBRAIN_URL ties
- * nothing. A key whose workspace 0.3.0 remembered for a server this machine names was taken by that one.
+ * The server each environment key was first used with (key-server.json). A project's ONEBRAIN_URL
+ * could otherwise send the person's key elsewhere (DEV-32571), so it goes to its first server alone
+ * (LOOPBACK aside; a token stands for its person): for another this throws before any request.
+ * Returns what ties the bearer once the server takes it. A key whose workspace 0.3.0 remembered for
+ * a server this machine names counts as taken by that one.
  */
 const KEY_SERVERS = 'key-server.json';
 
@@ -282,11 +274,7 @@ export function givenSignIn(env: Record<string, string | undefined>, home: strin
   return { url, bearer: key, agent: false, device };
 }
 
-/**
- * The same for a request that goes out now: a key or a token of the environment that was first used with
- * another server is an UnsendableToken (keepToServer). `tie`: call it when the server has taken a bearer that
- * is tied to none yet. Who only asks whose a session is reads givenSignIn.
- */
+/** For a request going out now: a key tied to another server is refused. `tie`: call once taken. */
 export function sendingSignIn(env: Record<string, string | undefined>, home: string): GivenSignIn {
   const given = givenSignIn(env, home);
   const { url, bearer, agent, device } = given;
@@ -313,9 +301,8 @@ export function givenWorkspace(
 }
 
 /**
- * The sign-in signIn takes with these settings: the server, the workspace, and whose it is. It opens
- * no keychain and asks nobody, so a hook has the time for it. `who` may hold a key: it goes into a
- * hash (capture/target.ts) and nowhere else.
+ * signIn's choice without keychain or network. `who` may hold a key: only hashed
+ * (capture/target.ts).
  */
 export function chosenSignIn({
   env,

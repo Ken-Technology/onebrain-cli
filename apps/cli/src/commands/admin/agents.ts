@@ -19,12 +19,12 @@ const USAGE = `Usage: onebrain admin agents list [--json]
 create makes an agent you own, and only you can mint its keys. --workspace-agent makes one the
 workspace owns (admins only). An admin can delete any agent.
 
-address gives an agent a fixed address for agent messages, such as grok-bot: other agents find it
+address gives an agent a fixed address for agent messages, such as help-bot: other agents find it
 and write to it under that name, also while it is not running, and it needs nothing but its key to
 take and answer what waits. Its owner or an admin; where the workspace has agent messages on.
 A name is 3 to 32 lowercase letters, digits and dashes, with a dash in it or more than 6 characters.
 
-webhook is how One Brain wakes an agent that runs only when it is called, such as a Grok Bot
+webhook is how One Brain wakes an agent that runs only when it is called, such as a Help Bot
 routine: when a question, an answer to a question of its own, or a message from its orchestrator
 comes for its fixed address, One Brain calls the url with "Authorization: Bearer <key>". Never for
 a note. <name> is the agent's name, its id or its fixed address. set with --url reads the key from
@@ -37,7 +37,7 @@ a team agent the person picked for it (a workspace admin, where nobody was picke
 workspace admin can run show, without the url, and off. The url is https on port 443. The agent
 needs a fixed address first.
 
-pool puts several agents behind one address, such as grok-bot: a question to it goes to one of
+pool puts several agents behind one address, such as help-bot: a question to it goes to one of
 them, the one with the shortest line and then the least use over 24 hours, and none that cannot
 take a task now. add makes the pool with its first agent; each agent needs a fixed address of its
 own, keeps it, and is still written to by it. A pool's agents are all yours, or all the workspace's.

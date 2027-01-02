@@ -1,6 +1,6 @@
 // Loaded before every test file (root vitest.config.ts, setupFiles). Only the CLI's tests are
-// touched. Their scratch folders went to the temp folder and stayed there: 1,667 `onebrain-*`
-// folders in a day in the Windows laptop owner's own %TEMP% (DEV-19611). So each CLI test file
+// touched. Their scratch folders went to the temp folder and stayed there: on Windows a person's own
+// %TEMP% filled with `onebrain-*` folders (DEV-19611). So each CLI test file
 // gets a temp folder of its own inside the run's (temp-run.ts), as TMPDIR, TEMP and TMP: os.tmpdir()
 // reads them (TMPDIR on Unix, TEMP on Windows), and so does every process a test starts with this
 // environment. When the file's tests are over, passed or failed, the folder goes with everything in

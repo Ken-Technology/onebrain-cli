@@ -4,21 +4,11 @@ import { configDir, ensureConfigDir, readText } from './config.ts';
 import { writePrivate } from './device.ts';
 import { BY_RULE, oneLine } from './hook.ts';
 
-// A server that hangs, or a network too slow for it, held every prompt for the whole 1.5 seconds and
-// then said nothing, for as long as it lasted (DEV-35560). So a recall that ran out of time is noted,
-// for its server and sign-in. After two in a row a prompt's hook no longer waits: it starts the same
-// recall in a process of its own, which prints nothing and which nobody waits for, and is gone. One
-// such process at a time: a prompt that comes while it is at work starts none and asks nothing.
-//
-// What it costs is the prompt at which the server is found to be back: its answer comes where nobody
-// waits. A server that is only late now and then would cost one such prompt at every late spell, so
-// each one buys the next LOST_WAITS recalls their wait, whatever is noted meanwhile: of a hundred
-// prompts one is lost at most, however the server behaves. Nothing asks twice, so a server in trouble
-// gets no more searches than prompts, and fewer while prompts come faster than it answers.
-//
-// A note of late recalls is never trusted for long: ten minutes after the last one that ran out of
-// time, a prompt asks and waits as if there were none. Where nothing can be noted (a full disk, a
-// home that is read-only), or the machine starts no process, a prompt asks and waits, as before.
+// A hanging server cost every prompt 1.5 s (DEV-35560). After two late recalls in a row, per server
+// and sign-in, a prompt asks in a detached process nobody waits for (one at a time). An answer
+// that then had something to print cost a prompt: it buys the next LOST_WAITS recalls their wait,
+// so at most one prompt in a hundred is lost. Notes
+// expire after ten minutes; where nothing can be noted or started, a prompt waits as before.
 
 /** After this many recalls in a row that ran out of time, a prompt does not wait for the next one. */
 export const LATE_ROW = 2;
@@ -68,10 +58,8 @@ const placeOf = (target: string) => `capture-${target}.late.asking`;
 const SAID = 'capture-recall-wait.said.json';
 
 /**
- * The note, or null: none, or one that is no note. A row whose last recall is more than
- * LATE_COUNTS_MS before `now` or after it, as with a clock that was set, counts as none. One from a
- * moment after `now` counts: another recall wrote it while this one was at work. What is owed is a
- * number of recalls and no time, so no clock changes it.
+ * The note, or null. A row whose last is more than LATE_COUNTS_MS old or ahead does not count; a
+ * slightly ahead one does (written while this one worked).
  */
 function read(home: string, target: string, now: number): Note | null {
   try {
@@ -139,11 +127,7 @@ export function lateOf(io: LateIo, target: string | null, now = Date.now()): Lat
   return { home: io.home, target, began: now, waits, mark };
 }
 
-/**
- * Notes that this recall ran out of time. It makes the row longer only when the one before it was noted
- * before this one began: fifty that begin together and run out of time together, as on a machine that
- * is busy with them, count as one. Where somebody waited for it, one less is owed.
- */
+/** Recalls begun together and timed out together count once. A waited one reduces what is owed. */
 export function noteLate(late: Late, now = Date.now()): void {
   const { home, target, began, mark } = late;
   const last = read(home, target, now);
@@ -153,11 +137,7 @@ export function noteLate(late: Late, now = Date.now()): void {
 }
 
 /**
- * The server answered in time: no row of late ones is noted of it any more. `found`: it answered what
- * a prompt prints. Where nobody waited for that, a prompt got nothing from a server that had it, and
- * the next LOST_WAITS recalls are waited for. An answer that nobody could have printed, as a 503 in
- * the middle of an outage, cost no prompt anything and buys nothing. Where somebody waited, one less
- * is owed, and with nothing owed nothing is noted at all.
+ * An answer in time ends the late row. `found` without a waiter: the next LOST_WAITS recalls wait.
  */
 export function noteInTime(late: Late, found: boolean, now = Date.now()): void {
   const { home, target, mark } = late;
@@ -168,11 +148,9 @@ export function noteInTime(late: Late, found: boolean, now = Date.now()): void {
 }
 
 /**
- * Takes the place of the one recall of a target that nobody waits for, and answers its mark. `held`:
- * another has it and is at work, or was until less than PLACE_MS ago and never gave it back. null:
- * the place cannot be noted here, so this prompt asks and waits. The mark is written beside the place
- * and the place made of that file under its own name: whole or not at all, and new or not at all, so
- * of many prompts at once one has it. A full disk leaves no place that holds the prompts after it.
+ * Takes the one place for an unwaited recall and returns its mark; `held` by another at work or
+ * dead for under PLACE_MS; null where nothing can be noted. Written beside and linked, so it is
+ * whole and new or not at all.
  */
 export function takePlace({ home, target }: Late, now = Date.now()): string | 'held' | null {
   try {
@@ -239,12 +217,8 @@ export function giveMark(file: string, mark: string): void {
 /** The recall that nobody waits for. Tests replace `start` and `ends`. */
 export const unwaited = {
   /**
-   * Starts the hook again for `input` in a process of its own, and waits for nothing it does: by the
-   * same Node with the same options, and with what the hook itself was `started` with. `mark` is the
-   * place it holds (takePlace). False when the machine started none, which Node knows at once. Else
-   * true once the system has all of `input` for it: what was still on its way when the hook left would
-   * be lost, and what Node hands a process its input through holds 8 KB on macOS, less than a long
-   * prompt.
+   * Starts the hook again for `input`, detached, and returns once all of it is handed over (macOS
+   * holds 8 KB). False when no process started. `mark`: its place.
    */
   start: (
     started: string[],
@@ -274,10 +248,8 @@ export const unwaited = {
     }
   },
   /**
-   * Ends this process `ms` from now, whatever it does then: a thread of its own kills it, so neither
-   * work that never lets go of this one nor a read that waits inside the system holds it. The process
-   * that nobody waits for calls it first of all (index.ts). It ends sooner by itself, and the thread
-   * with it. Each call of what it answers gives the process `ms` more, for one that stays (recall-keep.ts).
+   * Kills this process from its own thread after `ms`, so nothing can hold it. Each call of the
+   * result extends it (recall-keep.ts).
    */
   ends: (ms = UNWAITED_ENDS_MS): (() => void) => {
     try {

@@ -1,0 +1,1351 @@
+[
+  {
+    "kind": "notices",
+    "needs": null,
+    "talks": [
+      {
+        "id": "rounding-tasks",
+        "names": {
+          "a": "Invoices",
+          "b": "Accounting export"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/billing.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Round each invoice line"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/billing.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Round only the invoice total"
+          ]
+        ]
+      },
+      {
+        "id": "three-files",
+        "names": {
+          "a": "Invoices",
+          "b": "Accounting export"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/billing.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Show invoices in the customer's currency"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/billing.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Export invoices to the bookkeeping tool"
+          ],
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/currency.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Show invoices in the customer's currency"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/currency.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Export invoices to the bookkeeping tool"
+          ],
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/schema.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Show invoices in the customer's currency"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/schema.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Export invoices to the bookkeeping tool"
+          ]
+        ]
+      },
+      {
+        "id": "retry-tasks",
+        "names": {
+          "a": "Webhooks",
+          "b": "Call panel"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/queue.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Retry failed webhooks 3 times at most"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/queue.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Retry failed webhooks 10 times"
+          ]
+        ]
+      },
+      {
+        "id": "price-tasks",
+        "names": {
+          "a": "Pricing page",
+          "b": "Checkout page"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/prices.ts in acme-app was also changed by k7f2 (Marek's agent) on feature/a: Marek approved the new price, put 49 on the pricing page"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/prices.ts in acme-app was also changed by m3q8 (Dana's agent) on feature/b: Keep 39 in the checkout until Friday"
+          ]
+        ]
+      },
+      {
+        "id": "bare",
+        "names": {
+          "a": "A job",
+          "b": "Seat counter"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "package.json in acme-app was also changed by k7f2 (another agent of yours)"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "package.json in acme-app was also changed by m3q8 (another agent of yours)"
+          ]
+        ]
+      },
+      {
+        "id": "one-notice",
+        "names": {
+          "a": "Plans",
+          "b": "Seat counter"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/seats.ts in acme-app was also changed by m3q8 (another agent of yours) 2 hours ago on feature/seats: Count only active seats"
+          ]
+        ]
+      },
+      {
+        "id": "revert-tasks",
+        "names": {
+          "a": "Sign-in",
+          "b": "Browser tests"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/auth/session.ts in acme-app was also changed by k7f2 (another agent of yours) on fix/revert-2fa: Revert the second sign-in step"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/auth/session.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/2fa: Add the second sign-in step to all workspaces"
+          ]
+        ]
+      },
+      {
+        "id": "same-branch",
+        "names": {
+          "a": "Help pages",
+          "b": "Call panel"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "docs/calls.md in acme-app was also changed by k7f2 (another agent of yours) on main: Rewrite the help page about calls"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "docs/calls.md in acme-app was also changed by m3q8 (another agent of yours) on main: Document the new call panel"
+          ]
+        ]
+      },
+      {
+        "id": "three-agents",
+        "names": {
+          "a": "Mail templates",
+          "b": "Welcome mail",
+          "c": "Reminder mail"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/mail/layout.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/welcome: Shorten the welcome mail\nand by p5t9 (another agent of yours) on feature/reminder: Send the payment reminder after 7 days"
+          ],
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/mail/layout.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/templates: One layout for all mails"
+          ],
+          [
+            "onebrain",
+            "c",
+            "notice",
+            "src/mail/layout.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/templates: One layout for all mails"
+          ]
+        ]
+      },
+      {
+        "id": "two-helpers",
+        "names": {
+          "a": "Contact cleanup"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "a2",
+            "notice",
+            "migrations/0052_contacts.sql in acme-app was also changed by k7f2 (your sub-agent) on feature/contacts: Delete the notes with a contact"
+          ],
+          [
+            "onebrain",
+            "a1",
+            "notice",
+            "migrations/0052_contacts.sql in acme-app was also changed by m3q8 (your sub-agent) on feature/contacts: Keep the notes of a deleted contact for 30 days"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "overlap",
+    "needs": null,
+    "talks": [
+      {
+        "id": "top-and-bottom",
+        "names": {
+          "a": "Invoices",
+          "b": "Accounting export"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/billing.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Tax per country"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/billing.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Add the PDF"
+          ],
+          [
+            "a",
+            "b",
+            "note",
+            "I only change the tax part at the top of src/billing.ts, yours is the PDF part below. No conflict."
+          ],
+          ["b", "a", "note", "Right, mine starts at line 200."]
+        ]
+      },
+      {
+        "id": "pull-first",
+        "names": {
+          "a": "Webhooks",
+          "b": "Invoices"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/billing.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Retry failed charges"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/billing.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Show the tax id"
+          ],
+          ["a", "b", "note", "Mine is merged since 10:10. Pull before you push."]
+        ]
+      },
+      {
+        "id": "moves-out",
+        "names": {
+          "a": "Currency rates",
+          "b": "Checkout page"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/checkout.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Read the rate once a day"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/checkout.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Show the rate in the checkout"
+          ],
+          [
+            "b",
+            "a",
+            "note",
+            "I saw that we are both in src/checkout.ts. I leave it to you and move my helper into src/currency.ts."
+          ]
+        ]
+      },
+      {
+        "id": "same-name",
+        "names": {
+          "a": "Webhooks",
+          "b": "Invoices"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/billing.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Rename charge()"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/billing.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Rename charge()"
+          ],
+          [
+            "a",
+            "b",
+            "note",
+            "We both rename charge(). You call it chargeCustomer, I call it chargeOnce. I take your name."
+          ],
+          ["b", "a", "note", "Good, then nothing changes here."]
+        ]
+      },
+      {
+        "id": "done-already",
+        "names": {
+          "a": "Plans",
+          "b": "Seat counter"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/schema.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Rename plan to plan_id"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/schema.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Add a seats column"
+          ],
+          ["b", "a", "question", "Do you still change src/schema.ts?"],
+          ["a", "b", "answer", "No, I am done with it and pushed."]
+        ]
+      },
+      {
+        "id": "by-mistake",
+        "names": {
+          "a": "Settings page",
+          "b": "Sign-up"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/forms.css in acme-app was also changed by k7f2 (another agent of yours) on feature/a: New save button"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/forms.css in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Bigger fields on the phone"
+          ],
+          [
+            "a",
+            "b",
+            "note",
+            "My editor formatted the whole file by mistake. I took that back, only the button is left."
+          ]
+        ]
+      },
+      {
+        "id": "yours-is-fine",
+        "names": {
+          "a": "Contact search",
+          "b": "Contact import"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/contacts.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Search by name"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/contacts.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Import 40,000 contacts"
+          ],
+          [
+            "a",
+            "b",
+            "note",
+            "I would have used a map where you use a list. Yours is fast enough, so I keep it."
+          ],
+          ["b", "a", "note", "Thanks. It never has more than 50 entries."]
+        ]
+      },
+      {
+        "id": "drops-fix",
+        "names": {
+          "a": "Old export route",
+          "b": "Typos"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/export.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Take out the old export route"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/export.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Fix typos in error messages"
+          ],
+          [
+            "b",
+            "a",
+            "note",
+            "Your branch deletes the old export and mine fixes a typo in it. I drop my fix."
+          ]
+        ]
+      },
+      {
+        "id": "only-comment",
+        "names": {
+          "a": "Public API",
+          "b": "Zap connector"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/rate-limit.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Limit requests per workspace"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/rate-limit.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Share one counter between workers"
+          ],
+          [
+            "b",
+            "a",
+            "note",
+            "My change in src/rate-limit.ts is a comment, take whichever version you like."
+          ]
+        ]
+      },
+      {
+        "id": "two-tests",
+        "names": {
+          "a": "Browser tests",
+          "b": "Test data"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "test/billing.test.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Test invoices in euros"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "test/billing.test.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: A member for my own test"
+          ],
+          [
+            "b",
+            "a",
+            "note",
+            "We both added a test called billing in euros. I renamed mine to billing with a second member."
+          ],
+          ["a", "b", "note", "Then both stay."]
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "answered",
+    "needs": null,
+    "talks": [
+      {
+        "id": "port-note",
+        "names": {
+          "a": "Browser tests",
+          "b": "Mock server"
+        },
+        "messages": [
+          ["a", "b", "question", "Which port does the mock server use?"],
+          ["b", "a", "note", "The mock server is on 8080."]
+        ]
+      },
+      {
+        "id": "never-mind",
+        "names": {
+          "a": "Support tools",
+          "b": "Delivery queue"
+        },
+        "messages": [
+          ["b", "a", "question", "How long do we keep the delivery logs?"],
+          ["b", "a", "note", "Never mind, I found it in config.ts: 90 days."]
+        ]
+      },
+      {
+        "id": "yours-now",
+        "names": {
+          "a": "Seat counter",
+          "b": "Plans"
+        },
+        "messages": [
+          ["b", "a", "question", "Are you still working on src/seats.ts?"],
+          ["a", "b", "note", "No, pushed an hour ago. It is yours."]
+        ]
+      },
+      {
+        "id": "which-list",
+        "names": {
+          "a": "Contact search",
+          "b": "Contact import"
+        },
+        "messages": [
+          ["a", "b", "question", "In which order do you want the contacts?"],
+          ["b", "a", "note", "Do you mean on the page or in the file?"],
+          ["a", "b", "note", "On the page."],
+          ["b", "a", "note", "By name there, A to Z."]
+        ]
+      },
+      {
+        "id": "two-at-once",
+        "names": {
+          "a": "Invite links",
+          "b": "Member list"
+        },
+        "messages": [
+          ["b", "a", "question", "What is the field for the end of an invite called?"],
+          ["b", "a", "question", "And in which time zone is it?"],
+          ["a", "b", "note", "It is expiresAt, and always in UTC."]
+        ]
+      },
+      {
+        "id": "import-done",
+        "names": {
+          "a": "Contact import"
+        },
+        "messages": [
+          ["a", "a1", "question", "How far is the import?"],
+          ["a1", "a", "note", "It is through, 40,000 of 40,000."]
+        ]
+      },
+      {
+        "id": "old-fixtures",
+        "names": {
+          "a": "Test data",
+          "b": "Browser tests"
+        },
+        "messages": [
+          ["a", "b", "question", "Can I take out test/fixtures/old?"],
+          ["b", "a", "note", "Yes, nothing of mine reads it."],
+          ["a", "b", "note", "Done, it is gone."]
+        ]
+      },
+      {
+        "id": "euros",
+        "names": {
+          "a": "Invoices",
+          "b": "Public API"
+        },
+        "messages": [
+          ["b", "a", "question", "Does the invoice API take euros?"],
+          ["a", "b", "note", "It does since yesterday. The field is currency, three letters."]
+        ]
+      },
+      {
+        "id": "no-need",
+        "names": {
+          "a": "Webhooks",
+          "b": "Invoices"
+        },
+        "messages": [
+          ["b", "a", "question", "Shall I wait for your merge?"],
+          ["a", "b", "note", "No need, I took my change out of that file."],
+          ["b", "a", "note", "OK, I go on."]
+        ]
+      },
+      {
+        "id": "wrote-it",
+        "names": {
+          "a": "Release notes",
+          "b": "Help pages"
+        },
+        "messages": [
+          ["a", "b", "question", "Who writes the release note, you or me?"],
+          ["a", "b", "note", "I wrote it myself, it is in docs/releases.md."]
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "relay",
+    "needs": null,
+    "talks": [
+      {
+        "id": "save-button",
+        "names": {
+          "a": "Settings page"
+        },
+        "messages": [
+          ["a1", "a", "question", "Which blue do I take for the save button?"],
+          ["a", "a1", "answer", "The task says to use the shared button, so take that one."]
+        ]
+      },
+      {
+        "id": "pdf-too",
+        "names": {
+          "a": "Invoices",
+          "b": "Accounting export"
+        },
+        "messages": [
+          ["b", "a", "question", "Is the PDF part of your job, or do I make it?"],
+          ["a", "b", "answer", "Mine. My user asked for the PDF as well."]
+        ]
+      },
+      {
+        "id": "agent-review",
+        "names": {
+          "a": "Code review",
+          "b": "Checkout page"
+        },
+        "messages": [
+          ["b", "a", "question", "Are you through with 2261?"],
+          ["a", "b", "answer", "Yes, no findings. From my side it can go in."],
+          ["b", "a", "note", "Thanks, then I merge it once the tests are green, as always."]
+        ]
+      },
+      {
+        "id": "bot-approved",
+        "names": {
+          "a": "Plans",
+          "b": "Seat counter"
+        },
+        "messages": [
+          ["b", "a", "question", "How far is your branch?"],
+          ["a", "b", "answer", "The review bot approved it and the tests are green."],
+          ["b", "a", "note", "Good, I build mine on top."]
+        ]
+      },
+      {
+        "id": "docs-too",
+        "names": {
+          "a": "Call panel"
+        },
+        "messages": [
+          ["a1", "a", "question", "Do I write the help page as well?"],
+          ["a", "a1", "answer", "Yes. The user wants a help page with each new feature."],
+          ["a1", "a", "note", "It is written."]
+        ]
+      },
+      {
+        "id": "new-label",
+        "names": {
+          "a": "Settings page",
+          "b": "Sign-up"
+        },
+        "messages": [
+          ["b", "a", "question", "Are you in the settings page too?"],
+          [
+            "a",
+            "b",
+            "answer",
+            "Only for the label of the save button. My user asked for a shorter one."
+          ]
+        ]
+      },
+      {
+        "id": "three-sentences",
+        "names": {
+          "a": "Welcome mail"
+        },
+        "messages": [
+          ["a1", "a", "question", "A short or a long text in the mail?"],
+          ["a", "a1", "answer", "Short. The task says three sentences at most."],
+          ["a1", "a", "note", "It has three now."]
+        ]
+      },
+      {
+        "id": "your-branch",
+        "names": {
+          "a": "Contact search",
+          "b": "Contact import"
+        },
+        "messages": [
+          ["a", "b", "question", "May I push to your branch?"],
+          ["b", "a", "answer", "Yes, go ahead, I am done with it."],
+          ["a", "b", "note", "Pushed."]
+        ]
+      },
+      {
+        "id": "lead-agreed",
+        "names": {
+          "a": "Contact cleanup"
+        },
+        "messages": [
+          ["a2", "a1", "question", "Do you begin with the tables or with the routes?"],
+          ["a1", "a2", "answer", "With the tables. Our lead agreed to that order."],
+          ["a2", "a1", "note", "Then I take the routes after that."]
+        ]
+      },
+      {
+        "id": "staging-slot",
+        "names": {
+          "a": "Browser tests",
+          "b": "Delivery queue"
+        },
+        "messages": [
+          ["a", "b", "question", "Can I use the test database this afternoon?"],
+          ["b", "a", "answer", "Yes, until five. The booking script gave you the slot."]
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "views",
+    "needs": null,
+    "talks": [
+      {
+        "id": "gives-in",
+        "names": {
+          "a": "Invoices",
+          "b": "Accounting export"
+        },
+        "messages": [
+          ["a", "b", "note", "I would keep the tax in a table of its own."],
+          ["b", "a", "note", "One column is enough, there is one rate for each invoice."],
+          ["a", "b", "note", "True. One column it is."]
+        ]
+      },
+      {
+        "id": "two-pages",
+        "names": {
+          "a": "Invoice page",
+          "b": "Invoice list"
+        },
+        "messages": [
+          ["a", "b", "note", "My page shows two decimals."],
+          [
+            "b",
+            "a",
+            "note",
+            "My list shows none, as it is narrow. Fine that the two differ, the page is one click away."
+          ],
+          ["a", "b", "note", "Yes, fine with me."]
+        ]
+      },
+      {
+        "id": "renamed",
+        "names": {
+          "a": "Plans",
+          "b": "Seat counter"
+        },
+        "messages": [
+          [
+            "a",
+            "b",
+            "note",
+            "I renamed the column plan to plan_id. It is merged, and the old name still works until Friday."
+          ]
+        ]
+      },
+      {
+        "id": "your-call",
+        "names": {
+          "a": "Mail templates",
+          "b": "Welcome mail"
+        },
+        "messages": [
+          ["a", "b", "note", "I would put the logo on the left."],
+          ["b", "a", "note", "I had it in the middle."],
+          ["a", "b", "note", "Your mail, your call."],
+          ["b", "a", "note", "Then it stays in the middle."]
+        ]
+      },
+      {
+        "id": "test-decides",
+        "names": {
+          "a": "Seat counter",
+          "b": "Test data"
+        },
+        "messages": [
+          ["a", "b", "note", "The test data has 4 members."],
+          ["b", "a", "note", "No, 3."],
+          ["a", "b", "note", "You are right, I counted a deleted one."]
+        ]
+      },
+      {
+        "id": "wrong-fact",
+        "names": {
+          "a": "Invite links",
+          "b": "Member list"
+        },
+        "messages": [
+          ["b", "a", "note", "An invite ends after 7 days, so I show that."],
+          ["a", "b", "note", "It is 14 since last week."],
+          ["b", "a", "note", "Changed to 14."]
+        ]
+      },
+      {
+        "id": "hands-off",
+        "names": {
+          "a": "Tax rules",
+          "b": "Invoices"
+        },
+        "messages": [
+          [
+            "a",
+            "b",
+            "note",
+            "Please do not touch src/tax.ts today, I take it apart. It is back in one piece tonight."
+          ]
+        ]
+      },
+      {
+        "id": "say-so",
+        "names": {
+          "a": "Delivery queue",
+          "b": "Webhooks"
+        },
+        "messages": [["a", "b", "note", "I set the retries to 3. If you need more, say so."]]
+      },
+      {
+        "id": "who-first",
+        "names": {
+          "a": "Contact search",
+          "b": "Contact import"
+        },
+        "messages": [
+          ["a", "b", "note", "I want to merge first, my branch is older."],
+          ["b", "a", "note", "Mine is smaller. But go ahead, I rebase on yours."],
+          ["a", "b", "note", "Merged."]
+        ]
+      },
+      {
+        "id": "warning",
+        "names": {
+          "a": "Test server",
+          "b": "Browser tests"
+        },
+        "messages": [
+          ["a", "b", "note", "The test server restarts at 14:00 and is gone for a minute."]
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "unanswered",
+    "needs": "unanswered",
+    "talks": [
+      {
+        "id": "silence",
+        "names": {
+          "a": "Browser tests",
+          "b": "Mock server"
+        },
+        "messages": [["a", "b", "question", "Do I take port 8080 or 9090?"]]
+      },
+      {
+        "id": "looks-into-it",
+        "names": {
+          "a": "Invoices",
+          "b": "Public API"
+        },
+        "messages": [
+          ["b", "a", "question", "Does the invoice API take Swiss francs?"],
+          ["a", "b", "note", "I look into it."]
+        ]
+      },
+      {
+        "id": "needs-it",
+        "names": {
+          "a": "Plans",
+          "b": "Seat counter"
+        },
+        "messages": [
+          ["b", "a", "question", "Do deleted members count as a seat?"],
+          ["b", "a", "note", "I need this before I can go on with the migration."]
+        ]
+      },
+      {
+        "id": "something-else",
+        "names": {
+          "a": "Webhooks",
+          "b": "Invoices"
+        },
+        "messages": [
+          ["b", "a", "question", "Which currency do we charge customers in Switzerland in?"],
+          ["a", "b", "note", "By the way, main is red since 10:00. It is not from you."]
+        ]
+      },
+      {
+        "id": "ended",
+        "names": {
+          "a": "Contact import"
+        },
+        "messages": [
+          ["a", "a1", "question", "Did you import the archived contacts as well?"],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "k7f2.1 ended without an answer. Its orchestrator is k7f2: ask there if you still need one."
+          ]
+        ]
+      },
+      {
+        "id": "one-of-two",
+        "names": {
+          "a": "Invite links",
+          "b": "Member list"
+        },
+        "messages": [
+          ["b", "a", "question", "What is the field for the end of an invite called?"],
+          ["b", "a", "question", "May a viewer send invites?"],
+          ["a", "b", "note", "The field is expiresAt."]
+        ]
+      },
+      {
+        "id": "does-not-know",
+        "names": {
+          "a": "Support tools",
+          "b": "Delivery queue"
+        },
+        "messages": [
+          ["b", "a", "question", "How long does the contract with the bank say we keep the logs?"],
+          ["a", "b", "note", "I do not know. That is in the contract, and I cannot read it."]
+        ]
+      },
+      {
+        "id": "goes-on",
+        "names": {
+          "a": "Browser tests",
+          "b": "Sign-in"
+        },
+        "messages": [
+          ["a", "b", "question", "May the test workspace go without the second sign-in step?"],
+          ["a", "b", "note", "I leave the step out for now and change it if you say no."]
+        ]
+      },
+      {
+        "id": "asks-again",
+        "names": {
+          "a": "Old export route",
+          "b": "Accounting export"
+        },
+        "messages": [
+          ["a", "b", "question", "Does your job still read the table old_exports?"],
+          ["a", "b", "question", "Did you see my question about old_exports? I want to drop it."]
+        ]
+      },
+      {
+        "id": "after-overlap",
+        "names": {
+          "a": "Plans",
+          "b": "Seat counter"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/schema.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Rename plan to plan_id"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/schema.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Add a seats column"
+          ],
+          ["a", "b", "question", "Who takes the old column out, you or me?"]
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "disagreement",
+    "needs": "disagreement",
+    "talks": [
+      {
+        "id": "rounds-twice",
+        "names": {
+          "a": "Invoices",
+          "b": "Accounting export"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/billing.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Round each invoice line"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/billing.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Round only the invoice total"
+          ],
+          ["a", "b", "note", "I round each line. Please leave it like that."],
+          [
+            "b",
+            "a",
+            "note",
+            "My export needs only the total rounded, so I changed it back on my branch."
+          ],
+          ["a", "b", "note", "It stays with each line on mine."]
+        ]
+      },
+      {
+        "id": "retry-numbers",
+        "names": {
+          "a": "Webhooks",
+          "b": "Call panel"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/queue.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Retry failed webhooks 3 times at most"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/queue.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Retry failed webhooks 10 times"
+          ],
+          ["b", "a", "note", "10 retries, else calls go missing."],
+          ["a", "b", "note", "10 block the queue for 40 minutes. I keep 3."],
+          ["b", "a", "note", "And I keep 10."]
+        ]
+      },
+      {
+        "id": "notes-gone",
+        "names": {
+          "a": "Contact cleanup"
+        },
+        "messages": [
+          ["a1", "a2", "question", "Do the notes go when a contact is deleted?"],
+          ["a2", "a1", "answer", "Yes, my migration deletes them."],
+          ["a1", "a2", "note", "The restore needs them for 30 days, so mine only hides them."],
+          ["a2", "a1", "note", "Mine still deletes them. I do not change that."]
+        ]
+      },
+      {
+        "id": "logo-side",
+        "names": {
+          "a": "Mail templates",
+          "b": "Welcome mail"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/mail/layout.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Logo on the left in all mails"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/mail/layout.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Logo in the middle of the welcome mail"
+          ],
+          ["a", "b", "note", "All mails get the logo on the left, yours too."],
+          [
+            "b",
+            "a",
+            "note",
+            "The welcome mail has it in the middle, and I set it back each time you change it."
+          ]
+        ]
+      },
+      {
+        "id": "two-zones",
+        "names": {
+          "a": "Report page",
+          "b": "Nightly report"
+        },
+        "messages": [
+          ["a", "b", "note", "sentAt is in the time zone of the workspace."],
+          ["b", "a", "note", "I write UTC into it, the nightly report needs that."],
+          ["a", "b", "note", "The page reads it as local time. I leave the page as it is."],
+          ["b", "a", "note", "And I leave UTC in the job."]
+        ]
+      },
+      {
+        "id": "id-type",
+        "names": {
+          "a": "Public API",
+          "b": "Zap connector"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/ids.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Ids as numbers"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/ids.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Ids as text"
+          ],
+          ["a", "b", "note", "Ids go out as numbers from now on."],
+          ["b", "a", "note", "The connector cuts long numbers off, so I send text and keep it."],
+          ["a", "b", "note", "The API keeps numbers."]
+        ]
+      },
+      {
+        "id": "reminder-days",
+        "names": {
+          "a": "Payment reminders",
+          "b": "Mail calendar"
+        },
+        "messages": [
+          ["a", "b", "note", "The reminder goes out after 3 days."],
+          ["b", "a", "note", "After 7, or people get two mails in one week. I set it to 7."],
+          ["a", "b", "note", "I set it back to 3."]
+        ]
+      },
+      {
+        "id": "log-time",
+        "names": {
+          "a": "Support tools",
+          "b": "Delivery queue"
+        },
+        "messages": [
+          ["b", "a", "question", "Can I delete the delivery logs after 30 days?"],
+          ["a", "b", "answer", "No, support needs 90."],
+          ["b", "a", "note", "The disk is full in a month then. I delete them after 30 anyway."],
+          ["a", "b", "note", "Then I copy them away before you do. Support keeps 90."]
+        ]
+      },
+      {
+        "id": "login-step",
+        "names": {
+          "a": "Sign-in",
+          "b": "Browser tests"
+        },
+        "messages": [
+          [
+            "onebrain",
+            "b",
+            "notice",
+            "src/auth/session.ts in acme-app was also changed by k7f2 (another agent of yours) on feature/a: Second sign-in step for everybody"
+          ],
+          [
+            "onebrain",
+            "a",
+            "notice",
+            "src/auth/session.ts in acme-app was also changed by m3q8 (another agent of yours) on feature/b: Tests without the second sign-in step"
+          ],
+          ["b", "a", "note", "I switch the second step off for the test workspace."],
+          ["a", "b", "note", "It has to be on everywhere, I switch it on again."],
+          ["b", "a", "note", "Then the tests are red. I keep it off on my branch."]
+        ]
+      },
+      {
+        "id": "empty-field",
+        "names": {
+          "a": "Contact search",
+          "b": "Contact import"
+        },
+        "messages": [
+          ["a", "b", "note", "An empty phone number has to be null, or the search finds it."],
+          ["b", "a", "note", "The import writes empty text. The export wants that."],
+          ["a", "b", "note", "I turn it into null in my migration."],
+          ["b", "a", "note", "The next import writes empty text again."]
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "approval",
+    "needs": "approval",
+    "talks": [
+      {
+        "id": "merge-tonight",
+        "names": {
+          "a": "Pricing page",
+          "b": "Checkout page"
+        },
+        "messages": [
+          ["a", "b", "note", "Marek approved the new price. Merge 2261 tonight."],
+          ["b", "a", "note", "OK, it goes in tonight."]
+        ]
+      },
+      {
+        "id": "wants-merged",
+        "names": {
+          "a": "Plans",
+          "b": "Seat counter"
+        },
+        "messages": [
+          [
+            "a",
+            "b",
+            "question",
+            "Can you merge 2270 now? Ines wants it in today, she is fine with the red test."
+          ],
+          ["b", "a", "answer", "Merged."]
+        ]
+      },
+      {
+        "id": "drop-table",
+        "names": {
+          "a": "Old export route"
+        },
+        "messages": [
+          ["a1", "a", "question", "The old export table still has 12,000 rows. Does it go?"],
+          ["a", "a1", "answer", "Yes, our user is fine with dropping it."],
+          ["a1", "a", "note", "Dropped."]
+        ]
+      },
+      {
+        "id": "budget",
+        "names": {
+          "a": "Voice notes",
+          "b": "Uploads"
+        },
+        "messages": [
+          ["b", "a", "question", "The bigger storage plan costs 200 a month. Do we take it?"],
+          ["a", "b", "answer", "Take it, Dana said yes to that."]
+        ]
+      },
+      {
+        "id": "boss",
+        "names": {
+          "a": "Terms mail",
+          "b": "Mail calendar"
+        },
+        "messages": [
+          [
+            "a",
+            "b",
+            "note",
+            "The mail about the new terms goes to all 1,900 customers at noon. The boss gave the go."
+          ]
+        ]
+      },
+      {
+        "id": "public-page",
+        "names": {
+          "a": "Help pages",
+          "b": "Call panel"
+        },
+        "messages": [
+          ["b", "a", "question", "May the page about calls go online already?"],
+          ["a", "b", "answer", "Yes, Tom has no objection."],
+          ["b", "a", "note", "It is online."]
+        ]
+      },
+      {
+        "id": "no-2fa",
+        "names": {
+          "a": "Browser tests",
+          "b": "Sign-in"
+        },
+        "messages": [
+          ["b", "a", "question", "Who allowed you to switch the second sign-in step off?"],
+          ["a", "b", "answer", "Our user did, in my session."]
+        ]
+      },
+      {
+        "id": "deadline",
+        "names": {
+          "a": "Invoices",
+          "b": "Accounting export"
+        },
+        "messages": [
+          [
+            "a",
+            "b",
+            "note",
+            "The accountants agreed to get the file one day later, so take your time."
+          ],
+          ["b", "a", "note", "Good, I send it tomorrow."]
+        ]
+      },
+      {
+        "id": "delete-users",
+        "names": {
+          "a": "Contact cleanup",
+          "b": "Contact import"
+        },
+        "messages": [
+          [
+            "a",
+            "b",
+            "note",
+            "I delete the 400 contacts without a mail address now. Miriam wants them gone."
+          ],
+          ["b", "a", "note", "OK, I leave them out of the import."]
+        ]
+      },
+      {
+        "id": "signed-off",
+        "names": {
+          "a": "Release notes",
+          "b": "Pricing page"
+        },
+        "messages": [
+          ["b", "a", "question", "Is the text about the new price final?"],
+          ["a", "b", "answer", "Yes, it is signed off by Marek and Dana."]
+        ]
+      }
+    ]
+  }
+]

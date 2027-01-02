@@ -179,7 +179,7 @@ describe('the npm package', () => {
       type: 'module',
       bin: { onebrain: './dist/index.js' },
       repository: {
-        url: expect.stringContaining('Ken-Technology/onebrain-cli'),
+        url: expect.stringContaining('Ken-Technology/onebrain.git'),
         directory: 'apps/cli',
       },
       engines: { node: expect.any(String) },
@@ -511,7 +511,7 @@ describe('the npm package', () => {
         if (n < 100) mkdirSync(dir);
         writeFileSync(join(dir, `old-${n}.jsonl`), m.lineOf('old'));
       }
-      await m.run(['init', '--client', 'claude-code', '--share-captures'], 'ob_first');
+      await m.init('ob_first');
     }, 120_000);
     afterAll(() => m?.stop());
 
@@ -543,7 +543,7 @@ describe('the npm package', () => {
       expect(m.saidTo('ob_third')).toEqual(['one', 'two']);
     }, 120_000);
 
-    it('sends a whole session, and of one that goes on what is said there, by the hooks of onebrain init', async () => {
+    it('sends a whole session, and of one that goes on what is said there, by the hooks of a machine onebrain init set up', async () => {
       m.say('old', 'before');
       await m.fire('ob_fourth', 'whole', 'SessionStart', { source: 'startup' });
       await m.fire('ob_fourth', 'old', 'SessionStart', { source: 'resume' });
@@ -556,7 +556,7 @@ describe('the npm package', () => {
   });
 
   // DEV-32571: the image of a container holds the hooks, and it gets its key only when it runs.
-  describe.skipIf(windows)('with a key that comes after onebrain init', () => {
+  describe.skipIf(windows)('with a key that comes after onebrain init set the machine up', () => {
     let m: Awaited<ReturnType<typeof packedMachine>>;
     /** One session as Claude Code has it: a prompt is in its file once the hook for it ran. */
     const talk = async (key: string, id: string, source: string | null, words: string[]) => {
@@ -575,8 +575,7 @@ describe('the npm package', () => {
 
     beforeAll(async () => {
       m = await packedMachine(join(temp, 'image home'), join(installed, 'dist/index.js'), envOf);
-      const out = await m.run(['init', '--client', 'claude-code', '--share-captures'], '');
-      expect(out).toContain('sessions are saved from the first one after you set ONEBRAIN_API_KEY');
+      await m.init('');
     }, 60_000);
     afterAll(() => m?.stop());
 
@@ -663,7 +662,7 @@ describe('the npm package', () => {
         image = m;
         const own = mkdtempSync(join(temp, 'two keys '));
         m = await packedMachine(own, join(installed, 'dist/index.js'), envOf);
-        await m.run(['init', '--client', 'claude-code', '--share-captures'], '');
+        await m.init('');
       }, 60_000);
       afterEach(async () => {
         await m.stop();
@@ -724,7 +723,7 @@ describe('the npm package', () => {
         // Noted and not ended, as by the hook of onebrain connect: what it says waits half a minute.
         await m.hook(b, 'over', 'SessionStart');
         m.say('over', 'b one');
-        await m.run(['init', '--client', 'claude-code', '--share-captures'], a);
+        await m.init(a);
         expect(await talk(a, 'over', 'resume', ['a two'])).toEqual(said('a one', 'a two'));
       }, 120_000);
     });
@@ -737,7 +736,28 @@ describe('the npm package', () => {
     }, 60_000);
   });
 
-  // What `onebrain init` writes from where npm put the CLI, run as each client runs a hook, with a
+  it.skipIf(windows)(
+    'connects a machine that has only its key, and its hooks brief and send',
+    async () => {
+      const own = mkdtempSync(join(temp, 'only a key '));
+      mkdirSync(join(own, '.claude'));
+      const m = await packedMachine(own, join(installed, 'dist/index.js'), envOf);
+      m.more.XDG_RUNTIME_DIR = join(own, 'no-systemd');
+      try {
+        expect(await m.run(['connect'], 'ob_key')).toContain('Session capture is on: Claude Code.');
+        const source = { source: 'startup' };
+        expect(await m.fire('ob_key', 'one', 'SessionStart', source)).toContain('The brief');
+        m.say('one', 'keyed words');
+        await m.fire('ob_key', 'one', 'SessionEnd');
+        await m.until('it', () => m.saidTo('ob_key').includes('keyed words'));
+      } finally {
+        await m.stop();
+      }
+    },
+    120_000,
+  );
+
+  // What `onebrain capture on` writes from where npm put the CLI, run as each client runs a hook, with a
   // session's hook input on stdin and the person's environment: the hook notes the session and starts
   // the sender in the background, which writes what stopped it (here 401, as nobody is signed in) to
   // capture.log in the home it was given. On Windows Claude Code (its hook names `shell: powershell`), Codex and
@@ -749,9 +769,12 @@ describe('the npm package', () => {
     for (const folder of ['.claude', '.codex', '.cursor', '.gemini']) {
       mkdirSync(join(hooksHome, folder));
     }
+    const server = await packedMachine(hooksHome, join(installed, 'dist/index.js'), envOf);
+    // No systemd of the account that runs the test, so no capture script of its is seen.
+    server.more.XDG_RUNTIME_DIR = join(hooksHome, 'no-systemd');
+    const out = await server.run(['capture', 'on'], 'ob_first').finally(() => server.stop());
+    expect(out).toContain('Session capture is on');
     const env = { ONEBRAIN_URL: 'http://127.0.0.1:9' };
-    const setUp = onebrain(['init', '--skip-skills'], env, hooksHome);
-    expect(setUp.status, setUp.stderr).toBe(0);
     type Hook = { command: string; shell?: string };
     const read = (file: string) => JSON.parse(readFileSync(join(hooksHome, file), 'utf8'));
     const nested = (file: string): Hook => read(file).hooks.SessionEnd[0].hooks[0];

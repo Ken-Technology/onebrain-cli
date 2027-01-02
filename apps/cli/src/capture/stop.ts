@@ -46,10 +46,9 @@ const isOnItsWay = (state: SessionState | null) =>
   Boolean(state?.cut) && !(Date.parse(state?.retryAt ?? '') > Date.now());
 
 /**
- * Takes the lock of every sender, of any sign-in, and keeps it in `held`: a hook then starts none. So it
- * does with that of `next`, which may have no sender yet.
- * The sender ends after the part it is sending. One that only waits for more never looks at its
- * lock, and is ended. Answers which still run.
+ * Takes every sender's lock (and `next`'s) into `held`, so hooks start none. A sender ends after
+ * the part it is sending; an idle one never looks at its lock and is killed. Answers which still
+ * run.
  */
 export async function stopSenders(
   home: string,
@@ -107,8 +106,7 @@ async function hasEnded(home: string, holder: Holder, target: string, until: num
 }
 
 /**
- * A person sets the hooks up for the sign-in of this environment: the key it had before it is not its any
- * more, nor may a sender that still runs with that one take what is said from now on.
+ * Hooks set up for this environment's sign-in: the earlier key's sender may not take what comes.
  */
 export async function beginInstead(
   io: Pick<Io, 'env' | 'home' | 'workspace'>,

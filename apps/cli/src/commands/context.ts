@@ -42,7 +42,7 @@ export default {
     'The scope is --scope, else the scope in .onebrain.json at the repository root, else the whole',
     'workspace. A .onebrain.json it cannot use prints no brief, and one line on stderr saying why;',
     'with --hook that line is also the hook output, so the agent reads it and can fix the file.',
-    '--hook <client> is how a session-start hook calls it (onebrain init writes it): it then prints',
+    '--hook <client> is how a session-start hook calls it (onebrain connect writes it): it then prints',
     'nothing for a brief with nothing in it. It gives up after 3 seconds, or after one while the server is',
     'known to give no answer, and prints nothing on any error, so it never holds up a session.',
   ].join('\n'),

@@ -47,9 +47,8 @@ const day: Check = (value) => {
 };
 
 /**
- * https at a name. The server refuses a private address; here every bare address is refused, as a
- * model with a certificate has a name. No user, password or query: they may be a key, and the file
- * the URL goes to is not a secret one.
+ * https at a name, no bare address (the server refuses private ones; certificates are for names).
+ * No user, password or query: they may be a key, and the file is not secret.
  */
 export const publicUrl: Check = (value) => {
   if (typeof value !== 'string' || !URL.canParse(value)) return false;
@@ -130,8 +129,8 @@ const RULES = new Map<string, Rule>([
 ]);
 
 /**
- * The endpoints in the JSON a person gave, or a CliError that names the entry, the field and its
- * rule. Never what was given: it may be a key in the wrong place.
+ * The endpoints in a person's JSON, or a CliError naming entry, field and rule, never the input (it
+ * may be a key).
  */
 export function readEndpoints(json: string): Endpoint[] {
   let list: unknown;

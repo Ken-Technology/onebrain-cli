@@ -1,0 +1,1 @@
+ALTER TABLE "agent_board_visits" ADD COLUMN "brief_shown" jsonb;

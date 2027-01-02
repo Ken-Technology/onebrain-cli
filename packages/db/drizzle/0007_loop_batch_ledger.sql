@@ -1,0 +1,1 @@
+ALTER TABLE "loop_batches" ALTER COLUMN "provider_batch_id" DROP NOT NULL;

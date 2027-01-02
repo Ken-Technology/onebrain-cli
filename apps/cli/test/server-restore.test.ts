@@ -42,6 +42,7 @@ import {
   reached,
   restored,
   run,
+  sealed,
   stream,
   volume,
 } from './support/restore-bench.ts';
@@ -53,6 +54,24 @@ import {
 // The whole way with real containers is in server-restore-run.test.ts.
 
 describe.skipIf(process.platform === 'win32')('onebrain server restore', () => {
+  it('restores a backup from before 0.4.0 with the images of its version', async () => {
+    const old = join(home, 'older');
+    holdServer(old);
+    expect(await command('up', '--dir', old, '--version', '0.3.5'), err).toBe(0);
+    const older = join(home, 'older-copy');
+    mkdirSync(older);
+    writeFileSync(join(older, 'onebrain-recovery.json'), sealed());
+    rmSync(join(bin, 'volumes'), { recursive: true });
+    calls();
+    give({ from: older });
+    expect(await run(), err).toBe(0);
+    expect(out).toContain('One Brain 0.3.5 is back');
+    const compose = contents(restored())['compose.yml'];
+    expect(compose).toContain('image: ghcr.io/ken-technology/onebrain:0.3.5\n');
+    expect(compose).toContain('image: ghcr.io/ken-technology/onebrain-postgres:0.3.5\n');
+    expect(compose).not.toContain('ken-technology/onebrain-server');
+  });
+
   it('needs only the backups and the recovery key: every step in its order', async () => {
     expect(await run(), err).toBe(0);
     expect(calls()).toEqual([

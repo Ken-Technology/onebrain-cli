@@ -4,8 +4,8 @@ import { CliError } from '../client.ts';
 const ignore = () => {};
 
 /**
- * Ctrl-C, a closed terminal and a shutdown, from `listen` to `end`: `signal` tells the work, which
- * then ends itself and puts things back. A second Ctrl-C ends the process, for a Docker that hangs.
+ * Ctrl-C, closed terminal and shutdown signal the work, which puts things back. A second Ctrl-C
+ * ends the process (a hung Docker).
  */
 export function stopper(say: (line: string) => void) {
   const stop = new AbortController();

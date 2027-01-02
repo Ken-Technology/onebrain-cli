@@ -472,7 +472,7 @@ describe('admin agents and keys', () => {
   });
 
   it('gives an agent a fixed address and takes it away, and lists it (DEV-34828)', async () => {
-    const named = { ...agent, address: 'grok-bot' };
+    const named = { ...agent, address: 'help-bot' };
     const other = { ...agent, id: 'ag2', name: 'b-codex' };
     const { api, calls } = fakeApi({
       [`GET ${W}/agents`]: () => ({ body: { data: [named, other] } }),
@@ -480,31 +480,31 @@ describe('admin agents and keys', () => {
       [`DELETE ${W}/agents/ag1/address`]: () => ({ body: agent }),
     });
     const t = testIo({ api });
-    expect(await admin.run(['agents', 'address', 'a-claude', 'grok-bot'], t.io)).toBe(0);
+    expect(await admin.run(['agents', 'address', 'a-claude', 'help-bot'], t.io)).toBe(0);
     expect(await admin.run(['agents', 'address', 'a-claude', '--remove'], t.io)).toBe(0);
-    expect(t.stdout()).toBe('grok-bot\nremoved\n');
+    expect(t.stdout()).toBe('help-bot\nremoved\n');
     expect(calls.map((c) => [`${c.method} ${c.path}`, c.body])).toEqual([
       [`GET ${W}/agents`, null],
-      [`PUT ${W}/agents/ag1/address`, { address: 'grok-bot' }],
+      [`PUT ${W}/agents/ag1/address`, { address: 'help-bot' }],
       [`GET ${W}/agents`, null],
       [`DELETE ${W}/agents/ag1/address`, null],
     ]);
     const l = testIo({ api });
     expect(await admin.run(['agents', 'list'], l.io)).toBe(0);
     expect(l.stdout()).toBe(
-      'ag1  a-claude  user  a@test  grok-bot\nag2  b-codex   user  a@test  -\n',
+      'ag1  a-claude  user  a@test  help-bot\nag2  b-codex   user  a@test  -\n',
     );
     const before = calls.length;
-    for (const args of [['a-claude'], ['a-claude', 'grok-bot', '--remove']]) {
+    for (const args of [['a-claude'], ['a-claude', 'help-bot', '--remove']]) {
       expect(await admin.run(['agents', 'address', ...args], testIo({ api }).io)).toBe(2);
     }
     expect(calls).toHaveLength(before);
   });
 
   it('sets, shows, switches off and removes the wake webhook of an agent (DEV-34829)', async () => {
-    const named = { ...agent, address: 'grok-bot' };
+    const named = { ...agent, address: 'help-bot' };
     const hook = {
-      address: 'grok-bot',
+      address: 'help-bot',
       url: 'https://hooks.example.com/routines/7/fire',
       on: true,
       oneAtATime: true,
@@ -548,13 +548,13 @@ describe('admin agents and keys', () => {
     // By its name, its id or its fixed address. The key comes from standard input, trimmed.
     expect(
       await admin.run(
-        ['agents', 'webhook', 'set', 'grok-bot', '--url', hook.url, '--task-minutes', '30'],
+        ['agents', 'webhook', 'set', 'help-bot', '--url', hook.url, '--task-minutes', '30'],
         set.io,
       ),
     ).toBe(0);
     expect(set.stdout()).toBe(
       [
-        'address           grok-bot',
+        'address           help-bot',
         'url               https://hooks.example.com/routines/7/fire',
         'webhook           on',
         'one at a time     on (120 minutes for a task)',
@@ -581,11 +581,11 @@ describe('admin agents and keys', () => {
     expect(show.stdout()).toContain('webhook           off (every call failed for a day)\n');
     expect(show.stdout()).toContain('one at a time     off\n');
     const json = testIo({ api });
-    expect(await admin.run(['agents', 'webhook', 'show', 'grok-bot', '--json'], json.io)).toBe(0);
-    expect(JSON.parse(json.stdout())).toMatchObject({ address: 'grok-bot', offWhy: 'failed' });
+    expect(await admin.run(['agents', 'webhook', 'show', 'help-bot', '--json'], json.io)).toBe(0);
+    expect(JSON.parse(json.stdout())).toMatchObject({ address: 'help-bot', offWhy: 'failed' });
     const off = testIo({ api });
-    expect(await admin.run(['agents', 'webhook', 'off', 'grok-bot'], off.io)).toBe(0);
-    expect(await admin.run(['agents', 'webhook', 'off', 'grok-bot', '--remove'], off.io)).toBe(0);
+    expect(await admin.run(['agents', 'webhook', 'off', 'help-bot'], off.io)).toBe(0);
+    expect(await admin.run(['agents', 'webhook', 'off', 'help-bot', '--remove'], off.io)).toBe(0);
     expect(off.stdout()).toBe('off\nremoved\n');
     expect(
       calls
@@ -602,13 +602,13 @@ describe('admin agents and keys', () => {
   });
 
   it('adds, pauses, shows and removes the agents of a pool (DEV-34831)', async () => {
-    const one = { ...agent, address: 'grok-bot-1' };
-    const two = { ...agent, id: 'ag2', name: 'b-codex', address: 'grok-bot-2' };
+    const one = { ...agent, address: 'help-bot-1' };
+    const two = { ...agent, id: 'ag2', name: 'b-codex', address: 'help-bot-2' };
     const member = {
       principalId: 'ag1',
       kind: 'agent',
       name: 'a-claude',
-      address: 'grok-bot-1',
+      address: 'help-bot-1',
       takes: true,
       open: 1,
       waiting: 2,
@@ -620,7 +620,7 @@ describe('admin agents and keys', () => {
       ...member,
       principalId: 'ag2',
       name: 'b-codex',
-      address: 'grok-bot-2',
+      address: 'help-bot-2',
       takes: false,
       why: 'busy',
       busyUntil: '2026-12-27T18:00:00.000Z',
@@ -630,47 +630,47 @@ describe('admin agents and keys', () => {
       seconds24h: 20,
     };
     const pool = {
-      address: 'grok-bot',
+      address: 'help-bot',
       ownerId: 'u1',
       createdAt: '2026-12-27T10:00:00.000Z',
       parked: 1,
       members: [member, busy],
     };
-    const M = `${W}/agent-pools/grok-bot/members`;
+    const M = `${W}/agent-pools/help-bot/members`;
     const { api, calls } = fakeApi({
       [`GET ${W}/agents`]: () => ({ body: { data: [one, two] } }),
       [`PUT ${M}/ag1`]: () => ({ body: pool }),
       [`PUT ${M}/ag2`]: () => ({ body: pool }),
       [`DELETE ${M}/ag2`]: () => ({ body: { removed: 'member' } }),
       [`DELETE ${M}/ag1`]: () => ({ body: { removed: 'pool' } }),
-      [`GET ${W}/agent-pools/grok-bot`]: () => ({ body: pool }),
+      [`GET ${W}/agent-pools/help-bot`]: () => ({ body: pool }),
       [`GET ${W}/agent-pools`]: () => ({ body: { data: [pool] } }),
     });
     const lines = [
-      'grok-bot (pool of 2, 1 waiting for a free agent)',
-      'grok-bot-1  a-claude  takes tasks                          1 open, 2 waiting  7 tasks, 90 min in 24 h',
-      'grok-bot-2  b-codex   busy until 2026-12-27T18:00:00.000Z  0 open, 0 waiting  1 task, 0 min in 24 h',
+      'help-bot (pool of 2, 1 waiting for a free agent)',
+      'help-bot-1  a-claude  takes tasks                          1 open, 2 waiting  7 tasks, 90 min in 24 h',
+      'help-bot-2  b-codex   busy until 2026-12-27T18:00:00.000Z  0 open, 0 waiting  1 task, 0 min in 24 h',
       '',
     ].join('\n');
     // An agent by its name, its id or its fixed address.
     const add = testIo({ api });
-    expect(await admin.run(['agents', 'pool', 'add', 'grok-bot', 'a-claude'], add.io)).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'add', 'help-bot', 'a-claude'], add.io)).toBe(0);
     expect(add.stdout()).toBe(lines);
     const io = () => testIo({ api }).io;
-    expect(await admin.run(['agents', 'pool', 'pause', 'grok-bot', 'grok-bot-2'], io())).toBe(0);
-    expect(await admin.run(['agents', 'pool', 'resume', 'grok-bot', 'ag2'], io())).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'pause', 'help-bot', 'help-bot-2'], io())).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'resume', 'help-bot', 'ag2'], io())).toBe(0);
     const show = testIo({ api });
-    expect(await admin.run(['agents', 'pool', 'show', 'grok-bot'], show.io)).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'show', 'help-bot'], show.io)).toBe(0);
     expect(show.stdout()).toBe(lines);
     const all = testIo({ api });
     expect(await admin.run(['agents', 'pool', 'show'], all.io)).toBe(0);
     expect(all.stdout()).toBe(lines);
     const json = testIo({ api });
-    expect(await admin.run(['agents', 'pool', 'show', 'grok-bot', '--json'], json.io)).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'show', 'help-bot', '--json'], json.io)).toBe(0);
     expect(JSON.parse(json.stdout())).toEqual(pool);
     const gone = testIo({ api });
-    expect(await admin.run(['agents', 'pool', 'remove', 'grok-bot', 'b-codex'], gone.io)).toBe(0);
-    expect(await admin.run(['agents', 'pool', 'remove', 'grok-bot', 'a-claude'], gone.io)).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'remove', 'help-bot', 'b-codex'], gone.io)).toBe(0);
+    expect(await admin.run(['agents', 'pool', 'remove', 'help-bot', 'a-claude'], gone.io)).toBe(0);
     expect(gone.stdout()).toBe('removed\nremoved, and the pool with its last agent\n');
     expect(
       calls
@@ -680,15 +680,15 @@ describe('admin agents and keys', () => {
       [`PUT ${M}/ag1`, {}],
       [`PUT ${M}/ag2`, { paused: true }],
       [`PUT ${M}/ag2`, { paused: false }],
-      [`GET ${W}/agent-pools/grok-bot`, null],
+      [`GET ${W}/agent-pools/help-bot`, null],
       [`GET ${W}/agent-pools`, null],
-      [`GET ${W}/agent-pools/grok-bot`, null],
+      [`GET ${W}/agent-pools/help-bot`, null],
       [`DELETE ${M}/ag2`, null],
       [`DELETE ${M}/ag1`, null],
     ]);
     // Without a pool and an agent nothing is asked.
     const before = calls.length;
-    for (const args of [['add', 'grok-bot'], ['remove'], ['add', 'grok-bot', 'a-claude', 'x']]) {
+    for (const args of [['add', 'help-bot'], ['remove'], ['add', 'help-bot', 'a-claude', 'x']]) {
       expect(await admin.run(['agents', 'pool', ...args], testIo({ api }).io)).toBe(2);
     }
     expect(calls).toHaveLength(before);
@@ -698,19 +698,19 @@ describe('admin agents and keys', () => {
     const { api, calls } = fakeApi({});
     const url = 'https://hooks.example.com/fire';
     for (const [args, stdin, word] of [
-      [['set', 'grok-bot', '--url', url], null, 'give the key on stdin'],
-      [['set', 'grok-bot', '--url', url], '  \n', 'give the key on stdin'],
-      [['set', 'grok-bot', '--url', url], 'k'.repeat(4097), 'longer than 4096'],
-      [['set', 'grok-bot', '--task-minutes', '0'], null, '--task-minutes is a whole number'],
-      [['set', 'grok-bot', '--task-minutes', 'soon'], null, '--task-minutes is a whole number'],
-      [['set', 'grok-bot', '--one-at-a-time', 'maybe'], null, '--one-at-a-time must be one of'],
-      [['set', 'grok-bot', '--send-text', 'yes'], null, '--send-text must be one of'],
+      [['set', 'help-bot', '--url', url], null, 'give the key on stdin'],
+      [['set', 'help-bot', '--url', url], '  \n', 'give the key on stdin'],
+      [['set', 'help-bot', '--url', url], 'k'.repeat(4097), 'longer than 4096'],
+      [['set', 'help-bot', '--task-minutes', '0'], null, '--task-minutes is a whole number'],
+      [['set', 'help-bot', '--task-minutes', 'soon'], null, '--task-minutes is a whole number'],
+      [['set', 'help-bot', '--one-at-a-time', 'maybe'], null, '--one-at-a-time must be one of'],
+      [['set', 'help-bot', '--send-text', 'yes'], null, '--send-text must be one of'],
     ] as const) {
       const t = testIo({ api, stdin });
       expect(await admin.run(['agents', 'webhook', ...args], t.io)).toBe(2);
       expect(t.stderr()).toContain(word);
     }
-    for (const args of [[], ['set'], ['show'], ['off'], ['nope', 'grok-bot'], ['show', 'a', 'b']]) {
+    for (const args of [[], ['set'], ['show'], ['off'], ['nope', 'help-bot'], ['show', 'a', 'b']]) {
       const t = testIo({ api });
       expect(await admin.run(['agents', 'webhook', ...args], t.io)).toBe(2);
       expect(t.stderr()).toContain('onebrain admin agents webhook set');

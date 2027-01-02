@@ -438,7 +438,7 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     expect(made.join('\n')).not.toContain('--force-recreate');
     answers();
     expect(await run('--version', '1.1.0'), err).toBe(0);
-    expect(file('compose.yml')).toContain('onebrain:1.1.0');
+    expect(file('compose.yml')).toContain('onebrain-server:1.1.0');
     expect(settings().version).toBe('1.1.0');
   });
 
@@ -643,20 +643,49 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
     expect(err).toContain('The worker service keeps ending: it needs more memory');
   });
 
-  it('says how to sign in when the images are refused, and when there is no such version', async () => {
+  it('says what is wrong with the version or the network when a pull fails, and never asks for a sign-in', async () => {
     answers(['pull', { code: 1, err: 'error from registry: denied' }]);
-    expect(await run(...ME)).toBe(1);
-    expect(err).toContain('docker login ghcr.io --username');
-    expect(err).toContain('read:packages');
+    expect(await run(...ME, '--version', '9.9.9')).toBe(1);
+    expect(err).toContain('error from registry: denied');
+    expect(err).toContain('GitHub refused the images of version 9.9.9, which need no sign-in');
+    expect(err).toContain('docker logout ghcr.io');
+    expect(err).not.toMatch(/docker login|private|read:packages/);
     answers(['pull', { code: 1, err: 'manifest unknown' }]);
     expect(await run(...ME, '--version', '9.9.9')).toBe(1);
     expect(err).toContain('no images of version 9.9.9');
+    answers(['pull', { code: 1, err: 'dial tcp: lookup ghcr.io: no such host' }]);
+    expect(await run(...ME)).toBe(1);
+    expect(err).toContain('lookup ghcr.io: no such host');
+    expect(err).toMatch(/has to reach ghcr\.io .*check its network, its DNS and any proxy/);
     // Images from another registry are not GitHub's to refuse.
     answers(['pull', { code: 1, err: 'pull access denied for one/brain' }]);
     const own = ['--server-image', 'one/brain:1', '--postgres-image', 'one/postgres:1'];
     expect(await run(...ME, ...own)).toBe(1);
     expect(err).toContain('pull access denied for one/brain');
     expect(err).not.toContain('ghcr.io');
+  });
+
+  it('keeps the images of a server from before 0.4.0, and asks for the sign-in those need', async () => {
+    expect(await run(...ME, '--version', '0.3.5'), err).toBe(0);
+    // A later command keeps the version, and with it the names that exist for it.
+    expect(await run('--email', 'boss@acme.test'), err).toBe(0);
+    expect(settings().version).toBe('0.3.5');
+    expect(file('compose.yml')).toContain('image: ghcr.io/ken-technology/onebrain:0.3.5\n');
+    expect(file('compose.yml')).toContain(
+      'image: ghcr.io/ken-technology/onebrain-postgres:0.3.5\n',
+    );
+    expect(file('compose.yml')).not.toContain('ken-technology/onebrain-server');
+    answers(['pull', { code: 1, err: 'error from registry: denied' }]);
+    expect(await run()).toBe(1);
+    expect(err).toMatch(
+      /The images of version 0\.3\.5 are private.*From 0\.4\.0 on they are public/,
+    );
+    expect(err).toContain('docker login ghcr.io');
+    expect(err).not.toContain('docker logout');
+    answers();
+    expect(await run('--version', '0.4.0'), err).toBe(0);
+    expect(file('compose.yml')).toContain('image: ghcr.io/ken-technology/onebrain-server:0.4.0\n');
+    expect(file('compose.yml')).not.toMatch(/ken-technology\/onebrain(-postgres)?:/);
   });
 
   it('names what is wrong with a domain that does not lead here', async () => {
@@ -1829,6 +1858,33 @@ describe.skipIf(process.platform === 'win32')('onebrain server up', () => {
         says: /^error: The backup's word on how it goes is not one that this command can read: it is empty\.\n$/,
       },
     ],
+    ...['null', '5', '"well"', '[]'].map((word): [string, End] => [
+      `status, when the backup's word on how it goes is JSON and no object: ${word}`,
+      {
+        breaks: () =>
+          answers(
+            ['port caddy 80$', NO_PORT],
+            ['ps --all --format json', { out: RUNNING }],
+            ['backup\\.json', { out: `${word}\n` }],
+          ),
+        command: () => other('status'),
+        code: 1,
+        says: /^error: The backup's word on how it goes is not one that this command can read:\n(null|5|"well"|\[\])\n$/,
+      },
+    ]),
+    ...[
+      ['null alone', 'null'],
+      ['a list with null', '[null]'],
+      ['null after the services', `${RUNNING}\nnull`],
+    ].map(([what, said]): [string, End] => [
+      `status, when Docker's answer about the services is JSON and has one that is no object: ${what}`,
+      {
+        breaks: () => answers(...STOPPED, ['ps --all --format json', { out: `${said}\n` }]),
+        command: () => other('status'),
+        code: 1,
+        says: /^error: Docker's answer about the services is not one that this command can read:\n\[?null\]?\n$/,
+      },
+    ]),
     [
       "status, when the backup's word holds characters that steer a terminal: they are written out",
       {

@@ -119,10 +119,7 @@ async function works({ url, key, workspace }: Device): Promise<boolean> {
   return device.workspace === workspace;
 }
 
-/**
- * A fetch that tells a sign-in service that is down from one that refuses. The refresh and the
- * device flow read every bad answer as a refusal, and a person would sign in again for nothing.
- */
+/** Tells an outage of the sign-in service from a refusal, so nobody signs in again for nothing. */
 function tellingOutage(url: string): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const to = new URL(input instanceof Request ? input.url : input);
@@ -206,11 +203,7 @@ export type GotKey = {
   refused?: boolean;
 };
 
-/**
- * The key this machine goes on with. A machine that is connected keeps the one it has, also when it
- * comes with the link it used before, and when the server does not answer: that says nothing about
- * the key, and what is missing here can be put back without it.
- */
+/** A connected machine keeps its key, also with a used link or a silent server. */
 export async function getKey(io: Io, link: Link | null): Promise<GotKey> {
   const machine = hostname().replace(/\.local$/, '') || 'machine';
   const old = readDevice(io.home);

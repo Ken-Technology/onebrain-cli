@@ -17,10 +17,7 @@ export function mayGoOut({ cwd, home }: Io): void {
 
 /** Seconds before each new try while the server is gone: together a minute, and a deploy takes less. */
 const PAUSES = [2, 4, 8, 16, 30];
-/**
- * When the server itself says after this long that it does not know yet, the change is at work. A line
- * that is dead and a server that is full take their time too, and there nothing is.
- */
+/** A server that says it does not know yet after this long is at work; a dead line is not. */
 const HELD_MS = 10_000;
 /** How long a change at work is asked about: a start can fetch a whole repository first. */
 const LONGEST_MS = 15 * 60_000;
@@ -32,9 +29,8 @@ const cameToNothing = (error: unknown, why: string): boolean =>
     : ['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(why);
 
 /**
- * `ask`, where every call of `op` has a key: the given one, or one of its own. While nobody can say
- * whether the change was made it is asked again, and always with that key, so it is made once. Not
- * after `left` aborted.
+ * `ask` with one key per call of `op`: asked again with that key while nobody can say whether it
+ * was made, so it is made once. `part`: a sub-call's suffix on the key.
  */
 export function keyed(
   io: Io,
@@ -42,6 +38,7 @@ export function keyed(
   op: string,
   key: string = randomUUID(),
   left?: AbortSignal,
+  part = '',
 ): Ask {
   return async (called, body) => {
     if (called !== op) return ask(called, body);
@@ -55,7 +52,7 @@ export function keyed(
     for (let gone = 0, tries = 0, open = false; ; tries++) {
       const began = performance.now();
       try {
-        return await ask(op, { ...body, idempotency_key: key });
+        return await ask(op, { ...body, idempotency_key: `${key}${part}` });
       } catch (error) {
         const why = unanswered(error);
         if (why === null) {

@@ -35,19 +35,15 @@ import {
 import { fitting, INTRO, shown, takeFitting } from './show.ts';
 
 /**
- * What wakes an agent, and the files the hooks and `onebrain mcp` tell each other with, beside
- * those of mail.ts:
+ * Files by which hooks and `onebrain mcp` talk, beside mail.ts's:
  *
- *   state   working, idle or ended: the hooks write it, `onebrain mcp` tells the server
- *   task    one line on what the session does
- *   asked   the questions of this agent that wait for their answer, a line each: the name, the
- *           address that was asked, and when in milliseconds. A sub-agent's are in asked-<its id>
- *   wake    a FIFO that the StopWake hook of an idle session reads (hooks.ts)
- *   wait-<process id of a Claude Code>   the id of the shell that waits for this window of the
- *           session. Empty while nobody does: a prompt came, or the session ended there
- *   unconfirmed   the ids of messages the server was not told of yet that they are here, one a line
- *   open-<process id of a Claude Code>   the transcript of a headless run that waits there while
- *           something of its own runs in the background, and under it the last sign of `onebrain mcp`
+ * - state: working, idle or ended
+ * - task: one line on the session
+ * - asked, asked-<agent>: open questions, each name, address and ms
+ * - wake: FIFO the idle StopWake hook reads (hooks.ts)
+ * - wait-<claude pid>: the waiting shell's pid; empty when nobody waits
+ * - unconfirmed: ids of messages not yet confirmed to the server
+ * - open-<claude pid>: a waiting headless run's transcript, and `onebrain mcp`'s last sign
  */
 export const STATE = 'state';
 export const TASK = 'task';
@@ -104,19 +100,15 @@ export const questionsOf = (dir: string, agent: string): Question[] =>
   });
 
 /**
- * How much longer the answers to these are waited for, by who waits since `since`: `answerMs` from
- * the last question on, so that a run which is woken again and again meanwhile does not wait for
- * ever. One without a time, or with one to come (a clock was set back), counts from `since`.
+ * How much longer since `since`: `answerMs` from the last question, so a re-woken run does not wait
+ * forever. A missing or future time counts from `since`.
  */
 export function leftFor(questions: Question[], since: number, answerMs: number): number {
   const last = Math.max(0, ...questions.map(({ at }) => Math.min(at ?? since, since)));
   return last + answerMs - Date.now();
 }
 
-/**
- * The questions an answer is to: the server's own tag at the start of its words names them, with a
- * space between. More than one only when a person answered on the message board.
- */
+/** The questions an answer is to, by the server's tag at its start. */
 export const answerTo = ({ kind, show }: Mail): string[] =>
   (kind === 'answer' &&
     /^<onebrain-message from="[^"]*" answer="([^"]+)">/.exec(show)?.[1]?.split(' ')) ||
@@ -131,9 +123,7 @@ export function noteAnswered(dir: string, ref: string, agent = ''): void {
 }
 
 /**
- * Takes the open questions of an agent away, for whoever then tells it that no answer came. True for
- * one caller alone: the hook at the end of its turn and `onebrain mcp` (noAnswer) can both find the
- * time over, and the agent hears it once.
+ * Drops the open questions, true for one caller only (hook and `onebrain mcp` may both time out).
  */
 export function giveUp(dir: string, agent = ''): boolean {
   try {
@@ -145,13 +135,9 @@ export function giveUp(dir: string, agent = ''): boolean {
 }
 
 /**
- * Tells an agent that stays in its turn that no answer came (DEV-35730). Only the hook at the end of
- * a turn said so, so an asker that worked on heard nothing: one that asked at 06:58:52 was not told
- * by 07:10:40. `onebrain mcp` calls this at each look, for a run that ends when it stops and for
- * every sub-agent: when the time is over it puts the words in the folder as a message, which the
- * hook after the next tool call shows, or the one at the end of the turn where no call came first.
- * The message first, so that no hook finds neither a question nor its end: where a hook then was
- * faster to take the questions away (`taken`), it has told the agent, and the message goes again.
+ * Puts "no answer came" in the folder for an agent that stays in its turn (DEV-35730): runs that
+ * end when they stop, and sub-agents. The message goes in first, so no hook finds neither; if a hook
+ * already took the questions (`taken`), the message is removed again.
  */
 export function noAnswer(dir: string, agent: string, answerMs: number, taken = giveUp): void {
   const asked = questionsOf(dir, agent);
@@ -174,12 +160,9 @@ export function noAnswer(dir: string, agent: string, answerMs: number, taken = g
 }
 
 /**
- * Our writing end of the FIFO of a folder. Who reads there gets the end of the file when the last
- * such end closes, also when `onebrain mcp` was killed. So it is held for as long as that runs, but
- * for the second after a word: the reader takes its word only at the end of the file.
- *
- * `folder` is the inode of the folder it was opened in, never of the FIFO: after a stat of a FIFO, as
- * rmSync makes one too, Node takes the next path it resolves for an import as it is, links and all.
+ * Our write end of each FIFO, held while we run, so the reader sees EOF if we are killed, and
+ * closed for a second after a word, as the reader takes it only at EOF. `folder`: the folder's inode, never the FIFO's (a stat of a FIFO upsets Node's
+ * next import path).
  */
 const ends = new Map<string, { fd: number; folder: number | undefined }>();
 const resting = new Map<string, NodeJS.Timeout>();
@@ -213,10 +196,7 @@ function release(dir: string): void {
 const hasFifo = (dir: string) =>
   readdirSync(dir, { withFileTypes: true }).some((one) => one.name === WAKE && one.isFIFO());
 
-/**
- * Makes the FIFO where an idle agent waits, and holds our end of it. Where that fails, the shell
- * there looks for itself. Not on Windows: what the `mkfifo` of Git makes is a plain file for Node.
- */
+/** Makes the FIFO and holds our end. Not on Windows, where Git's `mkfifo` makes a plain file. */
 export async function openWake(
   dir: string,
   platform: NodeJS.Platform = process.platform,
@@ -235,8 +215,7 @@ export async function openWake(
 }
 
 /**
- * The first thing a look does: ends the wait of a window that waits no more, holds our end again
- * after a word, and lets go of one whose FIFO is gone. Never throws.
+ * First thing a look does: ends stale waits, holds our end again, drops gone FIFOs. Never throws.
  */
 export function keepWake(dir: string): void {
   try {
@@ -252,10 +231,9 @@ export function keepWake(dir: string): void {
 }
 
 /**
- * A session can be open in two windows. Each has its own Claude Code and its own shell that waits,
- * and one folder: `state` is what the last hook of either said. This lets go of a shell whose window
- * began a turn or ended, or has a newer one. Where a window was killed, it had no hook for that: its
- * file goes, and when it was the one that worked, the others are idle.
+ * A session may be open in two windows, each with its own shell; lets go of one whose window began
+ * a turn, ended or was replaced. A killed window leaves a file, which goes, and if it was the one
+ * working, the others are idle.
  */
 function lookAtWindows(dir: string, names: string[]): void {
   const now = new Map<string, string>();
@@ -297,14 +275,10 @@ function endRun(file: string): void {
 }
 
 /**
- * A headless run with something of its own in the background stays open after its turn, and its
- * StopWake waits there for a message as an idle window does (hooks.ts). `claude -p` takes what
- * Claude Code has for it only once that hook is over: so this ends the wait as soon as the
- * transcript says that something is there, by taking the run's file away and saying a word. It
- * looks when the transcript changes, and at every look of the line where nobody tells of that.
- * Until then it leaves a new sign under the path every few seconds: a shell that finds none for 30
- * seconds waits no more, so an `onebrain mcp` that hangs holds no run. A wait is over too when its
- * shell is gone, when a later one of the same Claude Code waits, and when the session works again.
+ * Ends a headless run's StopWake wait once the transcript says something is there (`claude -p`
+ * takes it only after the hook ends), at each transcript change or look; meanwhile writes a fresh
+ * sign every few seconds so a shell stops waiting when we hang. Also ends on a gone shell, a later
+ * wait or a working session.
  */
 function lookAtRuns(dir: string, names: string[]): void {
   const here = new Set<string>();
@@ -315,10 +289,8 @@ function lookAtRuns(dir: string, names: string[]): void {
     const file = join(dir, name);
     const [transcript = '', sign] = wordsIn(dir, name)?.split('\n') ?? [];
     const shell = Number(wordsIn(dir, waitOf(claude)));
-    // A shell empties a file before it writes it. A look in between took a wait that just began for
-    // one without a transcript, or one that takes over from an earlier one for nobody's, and by the
-    // time it took the file away the shell had written it (DEV-32571). The look after that tells. A
-    // prompt and the end of the session, which leave the file of the window empty, set `state` first.
+    // A shell empties a file before writing it, so an empty one is looked at again next time
+    // (DEV-32571). A prompt and a session's end, which leave it empty, set `state` first.
     if (isIdle && (transcript === '' || shell === 0) && lives(Number(claude))) continue;
     // Without a sign the shell wrote it just now: a wait that begins.
     if (runs.get(file)?.transcript !== transcript || sign === undefined) endRun(file);
@@ -359,10 +331,7 @@ function startRun(dir: string, file: string, transcript: string, claude: number)
   return run;
 }
 
-/**
- * Says a word to whoever waits, and answers whether somebody did. It never waits. The word is asked
- * for once a reader is known to be there. Of two that wait one gets it, and both go on.
- */
+/** Says a word once a reader is there, never blocking; true if someone took it. */
 export function knock(dir: string, word: () => 'm' | 'q'): boolean {
   let fd: number;
   try {
@@ -387,10 +356,7 @@ export function knock(dir: string, word: () => 'm' | 'q'): boolean {
   return true;
 }
 
-/**
- * Lets go of whoever waits, and takes the place away first, so that a hook that is just starting
- * does not wait for a writer that will never come.
- */
+/** Removes the place first, so a starting hook does not wait for a writer that will never come. */
 export function letGo(dir: string): void {
   release(dir);
   clearTimeout(resting.get(dir));
@@ -408,10 +374,7 @@ export function letGo(dir: string): void {
   }
 }
 
-/**
- * The folder has another name now, after a /clear say. Who waits there waits for the session of
- * before, and goes. A FIFO that is made at the old name after this is a new one.
- */
+/** The folder is renamed: whoever waits there was for the previous session, and goes. */
 export function moveWake(from: string, to: string): void {
   const end = ends.get(from);
   if (!end) return;
@@ -421,10 +384,7 @@ export function moveWake(from: string, to: string): void {
   knock(to, () => 'q');
 }
 
-/**
- * Takes the messages that wake out, for an agent that starts on them now, and the introduction when
- * it still waits. None when another hook was faster. `taken`: takeMail.
- */
+/** Takes the waking messages for an agent that starts on them, plus a waiting introduction. */
 function takeWaking(dir: string, taken: string[]): string | null {
   if (!wakes(dir)) return null;
   const both = (mail: Mail) => mail.wake || mail.id === INTRO;
@@ -442,8 +402,8 @@ function takeWaking(dir: string, taken: string[]): string | null {
 }
 
 /**
- * The address of the orchestrator a message is from: the server's own tag says it. A sub-agent's is
- * the session it runs in. Null when it is from anybody else.
+ * The orchestrator's address when a message is from it (server's tag), else null; a sub-agent's is
+ * its session.
  */
 export function fromOrchestrator(dir: string, { agent, show }: Mail): string | null {
   const card = readCard(dir);
@@ -452,8 +412,7 @@ export function fromOrchestrator(dir: string, { agent, show }: Mail): string | n
 }
 
 /**
- * Whether the client that started this hook is gone: it was killed, and nobody hears us. One of
- * another client can have CLAUDE_PID too, of a Claude Code around it (client-hooks.ts).
+ * Whether the client that started this hook was killed (CLAUDE_PID may be an outer Claude Code's).
  */
 export function isAlone(): boolean {
   const pid = Number(process.env.ONEBRAIN_CLIENT_PID ?? process.env.CLAUDE_PID);
@@ -464,9 +423,8 @@ export function isAlone(): boolean {
 const TAIL = 256 * 1024;
 
 /**
- * Tells whether something this run started in the background is over, by Claude Code's own note in
- * the transcript. `claude -p` goes on with that by itself, but only once its Stop hook is over. That
- * note is not documented: without it, the run goes on when its answer comes, or after 10 minutes.
+ * Whether something started in the background is over, by Claude Code's undocumented transcript
+ * note; without it the run goes on at its answer or after 10 minutes.
  */
 function commandsOf({ background_tasks: tasks, transcript_path: file }: HookCall['input']) {
   const ids = (Array.isArray(tasks) ? tasks : []).flatMap((task) => task?.id ?? []);
@@ -502,25 +460,11 @@ function commandsOf({ background_tasks: tasks, transcript_path: file }: HookCall
 }
 
 /**
- * Tells whether Claude Code has something for a run that the run did not take yet: a command of its
- * own in the background that is over, a prompt, a timer that fired. It notes each in the transcript
- * when it comes (`enqueue`) and when the run takes it, a line each and one at a time: `dequeue`
- * where a turn starts on it, `remove` where it is handed to a turn that runs (2.1.358, both seen),
- * and `popAll` where the queue is emptied (not seen here). It takes none while a hook of the run's
- * last stop still runs. So one that came in the
- * moment before that hook started counts as well.
- *
- * It is read on from one wait to the next, so that a note that came in the middle of a long turn
- * counts however much the run wrote after it. At the first wait the last 4 MB are read. What came
- * before `since` is of a Claude Code that was stopped with it and is continued now (`--resume`):
- * nobody takes that any more, and it must not keep the run from waiting.
- *
- * Not documented, as the note of `commandsOf`. So what the transcript gets while the run waits and
- * this cannot place counts too: a line that is no JSON, a word of the queue it does not know, and a
- * kind of line the transcript did not have before. A Claude Code that notes these another way then
- * ends the wait with the first of them, and the run hears a message at its next turn, as before
- * this. While a run waits Claude Code writes nothing else there, and what its hooks said, which it
- * writes behind the note, is of a kind every transcript has.
+ * Whether Claude Code has something queued for a run: it notes `enqueue`, and `dequeue`, `remove`
+ * or `popAll` when taken (2.1.358), and takes none while a last stop's hook runs. Read on from one
+ * wait to the next (first time the last 4 MB), ignoring notes before `since` (of a stopped, resumed
+ * run). Undocumented, so any line it cannot place (not JSON, unknown word or new kind) also ends
+ * the wait, and the run hears the message at its next turn.
  */
 function queueOf(file: string, since: number) {
   let from: number | undefined;
@@ -585,10 +529,7 @@ function queueOf(file: string, since: number) {
     },
   };
 }
-/**
- * A time this Claude Code had not started at yet, and 0 where nobody can tell: `ps` counts whole
- * seconds, and takes its time on a machine that is busy.
- */
+/** A time just before this Claude Code started (`ps` counts whole seconds and can be slow), 0 if unknown. */
 function startOf(claude: number): number {
   const asked = Date.now();
   const start = processStart(claude);
@@ -598,10 +539,8 @@ function startOf(claude: number): number {
 const queues = new Map<string, ReturnType<typeof queueOf>>();
 
 /**
- * The Stop hook of a headless run, which ends for good when it stops: goes on with what woke it, and
- * waits for that while a question of its own is open. Another agent's question wakes it too: two
- * that ask each other would else both wait. It answers, stops again, and waits on. A run that stays
- * open for a command of its own hears a question without one of its own too, in StopWake (hooks.ts).
+ * Stop hook of a headless run: goes on with what woke it and waits while its own question is open;
+ * another's question wakes it too, else two that ask each other both wait.
  */
 async function stop({ dir, input }: HookCall, answerMs: number): Promise<HookAnswer> {
   const taken: string[] = [];
@@ -632,8 +571,7 @@ async function stop({ dir, input }: HookCall, answerMs: number): Promise<HookAns
 }
 
 /**
- * StopWake. What it prints on stderr with code 2 starts a new turn. It looks once: a shell does the
- * waiting (hooks.ts). On Windows, where `shell` says who waits, it goes on as that shell would.
+ * StopWake: stderr with code 2 starts a turn. It looks once; the shell waits, except on Windows.
  */
 async function stopWake({ dir, shell }: HookCall): Promise<HookAnswer> {
   const taken: string[] = [];

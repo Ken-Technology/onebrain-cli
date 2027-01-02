@@ -7,5 +7,5 @@ import { useLedger } from '../../src/agents/ledger.ts';
 const [home = '', name = '', turns = '0'] = process.argv.slice(2);
 useLedger(home);
 for (let i = 0; i < Number(turns); i++) {
-  setJsonKey(join(home, name, `${i}.json`), ['autoMemoryEnabled'], false);
+  setJsonKey(join(home, name, `${i}.json`), 'autoMemoryEnabled', false);
 }

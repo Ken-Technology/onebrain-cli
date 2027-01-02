@@ -4,8 +4,8 @@ import { transcriptMessages } from '../src/transcript.ts';
 
 /**
  * How the learning loop cuts a session's text into messages: a line that starts with `{` or with a
- * role and a colon starts one. The SDK's tests cannot import the loop (it is not open source), so
- * this is its rule as written. The private repository also runs the loop's own reader on it.
+ * role and a colon starts one. The SDK's tests do not import the loop, a package of the server's, so
+ * this is its rule as written. packages/domain also runs the loop's own reader on it.
  */
 const START = /^(?:\{|(?:user|assistant|system|tool|human)\s*:)/i;
 const messagesOf = (text: string) => {

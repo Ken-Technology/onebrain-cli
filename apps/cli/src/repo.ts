@@ -24,18 +24,14 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 export const MAX_READ = 256 * 1024;
 
 /**
- * What smallFile reads into, made at the first read and kept: `onebrain mcp` reads small files every
- * 10 seconds, and a new buffer of this size for each had an idle one collecting garbage all day. One
- * is enough: from the read to the text made of it nothing else runs, as smallFile and all that call
- * it are synchronous, and a worker thread would load a module and a buffer of its own.
+ * One read buffer, reused: `onebrain mcp` reads small files every 10 s. All readers are
+ * synchronous.
  */
 let small: Buffer | undefined;
 
 /**
- * A regular file's text, or null when it is not one, is over MAX_READ, or cannot be read. A
- * repository decides where `.git`, `gitdir:` and `commondir` lead, and a link there can name a
- * device (`/dev/zero` never ends) or a FIFO (opening it waits): a session-end hook must not hang
- * or fill memory on them.
+ * A regular file's text, else null (also over MAX_READ). Repository files may point at devices or
+ * FIFOs, which must not hang a hook.
  */
 function smallFile(path: string, own = false): string | null {
   try {
@@ -69,10 +65,9 @@ function isReadable(path: string): boolean {
 }
 
 /**
- * A repository as the folder map names it: the last part of a remote's URL or path
- * (`git@github.com:Ken-Technology/ken-backend.git` is `ken-backend`), without `.git`, lowercase.
- * Null when what is left is not a name. A remote's URL can carry a token, so no more of it leaves the
- * machine than this name and, for a file that an agent changed, whose repository it is (repoOwner).
+ * The repository's name as the folder map has it: last part of the remote, without `.git`,
+ * lowercase, or null when that is no name. Only this (and the owner) leaves the machine, as remote
+ * URLs carry tokens.
  */
 export function repoName(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -109,11 +104,9 @@ function sharedFolder(dir: string): string {
 }
 
 /**
- * The folder a repository shares with its worktrees, as the path it really has, or null where
- * there is none. So two folders are known as one repository without git (touched.ts). A `.git`
- * that is a real folder and names no other is its own. A worktree counts only when the repository
- * knows it (worktreeOf): a `.git` file, a link or a `commondir` is whatever came with a folder, and
- * can point into any repository here.
+ * The shared git folder by real path, or null: tells two worktrees are one repository. A worktree
+ * counts only when the repository knows it (worktreeOf), as `.git` files and links can point
+ * anywhere.
  */
 export function sharedGit(root: string): string | null {
   try {
@@ -137,10 +130,8 @@ function gitConfig(root: string): string | null {
 const REFS_MOST = 32 * 1024 * 1024;
 
 /**
- * What stands in a git folder while git brings files to it: the lock of the index for as long as a
- * checkout, a merge or a reset writes them, and the rest until a merge, a pick or a rebase that
- * stopped on its way has its commit. `git commit -a` has the lock too while its hook runs: what a
- * command before it changed and did not name is then not told.
+ * Present while git writes files: the index lock during checkout, merge, reset (and `commit -a`
+ * hooks), the rest until a stopped merge or rebase is done.
  */
 const BRINGING = [
   ...['index.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'],
@@ -148,10 +139,9 @@ const BRINGING = [
 ];
 
 /**
- * What git needs of a repository to be asked about it from outside (gitIn in messages/touched.ts):
- * the folder of its objects, its own ignore patterns, the commit it is at, null where it has none
- * or its refs are not kept in files, and whether git brings files to it now (BRINGING). Read from the files, as the remote is, and never by running git
- * in the folder: its config and hooks are whatever came with it. Null where there is no repository.
+ * What git needs to be asked from outside (gitIn): objects, ignore patterns, HEAD commit (null if none,
+ * or refs not kept in files), whether git is bringing files. Read from files, never by running git there: its config and hooks are
+ * untrusted. Null where there is no repository.
  */
 export function gitParts(
   root: string,
@@ -222,14 +212,9 @@ export function namedGitDir(root: string): string | null {
 }
 
 /**
- * Whether a folder is a git worktree of a repository that is somewhere else, and of which one:
- * `git` is that repository's git folder and `root` the folder it is checked out in, or `git` again
- * for a bare one. A `.git` file says so of itself, and may come in an archive somebody else made, so
- * it is believed only when the repository knows the worktree: its git folder keeps a list
- * (`worktrees/<id>`), and `gitdir` there names the `.git` file that belongs to it. Else `unclear`,
- * and nothing is told about the folder it names: the worktree was copied or moved by hand, its
- * repository is gone, or the file is not honest. Null: it is no worktree. A submodule's `.git` is a
- * file too, and names a git folder with a config of its own.
+ * Whether `dir` is a worktree of a repository elsewhere. A `.git` file may come from anyone, so the
+ * repository's `worktrees/<id>/gitdir` must name it back, else `unclear`. Null: not a worktree
+ * (submodules have their own config).
  */
 export function worktreeOf(dir: string): { git: string; root: string } | 'unclear' | null {
   const dot = join(dir, '.git');
@@ -263,10 +248,8 @@ export function worktreeOf(dir: string): { git: string; root: string } | 'unclea
 }
 
 /**
- * Reads a git config line by line: `urls` has the URL of each remote, by the remote's name, and
- * `take` says whether its line gave one. Read from the file, not by running git: a session-end
- * hook must not start a program that may not be there (on a Mac without the developer tools, `git`
- * opens a dialog that offers to install them).
+ * Remote URLs from a git config line by line, without running git (it may not exist, and on a Mac
+ * it opens a dialog).
  */
 function remoteLines(): { urls: Map<string, string>; take: (raw: string) => boolean } {
   const urls = new Map<string, string>();
@@ -291,10 +274,8 @@ function remoteLines(): { urls: Map<string, string>; take: (raw: string) => bool
 const isGithub = (url: string) => /^(?:(?:www|ssh)\.)?github\.com$/i.test(hostAndPath(url).host);
 
 /**
- * The URL that counts among the remotes read so far, by their names: of `origin`, else of the first
- * one. With `github`, among those on github.com where there is one: a clone whose `origin` is a
- * mirror is then the same repository as a clone from GitHub. Undefined while the rest of the config
- * can still change the answer (`whole` says that there is no more), null when it names no remote.
+ * `origin`, else the first; with `github`, a github.com one preferred (a mirror origin is then the
+ * same repository). Undefined: more config may change it; null: no remote.
  */
 function pick(
   urls: Map<string, string>,
@@ -317,13 +298,7 @@ export function remoteUrl(config: string): string | null {
 
 /** How much of a git config is read at once. */
 const PIECE = 64 * 1024;
-/**
- * The most that is read of a git config. Git adds a section for each branch, so the file has no
- * size of its own: ken-backend's is 844 KB after 7,000 branches, and under the 256 KB of MAX_READ a
- * session there had no repository (DEV-35730). A file that somebody sent can be of any size, though,
- * and this much, 130,000 branches, takes 0.15 s on a busy machine. No line of it is longer than
- * MAX_READ, so a config that was read before is read as before.
- */
+/** The most read of a git config, over MAX_READ as thousands of branches exceed that (DEV-35730). */
 export const CONFIG_MOST = 16 * 1024 * 1024;
 /**
  * An answer is kept once its file last changed this long ago: two writes in a moment can leave one
@@ -335,12 +310,8 @@ const SETTLED_MS = 2_000;
 const said = new Map<string, { file: string; url: string | null }>();
 
 /**
- * The remote's URL in a git config file (pick), or null: it names none, or it is no config. Read in
- * pieces and only as far as it takes to know, so no more than a piece and a line are held, and a
- * config of any size whose remotes stand first, where a clone has them, costs one piece. Only a regular file is
- * opened, as in smallFile. Where the remote stands last the file is read to its end, 4 to 9 ms
- * for each MB: `onebrain mcp` asks at every look at its folder, so the answer is kept while the
- * file is the same one.
+ * The remote URL in a config, or null: it names none, or is no config. Read in pieces only as far
+ * as needed; regular files only. Cached per file, as `onebrain mcp` asks at every look.
  */
 function remoteIn(path: string, github: boolean): string | null {
   let fd: number | undefined;
@@ -400,7 +371,7 @@ function hostAndPath(url: string): { host: string; path: string } {
 
 /**
  * Whose repository a remote's URL says it is, lowercase: what stands before the name
- * (`git@github.com:Ken-Technology/ken-backend.git` is `ken-technology`). Null when nothing does, and
+ * (`git@github.com:Acme-Labs/acme-backend.git` is `acme-labs`). Null when nothing does, and
  * for a folder of this machine, whose path says nothing to another one.
  */
 export function repoOwner(url: string): string | null {
@@ -416,19 +387,14 @@ export function repoOwner(url: string): string | null {
 export type Repository = { name: string; owner: string | null };
 
 /**
- * The repository a session in `cwd` worked in, as a capture sends it: what the `repo` of the
- * repository's .onebrain.json says, else the name of its git remote (`origin`, else the first one).
- * Null outside a git repository, for a repository with no remote, and for a name the server would
- * not take. Never throws: a capture is sent without a repository rather than not at all.
+ * The repository a capture sends: .onebrain.json `repo`, else the remote's name; null otherwise.
+ * Never throws.
  */
 export const sessionRepo = (cwd: string): string | null => read(cwd, false)?.name ?? null;
 
 /**
- * The repository of a file that an agent changed, with its owner. A remote on github.com counts before
- * `origin` here (pick), and only here: the folder map goes by the name that sessionRepo sends, and
- * with another one a session's memories would move to another folder. A repository that .onebrain.json
- * names has no owner: the file decides alone, so a team whose clones come from two hosts gives them one
- * name there.
+ * For a changed file: a github.com remote before `origin` (only here; the folder map goes by
+ * sessionRepo's name). A name from .onebrain.json has no owner.
  */
 export const repositoryOf = (cwd: string): Repository | null => read(cwd, true);
 

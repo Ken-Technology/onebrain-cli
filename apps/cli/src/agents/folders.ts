@@ -68,11 +68,7 @@ function entries(dir: string): string[] | null {
   }
 }
 
-/**
- * The file or folder a path leads to. For one that is not there yet, the place a write would make
- * it: two folders whose settings.json link to the same missing file still share it. `hops` ends a
- * circle of links.
- */
+/** Where a path leads, also for one not there yet, so two links to one missing file share it. */
 function target(path: string, hops = 10): string {
   try {
     return realpathSync(path);
@@ -123,8 +119,7 @@ function foldersOf(
 }
 
 /**
- * Every config folder of every client on this machine: the default one first, then by name. Only
- * reads. The MCP server goes into each folder, the hooks only where `ownsHooks` is true.
+ * Every config folder of every client, default first; only reads. Hooks go only where `ownsHooks`.
  */
 export function findFolders(home: string, env: Env): HarnessFolder[] {
   const names = entries(home) ?? [];
@@ -154,8 +149,8 @@ export function filesOf(
 }
 
 /**
- * Whether the client that started us has the hooks that show messages. Only Claude Code says which of
- * its folders it uses. Of another client any will do: without hooks it names no session of its own.
+ * Whether the client that started us has the message hooks. Only Claude Code names its folder; for
+ * others any folder will do.
  */
 export function showsMessages(client: ClientName, home: string, env: Env): boolean {
   const own =

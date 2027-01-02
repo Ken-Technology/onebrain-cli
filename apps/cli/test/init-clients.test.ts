@@ -6,13 +6,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { describe, expect, it } from 'vitest';
-import { END, START } from '../src/agents/files.ts';
+import { END, removeBlock, removeOurs, START } from '../src/agents/files.ts';
 import { type ClientName, clients } from '../src/agents/index.ts';
 import { readSessions } from '../src/capture/state.ts';
 import { senderLock, targetOf } from '../src/capture/target.ts';
-import { CliError } from '../src/client.ts';
-import init, { hookCommand } from '../src/commands/init.ts';
-import { homeVars, hookShape, native, testIo } from './helpers.ts';
+import { hookCommand } from '../src/commands/init.ts';
+import { homeVars, testIo } from './helpers.ts';
+import { endHook } from './support/old-init.ts';
 
 const CLI = '"/usr/bin/node" "/opt/onebrain/apps/cli/src/index.ts"';
 const hooksFor = (name: string) => ({
@@ -27,7 +27,7 @@ const nested = (doc: { hooks: Record<string, Group[]> }, event: string) =>
 describe('Codex', () => {
   it('writes SessionStart and UserPromptSubmit in hooks.json once, timeouts in seconds', () => {
     const { home } = testIo();
-    clients.codex.installHook(home, `${CLI} init hook codex --private`);
+    endHook(home, 'codex', `${CLI} init hook codex --private`);
     for (let i = 0; i < 2; i++) {
       expect(clients.codex.installContextHooks?.(home, hooksFor('codex'))).toEqual({
         file: join(home, '.codex/hooks.json'),
@@ -73,7 +73,7 @@ describe('Cursor', () => {
       join(home, '.cursor/hooks.json'),
       JSON.stringify({ version: 1, hooks: { stop: [{ command: 'x' }] } }),
     );
-    clients.cursor.installHook(home, `${CLI} init hook cursor --private`);
+    endHook(home, 'cursor', `${CLI} init hook cursor --private`);
     for (let i = 0; i < 2; i++) {
       expect(clients.cursor.installContextHooks?.(home, hooksFor('cursor'))).toEqual({
         file: join(home, '.cursor/hooks.json'),
@@ -87,68 +87,6 @@ describe('Cursor', () => {
     expect(doc.hooks.sessionStart).toEqual([{ command: hooksFor('cursor').start, timeout: 5 }]);
     expect(doc.hooks.beforeSubmitPrompt).toBeUndefined();
     expect(JSON.stringify(doc)).not.toContain('recall --hook');
-  });
-});
-
-describe('onebrain init with every client', () => {
-  it('installs the hooks each client has and says which', async () => {
-    const t = testIo();
-    for (const folder of ['.claude', '.codex', '.cursor', '.gemini'])
-      mkdirSync(join(t.home, folder));
-    expect(await init.run(['--skip-skills'], t.io)).toBe(0);
-    const out = t.stdout();
-    expect(out).toContain(native('session-start and prompt hooks in ~/.codex/hooks.json'));
-    expect(out).toContain(native('session-start hook in ~/.cursor/hooks.json'));
-    expect(out).toContain(native('session-start and prompt hooks in ~/.gemini/settings.json'));
-    expect(out).toContain(native('session-start and prompt hooks in ~/.claude/settings.json'));
-    expect(nested(json(t.home, '.codex/hooks.json'), 'UserPromptSubmit')[0]?.command).toMatch(
-      hookShape('codex', 'recall --hook codex'),
-    );
-    expect(json(t.home, '.cursor/hooks.json').hooks.sessionStart[0].command).toMatch(
-      hookShape('cursor', 'context --hook cursor'),
-    );
-    expect(nested(json(t.home, '.gemini/settings.json'), 'BeforeAgent')[0]?.command).toMatch(
-      hookShape('gemini', 'recall --hook gemini'),
-    );
-  });
-});
-
-describe('a client with a config folder of its own (D19)', () => {
-  it('finds Claude Code by CLAUDE_CONFIG_DIR and Codex by CODEX_HOME, and writes there', async () => {
-    const t = testIo();
-    const claude = join(t.home, 'claude-work');
-    const codex = join(t.home, 'codex-work');
-    mkdirSync(claude);
-    mkdirSync(codex);
-    const io = { ...t.io, env: { ...t.io.env, CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex } };
-    expect(await init.run(['--skip-skills', '--share-captures'], io)).toBe(0);
-    // The second run reads the share choice back from the hooks it wrote there.
-    expect(await init.run(['--skip-skills'], io)).toBe(0);
-    const settings = json(claude, 'settings.json');
-    for (const event of ['SessionStart', 'UserPromptSubmit', 'SessionEnd']) {
-      expect(nested(settings, event), event).toHaveLength(1);
-    }
-    expect(nested(settings, 'SessionEnd')[0]?.command).toMatch(/ --share-captures$/);
-    expect(json(claude, '.claude.json').mcpServers.onebrain.url).toMatch(/\/mcp$/);
-    const hooks = json(codex, 'hooks.json');
-    for (const event of ['SessionStart', 'UserPromptSubmit', 'SessionEnd']) {
-      expect(nested(hooks, event), event).toHaveLength(1);
-    }
-    expect(readFileSync(join(codex, 'config.toml'), 'utf8')).toContain('[mcp_servers.onebrain]');
-    for (const unused of ['.claude', '.claude.json', '.codex']) {
-      expect(existsSync(join(t.home, unused)), unused).toBe(false);
-    }
-    expect(t.stdout()).toContain(
-      native(
-        'Claude Code: MCP server in ~/claude-work/.claude.json, session-end hook in ~/claude-work/settings.json, session-start and prompt hooks in ~/claude-work/settings.json\n',
-      ),
-    );
-    expect(t.stdout()).toContain(
-      native(
-        'Codex: MCP server in ~/codex-work/config.toml, session-end hook in ~/codex-work/hooks.json',
-      ),
-    );
-    expect(t.stdout()).toContain('Kept from before;');
   });
 });
 
@@ -246,12 +184,19 @@ function homeWith(name: ClientName, doc: object = RECORDED[name].theirs): string
   writeFileSync(path, written(doc));
   return home;
 }
+/** The direct connection a person or an earlier set-up wrote. */
+const remote = { url: 'https://brain.test/mcp' };
 const local = {
   name: 'onebrain' as const,
   command: '/usr/bin/node',
   args: ['/opt/one brain/index.js', 'mcp'],
 };
-const remote = { name: 'onebrain' as const, url: 'https://brain.test/mcp', keyEnv: null };
+
+/** What disconnect runs on a client's settings files. Returns the files it changed. */
+const takeOut = (name: ClientName, ...paths: string[]) =>
+  [...new Set(paths)].flatMap((path) =>
+    path.endsWith('.toml') ? removeBlock(path) : removeOurs(path, name),
+  );
 
 describe.each(NAMES)('the hooks after every turn: %s', (name) => {
   const client = clients[name];
@@ -271,24 +216,17 @@ describe.each(NAMES)('the hooks after every turn: %s', (name) => {
 
   it('takes the place of the hook onebrain init wrote', () => {
     const home = homeWith(name, {});
-    client.installHook(home, capture(name, '--private'));
+    endHook(home, name, capture(name, '--private'));
     client.installCaptureHooks(home, capture(name));
     expect(read(home, file).split(' init hook ')).toHaveLength(4);
     expect(read(home, file)).not.toContain('--private');
   });
 
-  it('shares nothing any more once onebrain init made the captures private', () => {
-    const home = homeWith(name);
-    install(home);
-    client.installHook(home, capture(name, '--private'));
-    expect(read(home, file)).toBe(written(after).replaceAll('--shared', '--private'));
-  });
-
-  it('remove takes out ours alone, and writes nothing where there is nothing of ours', () => {
+  it('taking ours out leaves theirs, and writes nothing where there is nothing of ours', () => {
     const home = homeWith(name);
     install(home);
     const mcp = client.registerStdioMcp(home, local);
-    expect(new Set(client.remove(home))).toEqual(new Set([join(home, file), mcp]));
+    expect(new Set(takeOut(name, join(home, file), mcp))).toEqual(new Set([join(home, file), mcp]));
     expect(JSON.parse(read(home, file))).toEqual(
       mcp === join(home, file) ? { ...theirs, mcpServers: {} } : theirs,
     );
@@ -296,19 +234,19 @@ describe.each(NAMES)('the hooks after every turn: %s', (name) => {
 
     const odd = '{ "hooks":{"Stop" : []},\n\n"mcpServers": {"other": {}} }';
     writeFileSync(join(home, file), odd);
-    expect(client.remove(home)).toEqual([]);
+    expect(takeOut(name, join(home, file), mcp)).toEqual([]);
     expect(read(home, file)).toBe(odd);
 
     const empty = testIo().home;
-    expect(client.remove(empty)).toEqual([]);
+    expect(takeOut(name, join(empty, file))).toEqual([]);
     expect(readdirSync(empty)).toEqual([]);
   });
 
   // Cursor's entries have no groups.
-  it.skipIf(name === 'cursor')('remove keeps a hook that shares a group with ours', () => {
+  it.skipIf(name === 'cursor')('taking ours out keeps a hook that shares a group with ours', () => {
     const mixed = { matcher: 'startup', hooks: [run('echo hi'), run(hooksFor(name).start)] };
     const home = homeWith(name, { hooks: { SessionStart: [mixed] } });
-    client.remove(home);
+    takeOut(name, join(home, file));
     expect(JSON.parse(read(home, file))).toEqual({
       hooks: { SessionStart: [{ matcher: 'startup', hooks: [run('echo hi')] }] },
     });
@@ -371,7 +309,8 @@ describe('the MCP server the client starts itself', () => {
   ];
   it.each(servers)('%s: in %s, in place of the one with an address', (name, file, server) => {
     const { home } = testIo();
-    clients[name].registerMcp(home, remote);
+    mkdirSync(dirname(join(home, file)), { recursive: true });
+    writeFileSync(join(home, file), written({ mcpServers: { onebrain: remote } }));
     for (let i = 0; i < 2; i++) {
       expect(clients[name].registerStdioMcp(home, local)).toBe(join(home, file));
       expect(read(home, file)).toBe(written({ mcpServers: { onebrain: server } }));
@@ -380,17 +319,18 @@ describe('the MCP server the client starts itself', () => {
       join(home, file),
       written({ mcpServers: { other: { url: 'x' }, onebrain: server } }),
     );
-    expect(clients[name].remove(home)).toEqual([join(home, file)]);
+    expect(takeOut(name, join(home, file))).toEqual([join(home, file)]);
     expect(read(home, file)).toBe(written({ mcpServers: { other: { url: 'x' } } }));
   });
 
-  it('codex: in its block of config.toml, and remove gives the rest of the file back', () => {
+  it('codex: in its block of config.toml, and taking it out gives the rest of the file back', () => {
     const { home } = testIo();
     const file = join(home, '.codex/config.toml');
     const theirs = 'model = "x" # mine\n\n[mcp_servers.other]\ncommand = "y"\n';
     mkdirSync(join(home, '.codex'));
-    writeFileSync(file, theirs);
-    clients.codex.registerMcp(home, remote);
+    // Our block with an address, as `onebrain init` wrote it.
+    const addressed = `[mcp_servers.onebrain]\nurl = "${remote.url}"`;
+    writeFileSync(file, `${theirs}\n${START}\n${addressed}\n${END}\n`);
     const windows = { ...local, command: 'C:\\Program Files\\node.exe' };
     for (let i = 0; i < 2; i++) {
       expect(clients.codex.registerStdioMcp(home, windows)).toBe(file);
@@ -398,13 +338,13 @@ describe('the MCP server the client starts itself', () => {
         `${theirs}\n${START}\n[mcp_servers.onebrain]\ncommand = "C:\\\\Program Files\\\\node.exe"\nargs = ["/opt/one brain/index.js","mcp"]\n${END}\n`,
       );
     }
-    expect(clients.codex.remove(home)).toEqual([file]);
+    expect(takeOut('codex', file)).toEqual([file]);
     expect(readFileSync(file, 'utf8')).toBe(theirs);
 
     // A table the person wrote by hand is theirs.
     writeFileSync(file, '[mcp_servers.onebrain]\nurl = "x"\n');
     expect(() => clients.codex.registerStdioMcp(home, local)).toThrow(/did not write/);
-    expect(clients.codex.remove(home)).toEqual([]);
+    expect(takeOut('codex', file)).toEqual([]);
   });
 });
 
@@ -433,49 +373,6 @@ describe('the hooks after every turn on Windows', () => {
   });
 });
 
-// The JSON files remove reads, per client. Codex keeps its server in config.toml, Gemini both in one.
-const JSON_FILES: Record<ClientName, string[]> = {
-  'claude-code': ['.claude/settings.json', '.claude.json'],
-  codex: ['.codex/hooks.json'],
-  cursor: ['.cursor/hooks.json', '.cursor/mcp.json'],
-  gemini: ['.gemini/settings.json'],
-};
-const ALL_FILES: Record<ClientName, string[]> = {
-  ...JSON_FILES,
-  codex: ['.codex/hooks.json', '.codex/config.toml'],
-};
-
-describe.each(NAMES)('remove with a file it cannot read: %s', (name) => {
-  const client = clients[name];
-  const setUp = () => {
-    const { home } = testIo();
-    client.installContextHooks?.(home, hooksFor(name));
-    client.installCaptureHooks(home, capture(name));
-    client.registerStdioMcp(home, local);
-    return home;
-  };
-
-  it.each(JSON_FILES[name])('takes ours out of the other files when %s is broken', (broken) => {
-    const clean = setUp();
-    client.remove(clean);
-    const home = setUp();
-    writeFileSync(join(home, broken), '{ "mcpServers": ');
-    let error: unknown;
-    try {
-      client.remove(home);
-    } catch (thrown) {
-      error = thrown;
-    }
-    expect(error).toBeInstanceOf(CliError);
-    expect((error as Error).message).toContain(`${join(home, broken)} is not valid JSON`);
-    // Running init again would put the hooks back.
-    expect((error as Error).message).not.toContain('onebrain init');
-    for (const file of ALL_FILES[name].filter((file) => file !== broken)) {
-      expect(read(home, file), file).toBe(read(clean, file));
-    }
-  });
-});
-
 describe('the hooks after every turn in a config folder of its own', () => {
   it('go where CLAUDE_CONFIG_DIR and CODEX_HOME say, and come out of there', () => {
     const { home } = testIo();
@@ -490,28 +387,10 @@ describe('the hooks after every turn in a config folder of its own', () => {
       expect(clients[name].installCaptureHooks(home, capture(name), env), name).toBe(hooks);
       expect(readFileSync(hooks, 'utf8').split(' init hook '), name).toHaveLength(4);
       expect(clients[name].registerStdioMcp(home, local, env), name).toBe(mcp);
-      expect(new Set(clients[name].remove(home, env)), name).toEqual(new Set([hooks, mcp]));
+      expect(new Set(takeOut(name, hooks, mcp)), name).toEqual(new Set([hooks, mcp]));
       expect(readFileSync(hooks, 'utf8'), name).not.toContain(' init hook ');
       expect(readFileSync(mcp, 'utf8'), name).not.toMatch(/"onebrain"|mcp_servers\.onebrain/);
     }
     expect(readdirSync(home).sort()).toEqual(['claude-work', 'codex-work']);
-  });
-});
-
-describe('onebrain init after the hooks after every turn', () => {
-  it('keeps sharing the captures that the hooks with --shared shared', async () => {
-    const t = testIo();
-    const shared = hookCommand('claude-code', 'init hook claude-code --shared');
-    clients['claude-code'].installCaptureHooks(t.home, shared);
-    expect(await init.run(['--skip-skills'], t.io)).toBe(0);
-    const settings = json(t.home, '.claude/settings.json');
-    const own = ['Stop', 'SessionStart', 'SessionEnd']
-      .flatMap((event) => nested(settings, event))
-      .filter((hook) => hook.command.includes(' init hook '));
-    expect(own).toHaveLength(3);
-    for (const hook of own) expect(hook.command).toMatch(/ --share-captures$/);
-    expect(t.stdout()).toContain(
-      "Session captures go to the workspace's capture folder when one is set. Kept from before;",
-    );
   });
 });

@@ -107,11 +107,7 @@ export async function deviceLogin(options: DeviceLoginOptions): Promise<Tokens> 
   throw new CliError('The sign-in code expired. Run it again.');
 }
 
-/**
- * What a person is told who signed in but may not use One Brain here, or null for another error.
- * `command`: what to run again. email_unverified: the API refused an email the issuer has not
- * verified, whether or not a workspace added it. The web app's /not-invited screen says the same.
- */
+/** What a signed-in person who may not use One Brain here is told; null for another error. */
 export function notInvited(error: unknown, command: string): string | null {
   if (!(error instanceof ApiError) || error.code !== 'not_invited') return null;
   return error.extra.reason === 'email_unverified'
@@ -124,10 +120,7 @@ type SignIn = { issuer: string; clientId: string; audience: string | null };
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : null;
 
-/**
- * The issuer, the CLI's client id and the audience. A variable wins; what it leaves unset comes
- * from the API's protected-resource document, fetched once and only when something is missing.
- */
+/** Variables win; the rest comes from the API's protected-resource document, fetched once. */
 export async function signInSettings(
   url: string,
   env: Record<string, string | undefined>,

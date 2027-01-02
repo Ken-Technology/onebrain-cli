@@ -1,8 +1,6 @@
-// What the CLI changed in each settings file, so `onebrain disconnect` can put every one back as
-// it was. One entry per real path: on our own machines about 150 ~/.claude-*/settings.json links
-// point at 2 files. The original bytes are kept beside it, each in a file of its own: the ledger is
-// written anew at every change, and 150 accounts' .claude.json are 90 MB. Settings can hold secrets
-// (an `env` block), so all of it is 0600, never printed, and no reason it gives quotes a file.
+// What the CLI changed in each settings file, for `onebrain disconnect` to undo: one entry per real
+// path, originals in files of their own (.claude.json can be tens of MB). Settings may hold
+// secrets: all 0600, never printed or quoted.
 import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
@@ -30,10 +28,12 @@ import { withLockSync } from '../credentials.ts';
 import {
   cutBlock,
   cutServer,
+  dropHooks,
   END,
   type Format,
   findTomlKey,
   insideValues,
+  isDoc,
   type JsonKeyEdit,
   type KeyEdit,
   markersOf,
@@ -198,9 +198,8 @@ export function copiesOf(home: string): string | null {
 }
 
 /**
- * Deletes the copies of settings files that no ledger names: a run that was killed between the two
- * leaves them, and they may hold secrets. With a ledger, also a damaged one, it deletes none, and
- * never a file that is no copy of ours. Answers whether any went.
+ * Deletes copies no ledger names (a killed run; they may hold secrets). With a ledger, even
+ * damaged, none; never a file that is not our copy.
  */
 export function dropCopies(home: string): boolean {
   if (copiesOf(home) === null) return false;
@@ -216,10 +215,7 @@ export function dropCopies(home: string): boolean {
   });
 }
 
-/**
- * True when nobody else changed the file: it holds our last write, or what that write was to replace
- * when it never landed (it failed, or the process stopped between the ledger and the file).
- */
+/** True when nobody else changed the file (our last write, or what that write was to replace). */
 const asWeLeftIt = (entry: Entry, now: Buffer) =>
   [entry.written, entry.replaced].includes(sha(now));
 
@@ -293,14 +289,13 @@ function cleanJson(text: string, original: string | null, keys: JsonKeyEdit[]) {
   const hooks = doc.hooks;
   if (isDoc(hooks)) {
     const wasHooks = isDoc(was.hooks) ? was.hooks : {};
-    for (const [event, list] of Object.entries(hooks)) {
-      if (!Array.isArray(list)) continue;
-      const kept = withoutOurHooks(list);
-      // An earlier onebrain init may have made the list we empty, so it being there before is no
-      // reason to keep it. One that was empty before us stays.
-      if (kept.length === 0 && list.length > 0 && !same(wasHooks[event], [])) delete hooks[event];
-      else hooks[event] = kept;
-    }
+    // An earlier onebrain init may have made a list we empty, so it being there before is no reason
+    // to keep it. One that was empty before us stays.
+    dropHooks(
+      doc,
+      (hook) => ours(hook.command),
+      (event) => same(wasHooks[event], []),
+    );
     if (Object.keys(hooks).length === 0 && !same(was.hooks, {})) {
       delete doc.hooks;
       // Cursor's hooks.json needs a version beside its hooks: init added it with them.
@@ -314,52 +309,15 @@ function cleanJson(text: string, original: string | null, keys: JsonKeyEdit[]) {
     else servers.onebrain = before;
     if (Object.keys(servers).length === 0 && !('mcpServers' in was)) delete doc.mcpServers;
   }
-  for (const key of keys) unsetJsonKey(doc, was, key);
+  for (const key of keys) unsetJsonKey(doc, key);
   return { text: `${JSON.stringify(doc, null, 2)}\n`, empty: Object.keys(doc).length === 0 };
 }
 
-/**
- * An event's entries without ours: Cursor's flat `{ command }` ones, and our handlers in the
- * `{ hooks: [...] }` groups of the other clients.
- */
-function withoutOurHooks(list: unknown[]): unknown[] {
-  const kept: unknown[] = [];
-  for (const entry of list) {
-    if (isDoc(entry) && ours(entry.command)) continue;
-    if (isDoc(entry) && Array.isArray(entry.hooks)) {
-      const handlers = entry.hooks.filter((handler) => !(isDoc(handler) && ours(handler.command)));
-      if (handlers.length === 0 && entry.hooks.length > 0) continue;
-      entry.hooks = handlers;
-    }
-    kept.push(entry);
-  }
-  return kept;
-}
-
 /** Puts back the earlier value of a key that still has ours; a value the person set since stays. */
-function unsetJsonKey(doc: Doc, was: Doc, key: JsonKeyEdit): void {
-  const parents = [doc];
-  for (const step of key.path.slice(0, -1)) {
-    const next = parents.at(-1)?.[step];
-    if (!isDoc(next)) return;
-    parents.push(next);
-  }
-  const at = parents.at(-1);
-  const last = key.path.at(-1);
-  if (!at || last === undefined || !Object.hasOwn(at, last) || !same(at[last], key.value)) return;
-  if (key.had) {
-    at[last] = key.before;
-    return;
-  }
-  delete at[last];
-  // The objects made to hold it go too, when empty and not there before.
-  for (let i = parents.length - 1; i > 0; i--) {
-    const parent = parents[i - 1];
-    const step = key.path[i - 1];
-    if (!parent || step === undefined) return;
-    if (Object.keys(parents[i] ?? {}).length > 0 || has(was, key.path.slice(0, i))) return;
-    delete parent[step];
-  }
+function unsetJsonKey(doc: Doc, { path: [key], had, before, value }: JsonKeyEdit): void {
+  if (!Object.hasOwn(doc, key) || !same(doc[key], value)) return;
+  if (had) doc[key] = before;
+  else delete doc[key];
 }
 
 /** Puts back each key of ours, cuts our block, then gives the file its original ending. */
@@ -443,10 +401,7 @@ function saveLedger(home: string, ledger: Ledger): void {
   writeAtomic(path, `${JSON.stringify(ledger, null, 2)}\n`, 0o600);
 }
 
-/**
- * Writes through a temporary file beside `path` and a rename: a crash leaves the old file or the
- * new one, never half of it, and a link to `path` stays a link.
- */
+/** Temporary file and rename: never half a file, and a link stays a link. */
 function writeAtomic(path: string, data: string | Buffer, mode?: number): void {
   sweep(path);
   const temp = join(
@@ -472,10 +427,7 @@ function writeAtomic(path: string, data: string | Buffer, mode?: number): void {
 
 const TEMP = '.onebrain-tmp';
 
-/**
- * Removes the temporary files a killed write left beside `path`: each is a full copy of it, secrets
- * and all. Only under the lock, so none is still being written.
- */
+/** Removes temporaries a killed write left (full copies, secrets and all), under the lock only. */
 function sweep(path: string): void {
   try {
     for (const name of readdirSync(dirname(path))) {
@@ -526,8 +478,6 @@ function reasonOf(error: unknown): string {
 const modeOf = (path: string) => statSync(path).mode & 0o7777;
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const isDoc = (value: unknown): value is Doc =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function parseDoc(text: string): Doc | null {
   try {
@@ -536,13 +486,4 @@ function parseDoc(text: string): Doc | null {
   } catch {
     return null;
   }
-}
-
-function has(doc: Doc, path: string[]): boolean {
-  let at: unknown = doc;
-  for (const step of path) {
-    if (!isDoc(at) || !Object.hasOwn(at, step)) return false;
-    at = at[step];
-  }
-  return true;
 }

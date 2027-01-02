@@ -6,17 +6,21 @@ import {
   BREAK,
   coreOf,
   DATE_VALUE,
+  each,
   IN_QUOTED_COMMAND,
-  inMask,
   NAME,
   NOT_IN_A_WORD,
   NUMBER,
   password,
   pathOrFile,
+  type Rule,
   SP,
+  secretsIn,
   TICKET,
+  takes,
   typedPassword,
   VERB,
+  when,
   wordyPassword,
 } from './tool-output.ts';
 
@@ -48,66 +52,7 @@ import {
  * each search is linear.
  */
 export function findStatedSecrets(text: string): Span[] {
-  const spans: Span[] = [];
-  const add: Add = (start, end, rule) => {
-    if (start < end && !inMask(text, start, end)) spans.push({ start, end, kind: 'secret', rule });
-  };
-  const read = (rule: RegExp, name: string, keep: (value: string) => boolean) => {
-    for (const m of text.matchAll(rule)) addValue(m, 1, name, add, keep);
-  };
-  if (NAMED.test(text)) {
-    read(PLACED, 'password-statement', said);
-    read(SHORT_BARE, 'password-statement', made);
-    read(SHORT_VERB, 'password-statement', said);
-    read(WITH_CLAUSE, 'password-statement', said);
-    if (text.includes('&')) read(AMPERSAND, 'password-statement', said);
-    if (text.includes('?')) read(ASKED, 'password-statement', made);
-    if (/[ \t]to[ \t]/i.test(text)) read(CHANGED_TO, 'password-statement', made);
-    if (/[ \t]as[ \t]/i.test(text)) read(GIVEN_AS, 'password-statement', made);
-    if (text.includes('_PASS')) read(ENV_WORD, 'password-statement', envWord);
-    if (FOREIGN.test(text)) {
-      read(FOREIGN_BARE, 'password-statement', said);
-      read(CHANGED_DE, 'password-statement', said);
-      read(CHANGED_RO, 'password-statement', said);
-      read(CHANGED_ES, 'password-statement', said);
-      read(GIVEN_ALS, 'password-statement', made);
-    }
-  }
-  if (LOGIN.test(text)) {
-    read(FOREIGN_LOGIN, 'login-pair', said);
-    read(USE_LOGIN, 'login-pair', made);
-    read(LOGIN_WITH, 'login-pair', made);
-  }
-  if (/secret|geheimnis/i.test(text)) read(SECRET_IS, 'secret-statement', made);
-  if (/key|token|schl(?:ü|ue)ssel|cheia|jeton/i.test(text)) read(KEY_IS, 'key-statement', keyValue);
-  if (/phrase|mnemonic/i.test(text)) read(PHRASE, 'passphrase', phrase);
-  if (/echo|printenv/.test(text)) read(ECHOED, 'printed-secret', printed);
-  if (/\bop[ \t]+read/.test(text)) read(OP_READ, 'printed-secret', printed);
-  if (/:[ \t]{1,3}[|>]/.test(text)) read(YAML_BLOCK, 'yaml-block', made);
-  if (/"value"/.test(text)) read(LOGIN_VALUE, 'login-pair', made);
-  if (/gh[ \t]+secret/.test(text)) {
-    read(GH_SECRET, 'cli-secret', password);
-    read(GH_SECRET_PIPE, 'cli-secret', password);
-  }
-  if (/cqlsh/.test(text)) read(CQLSH, 'cli-password', password);
-  if (/sqlplus|sqlldr|expdp|impdp|rman/i.test(text)) read(ORACLE, 'cli-password', wordyPassword);
-  if (/@(?:tcp|udp|unix)/.test(text)) read(GO_DSN, 'url-password', wordyPassword);
-  if (text.includes('ak_')) read(COMPOSIO, 'composio-key', keyValue);
-  if (/define[ \t]{0,3}\(/i.test(text)) {
-    for (const m of text.matchAll(DEFINED)) {
-      addValue(m, 2, 'defined-secret', add, /pass|pwd?$/i.test(m[1] ?? '') ? defined : salt);
-    }
-  }
-  if (text.includes('</')) {
-    for (const m of text.matchAll(XML_PASSWORD)) addValue(m, 2, 'xml-password', add, wordyPassword);
-  }
-  if (/otpauth/i.test(text)) read(OTP_ADDRESS, 'otp-secret', password);
-  if (/key[ ]{2,}value/i.test(text)) vaultTable(text, add);
-  if (text.includes('PRIVATE KEY-----')) {
-    for (const m of text.matchAll(CUT_KEY)) addValue(m, 1, 'private-key', add, () => true);
-  }
-  if (WRAPPING.test(text)) wrapped(text, add);
-  return spans;
+  return secretsIn(text, STATED_RULES);
 }
 
 /** Words the sentence rules need. */
@@ -477,3 +422,67 @@ function phrase(value: string): boolean {
     (word) => /^(?:[\p{L}\d]{2,16}|\d)[.!?]?$/u.test(word) && !SENTENCE.test(word),
   );
 }
+
+/** The rules of findStatedSecrets. Their order is the order of its spans. */
+const STATED_RULES: readonly Rule[] = [
+  when(
+    NAMED,
+    takes(PLACED, 'password-statement', said),
+    takes(SHORT_BARE, 'password-statement', made),
+    takes(SHORT_VERB, 'password-statement', said),
+    takes(WITH_CLAUSE, 'password-statement', said),
+    when(/&/, takes(AMPERSAND, 'password-statement', said)),
+    when(/\?/, takes(ASKED, 'password-statement', made)),
+    when(/[ \t]to[ \t]/i, takes(CHANGED_TO, 'password-statement', made)),
+    when(/[ \t]as[ \t]/i, takes(GIVEN_AS, 'password-statement', made)),
+    when(/_PASS/, takes(ENV_WORD, 'password-statement', envWord)),
+    when(
+      FOREIGN,
+      takes(FOREIGN_BARE, 'password-statement', said),
+      takes(CHANGED_DE, 'password-statement', said),
+      takes(CHANGED_RO, 'password-statement', said),
+      takes(CHANGED_ES, 'password-statement', said),
+      takes(GIVEN_ALS, 'password-statement', made),
+    ),
+  ),
+  when(
+    LOGIN,
+    takes(FOREIGN_LOGIN, 'login-pair', said),
+    takes(USE_LOGIN, 'login-pair', made),
+    takes(LOGIN_WITH, 'login-pair', made),
+  ),
+  when(/secret|geheimnis/i, takes(SECRET_IS, 'secret-statement', made)),
+  when(/key|token|schl(?:ü|ue)ssel|cheia|jeton/i, takes(KEY_IS, 'key-statement', keyValue)),
+  when(/phrase|mnemonic/i, takes(PHRASE, 'passphrase', phrase)),
+  when(/echo|printenv/, takes(ECHOED, 'printed-secret', printed)),
+  when(/\bop[ \t]+read/, takes(OP_READ, 'printed-secret', printed)),
+  when(/:[ \t]{1,3}[|>]/, takes(YAML_BLOCK, 'yaml-block', made)),
+  when(/"value"/, takes(LOGIN_VALUE, 'login-pair', made)),
+  when(
+    /gh[ \t]+secret/,
+    takes(GH_SECRET, 'cli-secret', password),
+    takes(GH_SECRET_PIPE, 'cli-secret', password),
+  ),
+  when(/cqlsh/, takes(CQLSH, 'cli-password', password)),
+  when(/sqlplus|sqlldr|expdp|impdp|rman/i, takes(ORACLE, 'cli-password', wordyPassword)),
+  when(/@(?:tcp|udp|unix)/, takes(GO_DSN, 'url-password', wordyPassword)),
+  when(/ak_/, takes(COMPOSIO, 'composio-key', keyValue)),
+  when(
+    /define[ \t]{0,3}\(/i,
+    each(DEFINED, (m, add) => {
+      const keep = /pass|pwd?$/i.test(m[1] ?? '') ? defined : salt;
+      addValue(m, 2, 'defined-secret', add, keep);
+    }),
+  ),
+  when(
+    /<\//,
+    each(XML_PASSWORD, (m, add) => addValue(m, 2, 'xml-password', add, wordyPassword)),
+  ),
+  when(/otpauth/i, takes(OTP_ADDRESS, 'otp-secret', password)),
+  when(/key[ ]{2,}value/i, vaultTable),
+  when(
+    /PRIVATE KEY-----/,
+    takes(CUT_KEY, 'private-key', () => true),
+  ),
+  when(WRAPPING, wrapped),
+];

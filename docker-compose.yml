@@ -1,0 +1,26 @@
+# Local development and tests. Host port 54329 avoids clashing with another Postgres on 5432;
+# ONEBRAIN_LOCAL_DB_PORT sets another one.
+# Published on 127.0.0.1 only: Docker's port publishing skips the host firewall, so a bare
+# "54329:5432" opens the database to the internet. The superuser password comes from
+# ONEBRAIN_LOCAL_DB_PASSWORD (your shell or this directory's .env); it is never committed.
+# The image is the base of the one a server runs (deploy/selfhost/Dockerfile.postgres), by digest: a plan
+# test that passes here passes there.
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    environment:
+      POSTGRES_USER: onebrain
+      POSTGRES_PASSWORD: ${ONEBRAIN_LOCAL_DB_PASSWORD:?set ONEBRAIN_LOCAL_DB_PASSWORD, see README "Run it"}
+      POSTGRES_DB: onebrain
+    ports:
+      - "127.0.0.1:${ONEBRAIN_LOCAL_DB_PORT:-54329}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U onebrain -d onebrain"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

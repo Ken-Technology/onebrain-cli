@@ -1,0 +1,1 @@
+ALTER TABLE "memory_evidence" ADD COLUMN "person_turn" boolean DEFAULT false NOT NULL;

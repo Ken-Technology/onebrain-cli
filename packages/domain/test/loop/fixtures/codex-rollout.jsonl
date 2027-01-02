@@ -1,0 +1,5 @@
+{"timestamp":"2026-08-19T21:12:05.000Z","type":"session_meta","payload":{"id":"01a01b70-131d-79e1-acdd-5ed6cd7b83f2","cwd":"/tmp/stage4","originator":"codex_cli_rs"}}
+{"timestamp":"2026-08-19T21:12:06.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Step 1 of the stage 4 check."}]}}
+{"timestamp":"2026-08-19T21:12:09.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Step 2 of the stage 4 check."}]}}
+{"timestamp":"2026-08-19T21:13:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"We decided to move the Acme renewal to March 14."}]}}
+{"timestamp":"2026-08-19T21:13:04.000Z","type":"event_msg","payload":{"type":"agent_message","message":"Step 3 of the stage 4 check."}}

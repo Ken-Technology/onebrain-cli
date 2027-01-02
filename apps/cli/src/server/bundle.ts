@@ -19,12 +19,9 @@ import type { ServerSecrets } from './secrets.ts';
 import type { Saved } from './settings.ts';
 import { type BackupTarget, BUCKET_PATH, REPOSITORY, type ServerSettings } from './templates.ts';
 
-// The recovery bundle: every secret and setting of a server, in a file beside its backups, sealed to
-// its recovery key. The key and the backups are then enough to build the server again. Whoever can
-// read the backups can read this file, and it is worth nothing to them without the key.
-//
-// pgBackRest does not write it: it would encrypt it with the passphrase that is inside, and its
-// command that puts a file into a repository can write over a backup.
+// The recovery bundle: every secret and setting of a server, beside its backups, sealed to its
+// recovery key; key and backups then suffice to rebuild. Not written by pgBackRest, which would
+// encrypt it with the passphrase inside and can write over a backup.
 
 export const BUNDLE_FILE = 'onebrain-recovery.json';
 
@@ -174,11 +171,9 @@ export async function mustBeFree(
 }
 
 /**
- * Puts the bundle beside the backups. A folder belongs to the backup's own user by now, so the
- * Postgres service writes there. Everyone on the machine may read this one file: a restore reads it
- * as whoever runs it. That is the group too: its number, 999, is a group of the machine's own on many
- * (systemd-journal, docker), and whoever is in it gets the rights of the group, not those of others.
- * The backups are in folders that stay closed to others, and all of it is sealed.
+ * Puts the bundle beside the backups, written by the Postgres service, which owns the folder by
+ * now. World-readable, the group too (999 is a local group on many machines): it is sealed, and the
+ * backup folders stay closed.
  */
 export async function writeBundle(
   recovery: Recovery,

@@ -11,7 +11,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { type FakeCall, serveFake } from '../helpers.ts';
+import { getClient, type Io } from '../../src/client.ts';
+import { type FakeCall, serveFake, testIo } from '../helpers.ts';
+import { oldInit } from './old-init.ts';
 
 type Event = 'SessionStart' | 'UserPromptSubmit' | 'SessionEnd';
 
@@ -92,6 +94,14 @@ export async function packedMachine(
     lineOf,
     say: (id: string, words: string) => appendFileSync(fileOf(id), lineOf(words)),
     run: (args: string[], key: string) => start(process.execPath, [entry, ...args], key),
+    /** Sets the machine up as `onebrain init` of before 0.4.0 did, with the packed command's hooks. */
+    init: (key: string) => {
+      const keyed: Record<string, string> = key === '' ? {} : { ONEBRAIN_API_KEY: key };
+      const env = envOf(own, { ONEBRAIN_URL: server.url, ...keyed });
+      const { io } = testIo({ home: own });
+      const client: Io['client'] = (options) => getClient({ ...options, env, home: own });
+      return oldInit({ ...io, env, client }, ['claude-code'], entry);
+    },
     /** The capture hook alone, which onebrain connect writes at the start of a session too. */
     hook: (key: string, id: string, event: Event) => {
       const args = [entry, 'init', 'hook', 'claude-code', '--share-captures'];

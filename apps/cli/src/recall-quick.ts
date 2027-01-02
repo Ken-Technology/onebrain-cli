@@ -35,21 +35,11 @@ import {
 } from './recall-line.ts';
 import type { Found } from './recall-text.ts';
 
-// The short way of `onebrain recall` (DEV-33138). A hook runs it at every prompt and the person waits
-// for it: the long way, commands/recall.ts through the SDK and Node's fetch, had read 31 files and
-// loaded fetch before its question was out. When the capture sender runs, this one asks over the
-// connection that one has open (recall-line.ts), and opens none. Else it opens its own first, TLS too,
-// and reads the prompt and takes the secrets out of it meanwhile. What prints the answer is read while
-// the server looks for it. Once it is answered it starts what holds a connection for the next prompts
-// (recall-keep.ts).
-//
-// After two in a row that ran out of time, a hook asks in a process that nobody waits for, and prints
-// nothing; while that one is at work, the next hooks ask nothing at all (recall-late.ts).
-//
-// It goes only where the environment and the machine's own files say everything: the server, the
-// bearer, the workspace. For a saved login (the keychain, a refresh), a workspace nobody has looked
-// up yet, a proxy, or a server too old for the recall mode it answers null, and the long way runs
-// from the start as if this had never been, inside the same 1.5 seconds.
+// The short way of `onebrain recall` (DEV-33138): the person waits, so it uses the sender's or
+// keeper's connection (recall-line.ts), else opens one while reading the prompt, then starts a
+// keeper. After two late ones it asks detached (recall-late.ts). Only where environment and machine
+// files say server, bearer and workspace; otherwise null and the long way runs within the same
+// budget.
 
 type QuickIo = Omit<Io, 'client' | 'stdout'>;
 
@@ -65,11 +55,8 @@ export const patience = {
 };
 
 /**
- * How long each address of the server's name gets to open, in ms, before the next one is tried and this
- * one dropped. Node's 250 is too short here: the process is busy while the connection opens, with TLS
- * and the prompt, and on a machine at work that alone takes longer. A connection that was open was
- * dropped then for the name's other address, and where that one leads nowhere, as `::1` or an IPv6
- * address on a network without it, recall said nothing.
+ * Ms per address before the next is tried: Node's 250 is too short for a busy process, and it would
+ * drop a good connection for a dead IPv6 one.
  */
 const ADDRESS_MS = 600;
 
@@ -85,14 +72,16 @@ const usesProxy = (env: QuickIo['env']) =>
   [env.NODE_OPTIONS ?? '', ...process.execArgv].some((option) => option.includes('env-proxy'));
 
 /**
- * What to print, '' for nothing; null: only the long way can tell. Never throws (D32). `started`: what
- * this process was started with after Node's own name, by which a hook starts the recall that nobody
- * waits for (recall-late.ts). Without it every recall is waited for.
+ * What to print ('' nothing); null: only the long way can tell. Never throws (D32). `started`: how
+ * the process was started, to start the unwaited one;
+ * without it every recall is waited for.
  */
 export async function quickRecall(
   args: string[],
   io: QuickIo,
   started: string[] | null = null,
+  /** Called when the question is on its way, so that other work of this process runs beside the server's. */
+  onAsked: () => void = () => {},
 ): Promise<string | null> {
   const parsed = parseRecall(args);
   if (parsed === null || usesProxy(io.env)) return null;
@@ -148,7 +137,7 @@ export async function quickRecall(
     if (!line && again === null) connect(); // it throws on a TLS setting Node cannot use
     return await Promise.race([
       over,
-      ask(parsed, io, { ...to, connect, line, late, again, heard, keep }),
+      ask(parsed, io, { ...to, connect, line, late, again, heard, keep, onAsked }),
     ]);
   } catch {
     return '';
@@ -174,6 +163,7 @@ type Ways = RecallTo & {
   heard: Heard;
   /** Has a connection held for the next prompts. */
   keep: () => Promise<void>;
+  onAsked: () => void;
 };
 
 /** TLS begins as soon as the server answers, whatever this process does then with the prompt. */
@@ -232,6 +222,7 @@ async function ask(parsed: RecallArgs, io: QuickIo, to: Ways): Promise<string | 
   if (asked.print !== undefined) return asked.print;
   if (to.again && late) {
     // One at a time: while another is at work, this prompt starts none, asks nothing and is gone.
+    to.onAsked(); // this one asks nothing itself, or only after a start that may take long
     const mark = takePlace(late);
     if (mark === 'held') return '';
     if (mark !== null) {
@@ -244,7 +235,10 @@ async function ask(parsed: RecallArgs, io: QuickIo, to: Ways): Promise<string | 
   heard.asked = performance.now();
   const search = { ...asked.body, ...recallMode(io.env) };
   // Once it is sent: what prints the answer loads while the server works.
-  const sent = () => void import('./recall-text.ts');
+  const sent = () => {
+    void import('./recall-text.ts');
+    to.onAsked();
+  };
 
   const ownWay = async (): Promise<Answer> => {
     const { stream, begun, open } = connect();

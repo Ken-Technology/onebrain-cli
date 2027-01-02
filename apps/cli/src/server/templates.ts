@@ -66,11 +66,12 @@ export const SERVER_FILES = [
   'compose.yml',
 ];
 
-export const imagesOf = ({ images, version }: Pick<ServerSettings, 'images' | 'version'>) =>
-  images ?? {
-    server: `ghcr.io/ken-technology/onebrain:${version}`,
-    postgres: `ghcr.io/ken-technology/onebrain-postgres:${version}`,
-  };
+/** Before 0.4.0 the images were private and had other names. A server or a backup of then asks for those. */
+export const hasPrivateImages = (version: string) => /^0\.[0-3]\./.test(version);
+export const imagesOf = ({ images, version }: Pick<ServerSettings, 'images' | 'version'>) => {
+  const name = `ghcr.io/ken-technology/onebrain${hasPrivateImages(version) ? '' : '-server'}`;
+  return images ?? { server: `${name}:${version}`, postgres: `${name}-postgres:${version}` };
+};
 
 type Files = Record<string, { content: string; secret: boolean }>;
 

@@ -32,6 +32,12 @@ const there: Flags = {
   server: text('<name>', 'On this server, by its name in servers', 'box'),
 };
 const limit: Flags = { limit: number('<n>', 'How many at most') };
+/** What leaves some rows of a long answer, or makes it short. */
+const narrowed = (brief: string): Flags => ({
+  harness: text('<name>', 'Only of this one: claude, codex, grok, cursor or opencode'),
+  server: there.server as Flag,
+  brief: { help: brief },
+});
 const NEXT = 'Go on from here: the page before names it';
 const paged: Flags = { ...limit, cursor: text('<cursor>', NEXT) };
 const cut: Flags = { offset: number('<n>', NEXT), ...limit };
@@ -298,6 +304,10 @@ With 2, stderr has the question, its request and the command that answers it.`,
   },
 };
 
+/** `[q]...`, the words that are left, as one text. */
+const withWords = ({ body }: Pick<Given, 'body'>): Obj =>
+  body.q ? { ...body, q: (body.q as string[]).join(' ') } : body;
+
 const menuRow = (id: unknown, { args, hint, can, why, needs, about }: Obj) => {
   const takes = hint || (args === 'required' ? '<args>' : args === 'optional' ? '[args]' : '');
   const admin = needs === 'admin' ? 'Needs agents:admin. ' : '';
@@ -322,7 +332,7 @@ One that runs later waits for the turn that runs now. Run a command with onebrai
     brief: { help: 'Of each only its name, whether it can run, and why not' },
     ...paged,
   },
-  body: ({ body }) => (body.q ? { ...body, q: (body.q as string[]).join(' ') } : body),
+  body: withWords,
   show: (answer, given) => {
     unread(given, answer.errors);
     const own = objs(answer.commands).map((one) => menuRow(`/${cell(one.name)}`, one));
@@ -356,8 +366,12 @@ export const READS: AgentCommand[] = [
   {
     name: 'options',
     op: 'options',
-    about: 'What a new chat may pick from: servers, harnesses, models, repositories and accounts',
-    show: optionsText,
+    about: `What a new chat may pick from: servers, harnesses, models, repositories and accounts.
+With words only the models that have them.`,
+    args: '[q]...',
+    flags: narrowed('Names and numbers, and models only with --harness or words'),
+    body: withWords,
+    show: (answer, { body }) => (body.brief ? outline(answer) : optionsText(answer)),
   },
   {
     name: 'servers',
@@ -370,8 +384,17 @@ export const READS: AgentCommand[] = [
   {
     name: 'accounts',
     op: 'accounts',
-    about: 'The accounts the agents run under, where each is signed in and how much of it is used',
-    show: (answer) => plans(objs(answer.accounts)),
+    about: `The accounts the agents run under, where each is signed in and how much of it is used.
+With words only those that have them in their name.`,
+    args: '[q]...',
+    flags: narrowed('A line for each: usable or why not, and what is left'),
+    body: withWords,
+    show: (answer, given) => {
+      if (!given.body.brief) return plans(objs(answer.accounts));
+      unread(given, answer.errors);
+      const rows = [answer.accounts ?? []].flat();
+      return orNone(given, rows, 'No such account.', `${rows.map(cell).join('\n')}\n`);
+    },
   },
   {
     name: 'pick',
@@ -593,7 +616,7 @@ ${table}`,
       harness: text('<name>', 'Those this harness loads by itself'),
       ...paged,
     },
-    body: ({ body }) => (body.q ? { ...body, q: (body.q as string[]).join(' ') } : body),
+    body: withWords,
     show: ({ skills, next, errors }, given) => {
       unread(given, errors);
       more(given, 'cursor', next);

@@ -63,10 +63,7 @@ export function knownSettings(io: Pick<Io, 'env' | 'home' | 'workspace'>): Captu
   return { sessions, quietMinutes };
 }
 
-/**
- * The settings as the sender needs them: asked for when the last answer is ten minutes old. `turn`: the
- * target of this environment, from a caller that read it just now.
- */
+/** Asked for when the last answer is ten minutes old. */
 export function teamSettings(
   io: Io,
   now: () => number = Date.now,

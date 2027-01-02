@@ -14,8 +14,7 @@ const KEPT_FILE = 'before-update.json';
 const NAMES = [...SERVER_FILES.filter((name) => name !== SECRETS_FILE), SETTINGS_FILE];
 
 /**
- * The files as they are now, or as an update that was cut off found them. It holds secrets: 0600.
- * Only for a run that holds the lock: another one's update is not cut off.
+ * The files as they are, or as a cut-off update found them. Secrets inside: 0600. Lock holder only.
  */
 export function keepFiles(dir: string): Files {
   const path = join(dir, KEPT_FILE);

@@ -1,0 +1,300 @@
+{"id": "note-1", "text": "The coffee machine on the second floor is descaled on the first Monday of the month."}
+{"id": "note-2", "text": "Badge printers take the 54 mm labels, not the 62 mm ones."}
+{"id": "note-3", "text": "Tomasz prefers calls before ten, after that the shop floor is too loud."}
+{"id": "note-4", "text": "We moved the newsletter from Tuesday to Thursday because fewer people unsubscribed on Thursdays."}
+{"id": "note-5", "text": "The spare key for the bike shed is with reception, sign for it."}
+{"id": "note-6", "text": "Deploys go out from main every Tuesday. A red build stops the next one until somebody looks."}
+{"id": "note-7", "text": "Printer drivers for the plotter are on the shared drive under /tools/plotter, version 4.2 works, 4.3 does not."}
+{"id": "note-8", "text": "The Aarhus trade fair wants the booth drawing six weeks ahead, as a PDF at 1:50."}
+{"id": "note-9", "text": "Ines writes the release notes, Pavel reads them once before they go out."}
+{"id": "note-10", "text": "Lunch on Fridays is paid by the company, order before 10:30 in the channel."}
+{"id": "note-11", "text": "Our Postgres runs 17.4 in staging and 17.2 in production until the January window."}
+{"id": "note-12", "text": "The onboarding course has nine lessons, the last one is a quiz with 12 questions."}
+{"id": "note-13", "text": "Customers in Norway get the invoice in NOK and the reminder after 14 days, not 10."}
+{"id": "note-14", "text": "The blue van is due for inspection in March, the white one in September."}
+{"id": "note-15", "text": "Use the word \"workspace\" in the product, never \"account\" or \"tenant\"."}
+{"id": "note-16", "text": "Search results are cached for 60 seconds, so a new article shows up a minute later."}
+{"id": "note-17", "text": "Sven has the login of the weather API and renews it every November."}
+{"id": "note-18", "text": "The meeting room Fjord holds eight people, Delta holds fourteen and has the good camera."}
+{"id": "note-19", "text": "Our style guide says dates are written 4 March 2026, never 03/04/26."}
+{"id": "note-20", "text": "The warehouse in Tilburg closes at 16:00 on Wednesdays for stocktaking."}
+{"id": "note-21", "text": "Fatima asked for a dark version of the logo for the podcast cover."}
+{"id": "note-22", "text": "Imports of more than 50,000 rows run at night, smaller ones at once."}
+{"id": "note-23", "text": "Karl plants the balcony boxes in April and waters them on Mondays."}
+{"id": "note-24", "text": "The support inbox is answered within four hours on working days."}
+{"id": "note-25", "text": "The mobile app keeps the last 200 messages offline."}
+{"id": "note-26", "text": "Paper for the big printer is ordered from Holm & Vik, 5 boxes at a time."}
+{"id": "note-27", "text": "The API answers 429 after 100 requests a minute per key."}
+{"id": "note-28", "text": "Renata's team tests on Android 13 and up, older phones are under 2% of users."}
+{"id": "note-29", "text": "We say no to guest posts, there were 40 requests last quarter and none was good."}
+{"id": "note-30", "text": "The summer party is on 19 June at the lake, families are welcome."}
+{"id": "note-31", "text": "The heating in the east wing is controlled by the thermostat next to the lift."}
+{"id": "note-32", "text": "Ayo reviews all pull requests that touch billing."}
+{"id": "note-33", "text": "The demo workspace is reset every night at 02:00 UTC."}
+{"id": "note-34", "text": "Parking permits are renewed in May, ask Lotte for the form."}
+{"id": "note-35", "text": "The old wiki is read-only since August and goes away in February."}
+{"id": "note-36", "text": "The CSV export uses semicolons for German users and commas for everybody else."}
+{"id": "note-37", "text": "Milk is delivered on Mondays and Thursdays."}
+{"id": "note-38", "text": "The onboarding mail has the subject \"Welcome aboard\" and goes out at 9:00 local time."}
+{"id": "note-39", "text": "Our newsletter has 14,200 readers, 41% opened the last one."}
+{"id": "note-40", "text": "The router in the attic needs a restart when the guest wifi drops."}
+{"id": "note-41", "text": "Lena keeps the list of domains that expire this year in the ops folder."}
+{"id": "note-42", "text": "There were three duplicate contacts in the import, Omar merged them by hand."}
+{"id": "note-43", "text": "The changelog has one entry per release, newest first."}
+{"id": "note-44", "text": "Add new vendors to the end of the list in the finance sheet."}
+{"id": "note-45", "text": "Text on buttons starts with a verb and has at most three words."}
+{"id": "note-46", "text": "The answer to most support questions about export is in the help article \"Export to Excel\"."}
+{"id": "note-47", "text": "Remove duplicates before you upload a lead list, the importer does not do it."}
+{"id": "note-48", "text": "The previous entry in the logbook says the pump was replaced in 2021."}
+{"id": "note-49", "text": "The first batch of hoodies was too small, the second batch runs one size larger."}
+{"id": "note-50", "text": "This list of holidays is for the Lisbon office only."}
+{"id": "note-51", "text": "Jorge will text 555-0142 when the delivery van is ten minutes away."}
+{"id": "note-52", "text": "The following documents are needed for a visa letter: passport copy, contract, and a photo."}
+{"id": "note-53", "text": "The form has two free text fields, and the second one is optional."}
+{"id": "note-54", "text": "Item 3 of the agenda moved to next week because Priya was travelling."}
+{"id": "note-55", "text": "Numbering of invoices starts again at 1 every January."}
+{"id": "note-56", "text": "All other items on the shelf are for the photo shoot, please leave them."}
+{"id": "note-57", "text": "The request for a second monitor goes to IT with your desk number."}
+{"id": "note-58", "text": "Memory use of the worker went from 900 MB to 420 MB after the upgrade."}
+{"id": "note-59", "text": "The notes from the offsite are in the shared folder, sorted by day."}
+{"id": "note-60", "text": "We skip the retro in weeks with a public holiday."}
+{"id": "note-61", "text": "The office dog Biscuit is allowed everywhere but the kitchen."}
+{"id": "note-62", "text": "Backups are checked on Sundays by restoring one of them on a spare machine."}
+{"id": "note-63", "text": "The French site uses the formal \"vous\" everywhere, also in error messages."}
+{"id": "note-64", "text": "Hannah wants feedback on drafts as comments, not as edits."}
+{"id": "note-65", "text": "The scanner at the gate reads QR codes only, print them at least 3 cm wide."}
+{"id": "note-66", "text": "The lift is out of order on 12 January from 8 to 11."}
+{"id": "note-67", "text": "We use Node 22 and pnpm 11 in every repository."}
+{"id": "note-68", "text": "The lead time for printed boxes is 15 working days, 20 before Christmas."}
+{"id": "note-69", "text": "Olga runs the book club, the next title is about lighthouses."}
+{"id": "note-70", "text": "The conference hotel has a group rate until 1 February, the code is on the event page."}
+{"id": "note-71", "text": "Webhooks are retried five times over 24 hours, then given up."}
+{"id": "note-72", "text": "The office in Porto has fibre since May, 1 Gbit both ways."}
+{"id": "note-73", "text": "Signs in the hall are bilingual, Dutch on top."}
+{"id": "note-74", "text": "Screenshots in the docs are taken at 1440 by 900 with the demo data."}
+{"id": "note-75", "text": "The hiring page of our website loads in 1.2 seconds since the images are lazy."}
+{"id": "note-76", "text": "The van rental in Graz needs a credit card in the driver's name."}
+{"id": "note-77", "text": "A ticket without a reproduction goes back to the reporter with a friendly question."}
+{"id": "note-78", "text": "The plants in the meeting rooms are plastic, do not water them."}
+{"id": "note-79", "text": "We measured the shelf: 2.40 m wide, 38 cm deep."}
+{"id": "note-80", "text": "The integration with the calendar only reads, it never writes."}
+{"id": "note-81", "text": "The recycling is picked up every second Tuesday, blue bags only."}
+{"id": "note-82", "text": "Default sort order in the inbox is newest first, people asked for oldest first twice."}
+{"id": "note-83", "text": "Mateusz speaks Polish, German and a little Italian."}
+{"id": "note-84", "text": "The cleaning company comes at 18:30, leave the door of the lab open."}
+{"id": "note-85", "text": "Our emails go out in plain text with one link at most."}
+{"id": "note-86", "text": "The product tour was cut from eleven steps to four."}
+{"id": "note-87", "text": "We keep raw logs for 30 days and daily totals for two years."}
+{"id": "note-88", "text": "The kitchen rota is on the fridge, two people a week."}
+{"id": "note-89", "text": "The error \"E1042\" means the label roll is empty."}
+{"id": "note-90", "text": "Nadia is the first contact for the museum project, Jules the second."}
+{"id": "note-91", "text": "The museum wants the audio guide in five languages by Easter."}
+{"id": "note-92", "text": "Tests that need the network are tagged slow and run at night."}
+{"id": "note-93", "text": "A light theme is the default, dark follows the system setting."}
+{"id": "note-94", "text": "The Zurich train at 7:32 arrives in time for the 9 o'clock workshop."}
+{"id": "note-95", "text": "We rent the projector from Bildwerk, 45 euros a day."}
+{"id": "note-96", "text": "Fonts are self-hosted since the page speed audit."}
+{"id": "note-97", "text": "The kiosk mode ends with Ctrl+Alt+K."}
+{"id": "note-98", "text": "Tariq trains the new drivers on the second Saturday of the month."}
+{"id": "note-99", "text": "The search box ignores accents: \"Jose\" finds \"José\"."}
+{"id": "note-100", "text": "For photos of the team we use natural light and no filters."}
+{"id": "note-101", "text": "Yesterday's outage lasted 11 minutes, a certificate had expired."}
+{"id": "note-102", "text": "The feature flag new-inbox is on for 20% of workspaces."}
+{"id": "note-103", "text": "The courier picks up at 15:45, parcels must be labelled by then."}
+{"id": "note-104", "text": "Weekly sync, 14 October\n- Search ranking: ship on Thursday\n- Docs: Ines rewrites the import page\n- Fair in Aarhus: booth number is B14"}
+{"id": "note-105", "text": "Agenda for Monday\n1. Numbers of last week\n2. Open bugs, oldest first\n3. Who goes to Porto\n4. Any other business"}
+{"id": "note-106", "text": "## Release 4.18\n\n- Faster import of large files\n- Fixed: the date picker showed the wrong week in Norway\n- Removed the old export button\n\n---\n\nNext release is planned for 2 December."}
+{"id": "note-107", "text": "# Packing list for the fair\n\n* 2 roll-ups\n* extension cords, 3 x 5 m\n* the big screen and its stand\n* pens, stickers, tape\n\n---\n\nVan leaves at 6:00 from the yard."}
+{"id": "note-108", "text": "Steps to reset a badge:\n\n1. Hold it to the reader for five seconds.\n2. Wait for the green light.\n3. Enter the desk number.\n4. Hold it to the reader again."}
+{"id": "note-109", "text": "**Decision:** we keep the monthly plan.\n**Why:** 7 of 10 trial users asked for it.\n**Next:** Lotte updates the pricing page text."}
+{"id": "note-110", "text": "Retro notes\n\nWhat went well:\n- pairing on the importer\n- fewer meetings\n\nWhat did not:\n- the staging server was down twice\n- nobody knew who had the pager\n\n---\n\nActions: Pavel writes the pager rota."}
+{"id": "note-111", "text": "| Room | Seats | Camera |\n|---|---|---|\n| Fjord | 8 | no |\n| Delta | 14 | yes |\n| Nook | 3 | no |"}
+{"id": "note-112", "text": "| Weekday | Kitchen | Plants |\n|:--|:--|:--|\n| Mon | Ayo | Karl |\n| Tue | Ines | - |\n| Wed | Sven | - |\n| Thu | Omar | Karl |\n| Fri | Lena | - |"}
+{"id": "note-113", "text": "Browser support:\n\n| Browser | From version |\n| --- | --- |\n| Chrome | 118 |\n| Firefox | 120 |\n| Safari | 17 |\n\nOlder ones get a notice."}
+{"id": "note-114", "text": "```bash\npnpm install --frozen-lockfile\npnpm db:up\npnpm dev:api\n```\nThat is all it takes on a new laptop."}
+{"id": "note-115", "text": "The query that finds orphaned rows:\n\n```sql\nselect c.id\n  from chunks c\n  left join files f on f.id = c.file_id\n where f.id is null\n limit 100;\n```"}
+{"id": "note-116", "text": "To clear the cache on the kiosk:\n\n```\nrm -rf /var/cache/kiosk/*\nsystemctl restart kiosk\n```"}
+{"id": "note-117", "text": "```ts\nexport const slug = (name: string) =>\n  name.toLowerCase().replace(/[^a-z0-9]+/g, '-');\n```\nUsed for folder names. It drops umlauts, see the ticket."}
+{"id": "note-118", "text": "The banner snippet for the website:\n\n```html\n<div class=\"banner\">\n  <p>We are at the fair in Aarhus, booth B14.</p>\n</div>\n```"}
+{"id": "note-119", "text": "Config for the plotter:\n\n```json\n{ \"paper\": \"A1\", \"margin\": 10, \"color\": true }\n```"}
+{"id": "note-120", "text": "The webhook sends this body:\n\n```json\n{\n  \"event\": \"parcel.delivered\",\n  \"id\": 8812,\n  \"at\": \"2026-10-02T09:14:00Z\"\n}\n```\n\nAnswer with 200 within five seconds."}
+{"id": "note-121", "text": "Checklist for a new office plant:\n- [x] pot with a hole\n- [x] saucer\n- [ ] name tag\n- [ ] watering day in the calendar"}
+{"id": "note-122", "text": "> The export is the reason we bought it.\n\nA customer said this in the October call, we may quote it without the name."}
+{"id": "note-123", "text": "Notes from the call with the museum\n\n- Audio guide in five languages\n- Voices: they want one voice for all rooms\n- Length: 90 seconds a stop\n\n***\n\nFollow-up on 3 November."}
+{"id": "note-124", "text": "---\ntitle: How we write commit messages\nupdated: 2026-09-01\n---\n\nOne line, what changed and why. No ticket numbers in the first line."}
+{"id": "note-125", "text": "---\nname: deploy-checklist\nowner: ayo\n---\n\n1. Is the build green?\n2. Did somebody read the migration?\n3. Is there anybody around for the next hour?"}
+{"id": "note-126", "text": "Shortcuts in the inbox:\n\n- `j` / `k`: next and previous message\n- `e`: archive\n- `/`: search"}
+{"id": "note-127", "text": "Kitchen rules\n=============\n\nDishes go in the machine. The machine starts at 17:00. Whoever hears it beep empties it."}
+{"id": "note-128", "text": "Three things for the style guide\n--------------------------------\n\n1. Numbers under ten are words.\n2. No exclamation marks.\n3. \"Sign in\", never \"log in\"."}
+{"id": "note-129", "text": "Trip to Porto\n\nMon: flight at 9:20, hotel near the bridge\nTue: workshop with the whole team\nWed: visit to the print shop, flight back at 18:05"}
+{"id": "note-130", "text": "TODO\n- order labels (54 mm)\n- call the plumber\n- renew the domain for the museum project\n- ask Lena for the holiday list"}
+{"id": "note-131", "text": "FAQ for the fair\n\nQ: Is there a free plan?\nA: Yes, for up to three people.\n\nQ: Can I export my data?\nA: Yes, at any time, as CSV or JSON."}
+{"id": "note-132", "text": "Meeting 7 / Product\n\nTopics: search, onboarding, dark theme\nNote 1: search is fast enough\nNote 2: onboarding loses people at the calendar step"}
+{"id": "note-133", "text": "Errors of the label printer\n\nE1042 - roll is empty\nE1043 - cover is open\nE1050 - head too hot, wait ten minutes"}
+{"id": "note-134", "text": "Release steps:\n1) tag the commit\n2) wait for the images\n3) deploy to staging\n4) click through the inbox once\n5) deploy to production"}
+{"id": "note-135", "text": "Hi Tomasz,\n\nthanks for the drawings. The height is fine, the width has to be under 2.40 m because of the door.\n\nBest,\nInes"}
+{"id": "note-136", "text": "From: Lotte\nSubject: Parking\n\nHi all, the lower deck is closed next week because of the new floor. Please use the street or come by bike.\n\nLotte"}
+{"id": "note-137", "text": "Hello Fatima,\n\nthe podcast cover is attached in two sizes. The dark logo works better on Spotify.\n\n---\nSent from my phone"}
+{"id": "note-138", "text": "Dear team,\n\nthe office is closed from 24 December to 2 January. Support has a rota, see the calendar.\n\nKind regards\nKarl"}
+{"id": "note-139", "text": "On Tue, 6 Oct 2026 at 10:12, Pavel wrote:\n> Can we move the demo to 3 pm?\n\nWorks for me, I told the museum."}
+{"id": "note-140", "text": "Regex for order numbers: `^[A-Z]{2}-\\d{6}$`, for example NO-004211."}
+{"id": "note-141", "text": "`git log --oneline main..HEAD` shows what a branch adds, `git diff main...HEAD` shows the change as a whole."}
+{"id": "note-142", "text": "The environment variable `KIOSK_IDLE_SECONDS` decides when the start page comes back. Default 90."}
+{"id": "note-143", "text": "In the template write `{{ first_name | default: \"there\" }}`, so that a missing name reads \"Hi there\"."}
+{"id": "note-144", "text": "The `<details>` element works in our docs, use it for long logs:\n\n<details>\n<summary>Log</summary>\n\nstarted\nstopped\n\n</details>"}
+{"id": "note-145", "text": "The email footer:\n\n<p style=\"color:#666\">Holm & Vik, Harbour Road 4</p>"}
+{"id": "note-146", "text": "The icon is an inline SVG: `<svg width=\"16\" height=\"16\"><path d=\"M2 8h12\"/></svg>`."}
+{"id": "note-147", "text": "The React component takes children: `<Panel title=\"Inbox\"><List rows={rows} /></Panel>`"}
+{"id": "note-148", "text": "XML the carrier sends back:\n\n```xml\n<parcel>\n  <id>8812</id>\n  <status>delivered</status>\n</parcel>\n```"}
+{"id": "note-149", "text": "Sitemap has one `<url>` per article, with `<lastmod>`."}
+{"id": "note-150", "text": "The form field looks like this:\n\n<label>Message</label>\n<textarea name=\"message\" rows=\"4\"></textarea>"}
+{"id": "note-151", "text": "Python snippet for the label width:\n\n```python\ndef width(chars):\n    return 4 + chars * 2.1\n```"}
+{"id": "note-152", "text": "Cron of the kiosk: `0 4 * * *`, restart every morning at four."}
+{"id": "note-153", "text": "docker compose logs -f worker | grep -i \"retry\" shows the webhooks that failed."}
+{"id": "note-154", "text": "Array of the languages we support: [\"en\", \"de\", \"fr\", \"nl\", \"pl\"]"}
+{"id": "note-155", "text": "Stack trace from this morning:\n\nTypeError: Cannot read properties of undefined (reading 'id')\n    at toRow (inbox.ts:88)\n    at Array.map (<anonymous>)"}
+{"id": "note-156", "text": "The import maps columns like so: {\"E-Mail\": \"email\", \"Vorname\": \"first_name\", \"Firma\": \"company\"}"}
+{"id": "note-157", "text": "Commit c81f2e0 fixed the Norwegian week number."}
+{"id": "note-158", "text": "Table of sizes for the hoodies\n\nS    chest 100 cm\nM    chest 106 cm\nL    chest 112 cm\nXL   chest 118 cm"}
+{"id": "note-159", "text": "Test plan\n- [ ] import 10 rows\n- [ ] import 50,000 rows\n- [ ] import a file with a wrong header\n- [ ] cancel halfway"}
+{"id": "note-160", "text": "Ideas for the blog:\n1. How we test label printers\n2. What a museum taught us about audio\n3. Why our emails are plain text\n4. A day at the Tilburg warehouse"}
+{"id": "note-161", "text": "Interview guide for customers (product research)\n\n1. What did you do before you had the tool?\n2. Show me the last time you used it.\n3. What did you expect to happen?\n\n---\n\nRecord only with permission."}
+{"id": "note-162", "text": "## Colours\n\n| Name | Hex |\n|---|---|\n| Ink | #1B1F24 |\n| Sand | #F3EDE2 |\n| Signal | #E4572E |\n\nSignal is for buttons only."}
+{"id": "note-163", "text": "Glossary\n\n**Workspace** - where a team works.\n**Source** - where a fact came from.\n**Digest** - the mail on Mondays."}
+{"id": "note-164", "text": "Standup 21 October\n\nAyo: billing page, done today\nInes: import docs\nSven: weather API is slow again\nRenata: Android tests, two flaky ones"}
+{"id": "note-165", "text": "How to use the plotter\n\n- switch it on, wait two minutes\n- load A1 paper with the shiny side down\n- print from the PC next to it, not from your laptop\n\n_Last checked in August._"}
+{"id": "note-166", "text": "Recipe for the summer party lemonade\n\n- 2 l water\n- 6 lemons\n- 180 g sugar\n- mint\n\nMix, cool, serve with ice."}
+{"id": "note-167", "text": "Numbers of last week\n\nSignups: 312\nTrials: 88\nMedian time to first import: 9 minutes\n\n---\n\nBetter than the week before, the shorter tour helps."}
+{"id": "note-168", "text": "The order of the slides:\n1. problem\n2. demo\n3. three customers\n4. questions"}
+{"id": "note-169", "text": "Office supplies, order of October\n\n3 x paper A4\n1 x paper A1\n10 x label roll 54 mm\n2 x tape"}
+{"id": "note-170", "text": "Notes on the new lift: it stops on every floor, the doors stay open for six seconds, and the emergency phone goes to the lift company, not to us.\n\n* * *\n\nThe old key switch does nothing any more."}
+{"id": "note-171", "text": "Wi-Fi\n\nGuests: network \"Harbour Guest\", ask reception for the code.\nStaff: signs in with your work account."}
+{"id": "note-172", "text": "### Definition of done\n\n- merged\n- in the changelog\n- somebody else tried it\n\n### Not part of it\n\n- a blog post"}
+{"id": "note-173", "text": "Opening hours\n\nMon-Thu 8:00-17:00\nFri 8:00-15:00"}
+{"id": "note-174", "text": "Distances from the office: station 600 m, harbour 1.2 km, airport 14 km."}
+{"id": "note-175", "text": "What the support team sees most (September):\n\n1. export to Excel (31)\n2. calendar does not sync (24)\n3. wrong time zone (17)\n\nThe first one has a help article since last week."}
+{"id": "note-176", "text": "Rota for the pager, weeks 44 to 47: Pavel, Ayo, Renata, Sven."}
+{"id": "note-177", "text": "Steps 1 to 3 of the setup can be done by the customer alone, steps 4 and 5 need us."}
+{"id": "note-178", "text": "Slides 4 to 9 are for the workshop only."}
+{"id": "note-179", "text": "Questions 2 and 5 of the survey were skipped by half of the people."}
+{"id": "note-180", "text": "Chapter 3 of the handbook is out of date, the photos show the old machine."}
+{"id": "note-181", "text": "Rows 12 to 40 in the sheet are formulas, do not type over them."}
+{"id": "note-182", "text": "Version history of the handbook\n\nv1 - March 2024\nv2 - new photos, June 2025\nv3 - Dutch translation, planned"}
+{"id": "note-183", "text": "Die Etiketten für den Drucker sind im Schrank links neben der Tür."}
+{"id": "note-184", "text": "Der Newsletter geht donnerstags um neun raus, Lena liest ihn vorher."}
+{"id": "note-185", "text": "Tagesordnung Dienstag\n1. Messe Aarhus\n2. Neue Plotterfolie\n3. Urlaubsplan\n\n---\n\nProtokoll schreibt Karl."}
+{"id": "note-186", "text": "Punkt 3 der Tagesordnung wurde vertagt, weil der Beamer fehlte."}
+{"id": "note-187", "text": "Im Lager Tilburg gibt es seit Mai einen zweiten Stapler."}
+{"id": "note-188", "text": "Die Einträge im Logbuch werden mit blauem Stift geschrieben."}
+{"id": "note-189", "text": "Doppelte Kontakte bitte vor dem Import löschen."}
+{"id": "note-190", "text": "Le salon d'Aarhus demande le plan du stand six semaines à l'avance."}
+{"id": "note-191", "text": "La machine à café du deuxième étage est détartrée le premier lundi du mois."}
+{"id": "note-192", "text": "Liste pour le salon :\n- deux kakémonos\n- rallonges\n- écran et son pied"}
+{"id": "note-193", "text": "Les textes du site sont relus par Jules avant la mise en ligne."}
+{"id": "note-194", "text": "La deuxième entrée du bâtiment est fermée le week-end."}
+{"id": "note-195", "text": "El almacén de Tilburg cierra a las cuatro los miércoles."}
+{"id": "note-196", "text": "La lista de proveedores está en la carpeta de operaciones, una hoja por año."}
+{"id": "note-197", "text": "Las entradas para la feria se compran en línea, cuestan 18 euros."}
+{"id": "note-198", "text": "Il testo dei pulsanti comincia con un verbo e ha al massimo tre parole."}
+{"id": "note-199", "text": "De planten in de vergaderzalen zijn van plastic, geen water geven."}
+{"id": "note-200", "text": "De lijst met feestdagen staat in de agenda van kantoor."}
+{"id": "note-201", "text": "Het magazijn sluit op woensdag om vier uur."}
+{"id": "note-202", "text": "Os cartazes da feira ficam prontos na sexta-feira."}
+{"id": "note-203", "text": "Lista de cumpărături pentru bucătărie: cafea, lapte, detergent de vase."}
+{"id": "note-204", "text": "Textul de pe afiș trebuie să fie scurt, cel mult șapte cuvinte."}
+{"id": "note-205", "text": "Etykiety do drukarki zamawia Mateusz, pięć rolek naraz."}
+{"id": "note-206", "text": "Lista gości na imprezę letnią jest u Olgi."}
+{"id": "note-207", "text": "Skrivaren på plan två tar bara 54 mm etiketter."}
+{"id": "note-208", "text": "Listen over helligdager ligger i kalenderen."}
+{"id": "note-209", "text": "Tulostimen tarrat ovat kaapissa oven vieressä."}
+{"id": "note-210", "text": "Kávovar ve druhém patře se čistí první pondělí v měsíci."}
+{"id": "note-211", "text": "Список гостей летнего праздника у Ольги."}
+{"id": "note-212", "text": "Поезд в 7:32 приходит вовремя к семинару."}
+{"id": "note-213", "text": "We tried two layouts for the onboarding. The first one showed all steps at once and people scrolled past the calendar. The second one shows one step at a time and asks for the calendar at the end. With the second, 71% finish, with the first it was 54%. We keep the second one and look again in January."}
+{"id": "note-214", "text": "The kiosk at the museum froze twice in October. Both times the browser had been open for more than three weeks. Since we restart it every night it has not happened again. If it does, take a photo of the screen first, then pull the plug."}
+{"id": "note-215", "text": "How the label printer talks to the app: the app writes a file into the spool folder, the driver picks it up within two seconds and deletes it. When the folder fills up, the driver has stopped. Restart it from the services window, not from the task manager, or it forgets the paper size."}
+{"id": "note-216", "text": "What we learned at the fair in Aarhus: people stop for the demo, not for the leaflets. We gave away 40 of 500 leaflets and ran the demo 63 times. Next year one roll-up, one screen, no leaflets, and three people instead of two."}
+{"id": "note-217", "text": "Import of old projects\n\nThe script reads the export of the old tool, one JSON file per project. It keeps the ids, so running it twice changes nothing. Attachments over 20 MB are skipped and written to skipped.csv.\n\nRun it like this:\n\n    node scripts/import-old.ts --from ./export --dry-run"}
+{"id": "note-218", "text": "The search on the website had three problems. Accents were not folded, so \"cafe\" did not find \"café\". Plurals were not found. And the newest article was missing for a minute because of the cache. The first two are fixed, the third is on purpose."}
+{"id": "note-219", "text": "Why we left the old ticket tool: it had no way to export comments, the search needed the exact word, and every new colleague cost another licence. The new one does all three. The old tickets stay readable until February."}
+{"id": "note-220", "text": "Phone numbers in the app are stored in the international format, shown in the local one. A number without a country code gets the country of the workspace."}
+{"id": "note-221", "text": "Photos for the handbook:\n  a) the plotter from the front\n  b) the paper tray, open\n  c) the label roll, with the arrow visible"}
+{"id": "note-222", "text": "\"Please hold the line\" is the text of the phone menu, recorded by Jules in May."}
+{"id": "note-223", "text": "The survey has two open questions. Most answers to the first are one word long."}
+{"id": "note-224", "text": "Read the answers of the October survey before you write the new help page."}
+{"id": "note-225", "text": "Number 7 is the bus from the station to the harbour, it runs every twelve minutes."}
+{"id": "note-226", "text": "Room numbers changed with the renovation: 201 is now 2.01, 202 is now 2.02."}
+{"id": "note-227", "text": "There is a duplicate of the workshop key in the drawer of the front desk."}
+{"id": "note-228", "text": "The list ends with the vendors we no longer use, they are grey."}
+{"id": "note-229", "text": "Fields left empty in the import stay as they are, \"null\" clears them."}
+{"id": "note-230", "text": "The status can be true, false or unknown. Unknown shows as a dash in the table."}
+{"id": "note-231", "text": "{\"level\":\"warn\",\"msg\":\"spool folder is full\",\"files\":212,\"at\":\"2026-10-09T07:12:44Z\"}"}
+{"id": "note-232", "text": "```\n$ kiosk status\nidle: 42 s\npage: start\nuptime: 3 days\n```"}
+{"id": "note-233", "text": "```yaml\nservices:\n  kiosk:\n    image: kiosk:4.18\n    restart: always\n    ports:\n      - \"8080:80\"\n```"}
+{"id": "note-234", "text": "```css\n.banner { padding: 16px; background: #f3ede2; }\n.banner p { margin: 0; }\n```"}
+{"id": "note-235", "text": "```diff\n- const weeks = 52;\n+ const weeks = weeksOf(year);\n```\nSome years have 53 weeks, Norway noticed."}
+{"id": "note-236", "text": "```json\n[\n  { \"id\": 1, \"text\": \"Welcome\" },\n  { \"id\": 2, \"text\": \"Pick a language\" },\n  { \"id\": 3, \"text\": \"Start the tour\" }\n]\n```\nThe strings of the audio guide's first screens."}
+{"id": "note-237", "text": "```python\nrows = [r for r in rows if r[\"status\"] != \"archived\"]\nprint(len(rows))\n```"}
+{"id": "note-238", "text": "```sql\nalter table parcels add column weight_g integer;\n```\nRuns in 40 ms, no rewrite."}
+{"id": "note-239", "text": "SELECT count(*) FROM parcels WHERE delivered_at > now() - interval '7 days';"}
+{"id": "note-240", "text": "if (roll.isEmpty()) throw new PrinterError('E1042');"}
+{"id": "note-241", "text": "curl -s https://kiosk.local/healthz | jq .status"}
+{"id": "note-242", "text": "The router config has one line per floor:\n\n    floor1 192.168.10.1\n    floor2 192.168.20.1\n    floor3 192.168.30.1"}
+{"id": "note-243", "text": "Makefile targets: `make labels`, `make posters`, `make clean`. `make` alone builds everything."}
+{"id": "note-244", "text": "| Endpoint | Method | What it does |\n|---|---|---|\n| /parcels | GET | lists the parcels of the day |\n| /parcels/{id} | GET | one parcel |\n| /parcels/{id}/label | POST | prints its label |"}
+{"id": "note-245", "text": "| Quarter | Trade fair | Booth |\n|---|---|---|\n| Q1 | Porto | 22 |\n| Q2 | Graz | A4 |\n| Q4 | Aarhus | B14 |\n\nPorto is confirmed, Graz is on the waiting list."}
+{"id": "note-246", "text": "| # | Task | Who |\n|---|---|---|\n| 1 | book the van | Karl |\n| 2 | pack the screen | Omar |\n| 3 | print the badges | Lotte |"}
+{"id": "note-247", "text": "Language | Voice | Length\n--- | --- | ---\nDutch | Jules | 90 s\nGerman | Lena | 95 s\nFrench | Ines | 98 s"}
+{"id": "note-248", "text": "Name;Size;Colour\nAyo;L;sand\nInes;S;ink\nPavel;XL;ink"}
+{"id": "note-249", "text": "# Handbook: the plotter\n\n## Before you print\n\nCheck the paper. The shiny side is down.\n\n## While it prints\n\nDo not open the lid.\n\n## After\n\nSwitch it off, it hums."}
+{"id": "note-250", "text": "# Changelog\n\n## 4.17\n- calendar shows week numbers\n\n## 4.16\n- faster start\n- new icons"}
+{"id": "note-251", "text": "## Why the tour is short\n\nPeople skip long tours. We measured it twice.\n\n---\n\n## What is left in it\n\n1. import\n2. inbox\n3. calendar\n4. help\n\n---\n\n## What we dropped\n\nSeven steps about settings."}
+{"id": "note-252", "text": "Workshop day\n\n9:00 welcome\n9:15 what the museum needs\n10:30 break\n10:45 sketches in pairs\n12:00 lunch\n\n------\n\n13:00 choose three sketches\n15:00 build one from cardboard"}
+{"id": "note-253", "text": "Ideas from the wall:\n\n=> fewer signs\n=> one map per floor\n=> a bench in every second room"}
+{"id": "note-254", "text": "Notes 12 Oct\n\n* museum: wants the map bigger\n* fair: van is booked\n* kiosk: restart works\n\nNotes 19 Oct\n\n* museum: map approved\n* fair: badges printed"}
+{"id": "note-255", "text": "Q3 goals, product\n\n[done] import of large files\n[done] week numbers\n[open] dark theme\n[open] audio guide for the museum"}
+{"id": "note-256", "text": "Hello,\n\ncould you send the drawing again? The file from Monday stops at page 4.\n\nThanks\nTomasz\n\n--\nTomasz Wilk\nWorkshop, Holm & Vik"}
+{"id": "note-257", "text": "Re: Re: badge printer\n\n> The driver on the shared drive is the old one.\n\nThen take version 4.2 from the vendor's page, please."}
+{"id": "note-258", "text": "Hi, short question: is the lift working again? We have the big screen to bring up at two."}
+{"id": "note-259", "text": "Bonjour Lotte,\n\nle parking inférieur est-il ouvert lundi ? Nous venons avec la camionnette.\n\nMerci, Jules"}
+{"id": "note-260", "text": "Hallo zusammen,\n\nam Donnerstag kommt der Techniker für den Aufzug. Bitte zwischen 8 und 11 Uhr die Treppe nehmen.\n\nViele Grüße\nLena"}
+{"id": "note-261", "text": "Beste allemaal,\n\nde keuken is vrijdag dicht, er wordt geschilderd.\n\nGroet, Karl"}
+{"id": "note-262", "text": "[10:14] Ayo: is staging down?\n[10:15] Sven: yes, disk full, five minutes\n[10:21] Sven: back"}
+{"id": "note-263", "text": "Pavel: who has the key of the bike shed?\nLotte: reception\nPavel: thanks!"}
+{"id": "note-264", "text": "Transcript, minute 12: \"So the visitor walks in, hears the first stop, and then does not know where to go next.\""}
+{"id": "note-265", "text": "Quote for the case study: \"We printed 4,000 labels in a day and nobody noticed the printer.\""}
+{"id": "note-266", "text": "The help page now starts with a picture instead of a paragraph. Reading time went from 2:10 to 1:20 and the number of tickets about export fell from 31 to 19."}
+{"id": "note-267", "text": "Trash day is Tuesday. Glass goes out on the last Friday."}
+{"id": "note-268", "text": "The new hires' first task is to print a label and change one word in the docs."}
+{"id": "note-269", "text": "Tickets marked \"later\" are read again on the first Monday of a quarter. Whatever nobody defends is closed."}
+{"id": "note-270", "text": "Rule of thumb for posters: readable from four metres."}
+{"id": "note-271", "text": "House rule: whoever finishes the paper refills it."}
+{"id": "note-272", "text": "The rule in the linter about long lines is off for tests."}
+{"id": "note-273", "text": "Access to the roof is for the plumber and the gardener only, for insurance reasons."}
+{"id": "note-274", "text": "The yes button is on the left on Windows and on the right on a Mac."}
+{"id": "note-275", "text": "Everyone gets a notebook on the first day, plain or with lines."}
+{"id": "note-276", "text": "The time zone of the workspace decides when the digest goes out."}
+{"id": "note-277", "text": "A public holiday in one country does not move the digest for the others."}
+{"id": "note-278", "text": "What a feature flag is called: area, dash, what it does. For example inbox-sort-oldest."}
+{"id": "note-279", "text": "Archive a project instead of deleting it. Deleted ones are gone after 30 days."}
+{"id": "note-280", "text": "The museum's opening day is 28 March, the rehearsal is on the 26th."}
+{"id": "note-281", "text": "For the case study we need: one photo, one number, one sentence from the customer."}
+{"id": "note-282", "text": "The map in the lobby shows the old entrance, a new one is being printed."}
+{"id": "note-283", "text": "We use British spelling in the handbook and American spelling in the product."}
+{"id": "note-284", "text": "The three demo users are called Ada, Grace and Linus."}
+{"id": "note-285", "text": "Keep the cardboard of the big screen, we need it for the way back."}
+{"id": "note-286", "text": "Sign up for the first aid course with Olga, there are four places left."}
+{"id": "note-287", "text": "Umlauts in file names break the old plotter, write ae, oe and ue."}
+{"id": "note-288", "text": "Sorting by \"last seen\" is wrong for people who only use the phone app, ticket is open."}
+{"id": "note-289", "text": "The bell at the gate rings in the workshop, not at the front desk."}
+{"id": "note-290", "text": "Weather for the summer party is checked on the Wednesday before, the plan B is the hall."}
+{"id": "note-291", "text": "Links in the digest carry no tracking."}
+{"id": "note-292", "text": "The long table seats sixteen when both ends are pulled out."}
+{"id": "note-293", "text": "Empty states have one sentence and one button."}
+{"id": "note-294", "text": "The vending machine takes cards since last week."}
+{"id": "note-295", "text": "A visit to the Tilburg warehouse takes two hours with the safety briefing."}
+{"id": "note-296", "text": "The drone pictures of the harbour may be used until 2028, credit \"Bildwerk\"."}
+{"id": "note-297", "text": "Runbook: the spool folder is full\n\n**Symptom:** labels stop, the app says \"sent\".\n\n```bash\nls /var/spool/labels | wc -l\nsystemctl restart label-driver\n```\n\nIf the count stays above 200, move the old files away:\n\n```bash\nmkdir -p /var/spool/labels-old\nmv /var/spool/labels/*.lbl /var/spool/labels-old/\n```\n\n---\n\nTell Sven when it happens twice in one week."}
+{"id": "note-298", "text": "## Audio guide, stops\n\n| No. | Room | Text |\n|---|---|---|\n| 1 | Entrance | Welcome, and how the guide works |\n| 2 | Harbour | Ships that came every week |\n| 3 | Rope yard | How a rope is made |\n\nText 1 is recorded, the others follow in November. Every text is at most 90 seconds long."}
+{"id": "note-299", "text": "How we name branches\n\n- feature/<what>-<ticket>\n- fix/<what>-<ticket>\n\n<what> is two to four words with dashes. The ticket is the number alone."}
+{"id": "note-300", "text": "Email template, reminder\n\n<p>Hi {{first_name}},</p>\n<p>your parcel waits at the desk since {{date}}.</p>\n<br>\n<p>See you soon</p>"}

@@ -1,0 +1,11 @@
+-- S-tier task 182 (DEV-17333): a quote keeps the stronger tier. One source can quote a memory twice
+-- at different tiers (a session's web output at 6, then the person's own line at 3), and the
+-- second quote finds the row (memory_evidence_memory_source_idx) already there. The loop's
+-- addEvidence (packages/domain/src/loop/save.ts) then sets that row's source_tier to the new tier
+-- when it is stronger, so delete_source (236-stier-source-delete.sql) reads 3 from it and never
+-- drops the memory to 6 once another source goes. The row's quote, memory and source stay as they
+-- were: memory_id decides who reads a quote (71-loop-role.sql). The row policy memory_evidence_loop
+-- (70-loop-tables.sql) already admits an update inside the workspace; this is the column it needs.
+-- 71-loop-role.sql revokes everything from the loop first, column grants included, and this file
+-- sorts after it, so the grant is given again on every run. Safe to run again.
+grant update (source_tier) on memory_evidence to onebrain_loop;

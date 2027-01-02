@@ -15,17 +15,15 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-// What the orchestration part puts outside its own folder, for the agents of this machine: the command
-// `share-comments`, by which they read and answer what people say on their pages, and the guide to it, as
-// a skill of each Claude Code account. Both have a mark. What is there without it is somebody's own, and
-// so is a link, wherever it leads: they stay as they are, and nothing is written through a link.
+// What the orchestration part puts outside its folder: the command `share-comments` and its guide,
+// a skill of each Claude Code account. Both are marked. Unmarked things and links are somebody's
+// own: they stay, and nothing is written through a link.
 
 const MADE = 'Made by onebrain server up, which writes it again each time.';
 const HEAD = `#!/bin/sh\n# ${MADE}\n`;
 /**
- * The mark of the guide: a file in its folder. After its first line it names the files that were put
- * there, one a line, so that a file somebody adds beside them stays. `..` is the folder above, when it
- * was made for the guide.
+ * The mark in the guide's folder. After its first line, the files put there, so one somebody adds
+ * stays. `..`: the folder above was made for the guide.
  */
 const MARK = '.made-by-onebrain';
 const ABOVE = '..';
@@ -34,9 +32,8 @@ const ABOVE = '..';
 const at = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
 /**
- * Writes a file in one move: into a file beside it that this call makes, under a name nobody can know
- * before, and then to its name. What is there under any name is never opened, so a file or a link of
- * somebody's own is never written to. A link at the file's own name is replaced, and not followed.
+ * Writes in one move, through a new file with an unguessable name, so nothing of somebody's own is
+ * ever opened. A link at the name is replaced, not followed.
  */
 function place(path: string, content: string | Buffer, mode: number): void {
   const draft = join(dirname(path), `.${basename(path)}.${randomBytes(12).toString('hex')}`);
@@ -63,9 +60,8 @@ function isCommandOurs(file: string): boolean {
 }
 
 /**
- * Where the guide is in each account. A folder with such a name that nobody worked in is none. Of an
- * account whose folder, or whose `skills` in it, is a link, `linked` hears the link: the guide would be
- * written to where it leads.
+ * The guide's place in each account. `linked` hears a linked account or `skills` folder, where
+ * writing would follow the link.
  */
 function guidesOf(home: string, linked: (path: string) => void = () => {}): string[] {
   const guides: string[] = [];
@@ -108,8 +104,8 @@ function filesIn(folder: string, under = ''): string[] {
 }
 
 /**
- * The folders between the guide's and a file in it, made when `make` says so. Null when one of them
- * is no folder: a link there leads to somebody's own.
+ * The folders down to a file of the guide, made when `make`. Null when one is no folder (a link
+ * leads to somebody's own).
  */
 function wayTo(guide: string, file: string, make: boolean): string | null {
   let folder = guide;
@@ -121,10 +117,7 @@ function wayTo(guide: string, file: string, make: boolean): string | null {
   return join(guide, file);
 }
 
-/**
- * Takes these files of the guide away, and the folders in it that then hold nothing. Answers whether
- * one of them was there.
- */
+/** Removes these guide files and the folders left empty. True when one was there. */
 function takeFiles(guide: string, files: string[]): boolean {
   let took = false;
   for (const file of files) {
@@ -199,10 +192,9 @@ export function giveAgents(
 }
 
 /**
- * Takes both away again. The pages stay, and so does a file that somebody put beside the guide's.
- * `forNow`: a later run gives both back. A guide's folder that keeps such a file then keeps its mark
- * too, with no file named in it: without the mark the folder would be theirs, and get no guide again.
- * Answers whether it took the command or a file of a guide: false where nothing of the part's was there.
+ * Takes both away; pages and others' files stay. `forNow`: a later run gives them back, so a folder
+ * kept for such a file keeps its mark, or it would count as theirs. False when nothing of ours was
+ * there.
  */
 export function takeFromAgents(home: string, say: (line: string) => void, forNow = false): boolean {
   const failed = 'is still there';

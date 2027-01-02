@@ -22,10 +22,8 @@ import { readSecrets, SECRETS_FILE } from './secrets.ts';
 export type Files = Record<string, { content: string; secret: boolean }>;
 
 /**
- * Writes a server's files into `dir`, in their order. A file that holds a secret and is there
- * already is kept: new keys would lock the data away. When it holds another secret than `files`
- * gives, this throws a CliError instead, as the rest would not fit it. The other files are written
- * again. Each file goes through a temporary one, so none is ever half written.
+ * Writes a server's files in order, each via a temporary one. An existing secret file is kept (new
+ * keys would lock the data); a differing secret throws.
  */
 export function writeServer(dir: string, files: Files): { written: string[]; kept: string[] } {
   for (const name of Object.keys(files)) {
@@ -88,9 +86,8 @@ function put(target: string, content: string, secret: boolean): boolean {
 }
 
 /**
- * Throws when a file that is kept holds another secret than the one given. Without this a server
- * would get the new bucket with the old bucket's key, and its backups would stop. A key that was
- * not given is no difference: a person may have filled it in by hand. No message repeats a value.
+ * Throws when a kept file holds another secret than given (a new bucket with the old key would stop
+ * backups). A key not given is no difference. Never repeats a value.
  */
 function mustHold(file: string, content: string): void {
   if (basename(file) === SECRETS_FILE) {

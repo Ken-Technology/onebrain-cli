@@ -2,7 +2,7 @@
  * The letters and digits of other scripts that are taken for a letter One Brain's own words are
  * spelled with: "One Brain", "onebrain-message", "your user", "your orchestrator", "system-reminder"
  * and the other words for a sender (tags.ts). Which sign looks like which is Unicode's own list,
- * confusables.txt of Unicode 18.0.0 (2026-08-06): the letters and digits that it takes for one of
+ * confusables.txt of Unicode 18.0.0 (2026-08-06; its license is in LICENSE-unicode.txt): the letters and digits that it takes for one of
  * these letters, small or capital, with a stroke or a mark too, or for a plain sign that tags.ts
  * reads as one (0 as o, 3 as e, `@` as a, l as i). Coptic, Hebrew, Arabic, Georgian and the rest
  * are in it, each sign by its number in hex: few fonts show them all, and some are written from

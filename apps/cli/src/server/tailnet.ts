@@ -57,10 +57,7 @@ function read<T extends object>(stdout: string): T {
 const each = (map: unknown, is: (entry: unknown) => boolean) =>
   map === undefined || (isMap(map) && Object.values(map).every(is));
 const textOrNone = (one: unknown) => one === undefined || typeof one === 'string';
-/**
- * Whether an answer is built as the lines below read it. One that is not says nothing of what is
- * served: read as it comes, a port that is no entry would count as a port that nothing has.
- */
+/** Whether an answer has the shape read below; a misread port entry would count as a free port. */
 function isServed(said: unknown, session = false): said is Served {
   if (!isMap(said)) return false;
   // A name whose last handler went may be left with none.
@@ -76,9 +73,9 @@ function isServed(said: unknown, session = false): said is Served {
 }
 
 /**
- * `must`: something is written down as served, so a machine without the command is no answer. Nor is
- * one without a word: Tailscale prints what it serves, also when that is nothing. On an answer that
- * does not say, nothing is published, taken off or forgotten.
+ * `must`: something is written down as served, so no command or no output is not an answer
+ * (Tailscale prints even an empty list). Without an answer nothing is published, removed or
+ * forgotten.
  */
 async function look(run: Run, must = false): Promise<Served> {
   const { code, stdout, stderr } = await run('serve', 'status', '--json');
@@ -99,8 +96,8 @@ const sessionsOf = (served: Served): Served[] =>
   Object.values(served.Foreground ?? {}).filter((one) => one !== null);
 
 /**
- * Where the root of a port leads under a name. An entry whose port Tailscale does not listen at leads
- * nowhere (`remove` leaves one): `written` asks for that one too, as Tailscale still has it.
+ * Where a port's root leads. An entry Tailscale does not listen for leads nowhere; `written` asks
+ * for it too.
  */
 function rootOf(served: Served, domain: string, port: number, written = false): string | null {
   for (const { TCP, Web } of [served, ...sessionsOf(served)]) {
@@ -177,10 +174,8 @@ export async function tailnetName(run: Run, why: string): Promise<string> {
   return name;
 }
 
-// What a command tells Tailscale it writes down first, beside the server's files, with where that
-// leads. Only what is written there, and still leads to the same place, is the server's to take off
-// again. A port alone does not say whose an entry is: any program of this machine can be published at
-// one that the server had, or will have. The same goes for a part beside the server, at its own ports.
+// What a command told Tailscale is written first, beside the server's files. Only such an entry
+// that still leads to the same place is ours to remove: a port does not say whose it is.
 
 const TOLD_FILE = 'tailnet.json';
 /** What a command had Tailscale serve at the root of a port, under a name, until one took it off. */
@@ -273,10 +268,7 @@ export const wroteDownAt = (dir: string, ports: number[]): boolean =>
   told(dir).some((one) => ports.includes(one.port));
 const wroteDown = (dir: string, { ports }: Side) => wroteDownAt(dir, ports);
 
-/**
- * Whether Tailscale may have something of the server in a folder. It is asked only then: a server that
- * never had a name on a tailnet makes no call to it at all.
- */
+/** Whether Tailscale may have something of this folder's server; it is asked only then. */
 export const mayBeOnTailnet = (dir: string, also: (Saved | null)[] = []): boolean =>
   namesOf(dir, serverSide(dir, also)).length > 0;
 
@@ -288,16 +280,15 @@ export type Root = {
   /** Where it leads. */
   to: string;
   /**
-   * `ours`: a command put it there, and it leads where that one wrote down. `unsure`: it leads where
-   * the server or the part is, and nothing says who put it there. `other`: another program's.
+   * `ours`: written down and still leading there. `unsure`: leads to the server or part, unwritten.
+   * `other`: another program's.
    */
   whose: 'ours' | 'unsure' | 'other';
 };
 
 /**
- * What of Tailscale's is the server's in `dir`, or a part's: the one place that decides it, for every
- * command. It goes by what a command wrote down when it told Tailscale, by what Tailscale serves now,
- * and for what nothing wrote down by the names and ports that the settings know.
+ * The one place deciding what in Tailscale is this server's or part's: by what was written down,
+ * what is served now, and else the settings' names and ports.
  */
 function rootsOf(dir: string, served: Served, side: Side): Root[] {
   const wrote = told(dir);
@@ -315,8 +306,8 @@ function rootsOf(dir: string, served: Served, side: Side): Root[] {
 
 type Seen = { served: Served; roots: Root[] };
 /**
- * The same, read from Tailscale now. Nothing, and no call, for what was never on a tailnet. What wrote
- * down an address there needs Tailscale's answer: this throws without it.
+ * The same, read now. No call for what was never on a tailnet; throws if something was and
+ * Tailscale does not answer.
  */
 async function see(run: Run, dir: string, side: Side): Promise<Seen> {
   if (!namesOf(dir, side).length) return { served: {}, roots: [] };
@@ -341,10 +332,7 @@ const isOwn = (roots: Root[], domain: string, port: number, to?: string) => (now
 const otherName = (name: string, domain: string) =>
   `This machine is ${name} on its tailnet, and not ${domain}.`;
 
-/**
- * Before anything is made: the domain is this very machine, and its https port is free or leads to what
- * this server put there. Anything else there is refused here, also at the port the server is to have.
- */
+/** Before anything is made: the domain is this machine and its https port is free or ours. */
 export async function mayPublish(
   run: Run,
   saved: Saved,
@@ -385,10 +373,9 @@ async function change(run: Run, ...args: string[]): Promise<void> {
 const publish = (run: Run, port: number, to: number): Promise<void> =>
   change(run, '--bg', `--https=${port}`, local(to));
 
-// Tailscale's own command changes what this machine serves under the name it has today, and under no
-// other. After the machine got a new name, an entry under the old one is out of its reach, and what the
-// command takes off instead is whatever has that port under the new name. So nothing here goes by the
-// command alone: an entry comes off under the name that was written down with it, or not at all.
+// Tailscale's command changes only the current machine name: after a rename it cannot reach old
+// entries and would remove the new name's instead. So an entry comes off only under the name
+// written with it.
 
 /** What is still on the tailnet though it was to go, in full: with what takes it off by hand. */
 export class Stays extends CliError {}
@@ -400,8 +387,8 @@ async function nameNow(run: Run): Promise<string | null> {
 }
 
 /**
- * Null when `domain` is the name that this machine has on its tailnet today. Else why nothing can be
- * published under it: Tailscale would put it under today's name, with a note here that says the other.
+ * Null when `domain` is this machine's current tailnet name, else why nothing can be published
+ * under it.
  */
 export async function notNamed(run: Run, domain: string): Promise<string | null> {
   const name = await nameNow(run).catch(() => null);
@@ -421,8 +408,8 @@ export const offByHand = async (run: Run, one: Root): Promise<string> =>
   byHand(one, await nameNow(run).catch(() => null));
 
 /**
- * For a person, after `problem` kept the server's own address on the tailnet: the command that takes
- * it off under the name of today. What stays under a name that the machine had before says its own.
+ * The command that removes the server's address under today's name; an old name's entry says its
+ * own.
  */
 export const serverOffByHand = (problem: Error): string =>
   problem instanceof Stays
@@ -458,15 +445,10 @@ function hasMore(served: Served, name: string, port: number, own: Root | undefin
 }
 
 /**
- * Takes each of these roots that is this side's off the tailnet, but for the ones that `stays` names.
- * Answers the ones it took off, the one of today's name last. `left` hears of what stays there: an entry
- * that cannot be told to be this side's, and one of a former name, which Tailscale keeps.
- *
- * An entry of a former name comes off with its port: Tailscale listens at one for as long as today's name
- * has an entry there. When it has none, a line that the address moved goes there for a moment, and off
- * again. When another program has that port under today's name, this throws, and says what is left. The
- * entry itself stays written down, by Tailscale and here: it leads again once the port is open again,
- * and is this side's to take off then.
+ * Removes this side's roots but those `stays` names, today's name last; returns them. `left` hears
+ * of unprovable or former-name entries. A former-name entry goes with its port, which Tailscale
+ * listens on only while today's name has one, so a placeholder is put there briefly; if another
+ * program has that port, throws. The entry stays written down and is removed later.
  */
 async function remove(
   run: Run,
@@ -547,10 +529,8 @@ async function remove(
 const nameOf = (off: Root[]): string | null => off.at(-1)?.domain ?? null;
 
 /**
- * For a server that stops, or whose Caddy is not at its port: what `up` put on the tailnet of the server
- * in `dir` leaves it, where it would lead to whatever takes that port next. Also after a change that was
- * cut off, whatever the settings in the folder say by now. Answers the name it took off, or null for
- * none, and throws when Tailscale refuses. `left` hears of an entry that may be the server's and stays.
+ * For a stopping server or a Caddy off its port: removes what `up` published, also after a cut-off
+ * change. Returns the name removed or null; throws when Tailscale refuses. `left` as in `remove`.
  */
 export async function takeOff(
   run: Run,
@@ -576,10 +556,9 @@ export const leaveTailnet = (
 ): Promise<string | null> => takeOff(program('tailscale', env), dir, left);
 
 /**
- * Before Caddy leaves its port, and before a migration after which nothing goes back: takes what
- * Tailscale serves of this server off the tailnet. `to` are the settings that are written, and `also`
- * the ones that this run found. The address stays only when the server goes on under it, and `holds`
- * says that Caddy has the port it leads to. Answers the name it took off, or null for none.
+ * Before Caddy leaves its port or a one-way migration: unpublishes. The address stays only if the
+ * server goes on under it (`to`, `also`) and `holds` says Caddy has the port. Returns the name
+ * removed, or null for none.
  */
 export async function leave(
   run: Run,
@@ -601,9 +580,8 @@ export async function leave(
 }
 
 /**
- * Has the tailnet's https port lead to the server. Only once `ready` has seen Caddy at its port: before
- * that the port is the API's own, or free for any program of this machine to take. What Tailscale is
- * told is written into `dir` first, so that no entry is ever there without its note.
+ * Points the tailnet https port at the server, only once `ready` saw Caddy on it (else any program
+ * could take it). Written into `dir` before Tailscale is told.
  */
 export async function arrive(
   run: Run,
@@ -624,9 +602,8 @@ export async function arrive(
 export type Open = Told & { address: string; sure: boolean };
 
 /**
- * For the last look of a command (last-look.ts): what the folder wrote down at these ports and still
- * leads there. One question for all of them, and none where nothing is written down. Where Tailscale
- * gives no answer that can be read, all that is written down may still be there.
+ * For last-look.ts: written-down addresses at these ports that still lead there. One question, none
+ * if nothing is written; unreadable answer: all may be open.
  */
 export async function stillOpen(run: Run, dir: string, ports: number[]): Promise<Open[]> {
   const wrote = told(dir).filter((one) => ports.includes(one.port) && one.to !== MOVED);
@@ -675,10 +652,7 @@ export async function publishPart(run: Run, dir: string, part: Part, at: string)
   }
 }
 
-/**
- * Takes what was put on the tailnet of the part off it, as the folder says. Answers the addresses that
- * it took off, and throws when one of them stays. `left` hears of what may be the part's and stays.
- */
+/** Unpublishes the part; returns removed addresses, throws if one stays. */
 export async function takeOffPart(
   run: Run,
   dir: string,

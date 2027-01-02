@@ -6,13 +6,9 @@ import { loadMasks } from './recall-ask.ts';
 import { giveMark, markIn, unwaited } from './recall-late.ts';
 import { keeperPlace, lineFor } from './recall-line.ts';
 
-// The keeper: a process that does nothing but hold the line for the next prompts (capture/hold.ts), on a
-// machine where no capture sender does (DEV-35179). Such a prompt paid for a connection of its own each
-// time: two round trips and the start of TLS. The first one that finds nobody on the line is answered as
-// before and then starts this (keeper in recall-line.ts), and the prompts after it find it.
-//
-// It captures nothing, reads no session and writes no file but its socket. It has the key as the hook that
-// started it had it, in its environment or in this machine's own files, and keeps no question.
+// A process that only holds the line for the next prompts where no capture sender does (DEV-35179),
+// saving a connection each. The first prompt that finds nobody starts it. It captures nothing and
+// keeps no question.
 
 const MINUTE = 60_000;
 /**
@@ -27,11 +23,9 @@ const HANGS_LOOKS = 3;
 const commandFile = () => statSync(process.argv[1] ?? '', { throwIfNoEntry: false })?.ino;
 
 /**
- * Holds the line until nobody asked for a long time, or it is of no use any more: the key or the server
- * in this machine's files changed, capture was switched off, another version of the command is in place, the
- * server cannot be reached, or somebody else has the line. A key of the environment it has for good, so one
- * that was rotated is seen only as a line that nobody asks on. `mark`: of the place that the prompt took for
- * it. Without it another prompt started another one since.
+ * Holds the line until unused long, or obsolete: key or server changed, capture off, new CLI
+ * version, server unreachable, line taken. `mark`: of the place the prompt took for it; once gone, another
+ * prompt started another one.
  */
 export async function keepLine(
   io: Pick<Io, 'env' | 'home' | 'workspace'>,

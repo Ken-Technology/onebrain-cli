@@ -30,10 +30,7 @@ const SCOPES = [
   'agents:admin',
 ] as const;
 
-/**
- * Says who may mint keys when the API answers 403, then lets the error through. Not when a scope over
- * the coding agents was asked for: a refusal may be about that one, and its own message says which.
- */
+/** Says who may mint keys on a 403, except for agent scopes, whose refusal explains itself. */
 async function hintOn403<T>(io: Io, scopes: string[], call: () => Promise<T>): Promise<T> {
   try {
     return await call();

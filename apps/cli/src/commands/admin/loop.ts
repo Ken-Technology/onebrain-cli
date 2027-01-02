@@ -50,11 +50,7 @@ const HINTS = new Map([
 /** The text as a sentence: a full stop at the end unless it has one. */
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-/**
- * Plain words for the answers an admin can act on, exit 1 like every API answer: a 400 keeps the
- * API's sentence and says what to type next, a 403 says who may manage the loop, a 409 says how to
- * free the agent name the loop needs. Anything else goes up as it is.
- */
+/** Plain words for actionable API answers (400, 403, 409), exit 1; the rest goes up. */
 function plain(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error;
   if (error.status === 403) {
@@ -217,11 +213,7 @@ function statusTable(settings: LoopSettings, status: LoopStatus): string {
   ]);
 }
 
-/**
- * onebrain admin loop: an admin's switch, settings, status, run and locks for the learning loop.
- * Exit codes: 0 done; 2 for a usage mistake; 1 for an answer of the API, in plain words. The key
- * is read from stdin only, never from a flag, and never printed.
- */
+/** Exit 0 done, 2 usage, 1 API answer. The key is read from stdin only and never printed. */
 export async function run(args: string[], io: Io): Promise<number> {
   try {
     return await act(args, io);

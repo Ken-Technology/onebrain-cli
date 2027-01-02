@@ -31,20 +31,20 @@ import { testIo } from './helpers.ts';
 const CLI = '"/usr/bin/node" "/opt/onebrain/apps/cli/src/index.ts"';
 const server = {
   name: 'onebrain' as const,
-  url: 'https://brain.test/mcp',
-  keyEnv: 'ONEBRAIN_API_KEY',
+  command: '/usr/bin/node',
+  args: ['/opt/onebrain/apps/cli/src/index.ts', 'mcp'],
 };
-const sessionEnd = (client: string, flag = '--private') => `${CLI} init hook ${client} ${flag}`;
+const captureHook = (client: string, flag = '--private') => `${CLI} init hook ${client} ${flag}`;
 const contextHooks = (client: string) => ({
   start: `${CLI} context --hook ${client}`,
   prompt: `${CLI} recall --hook ${client}`,
 });
 
-/** What onebrain connect will do for a client: its MCP server and all its hooks. */
+/** What onebrain connect does for a client: its MCP server and all its hooks. */
 function setUp(home: string, client: ClientName, env?: Env, flag?: string) {
   const agent = clients[client];
-  agent.registerMcp(home, server, env);
-  agent.installHook(home, sessionEnd(client, flag), env);
+  agent.registerStdioMcp(home, server, env);
+  agent.installCaptureHooks(home, captureHook(client, flag), env);
   agent.installContextHooks?.(home, contextHooks(client), env);
   agent.installMessageHooks?.(home, '/usr/bin/node', '/opt/onebrain/apps/cli/src/index.ts', env);
 }
@@ -279,8 +279,8 @@ describe('a file changed since set-up', () => {
     put(path, FILES['claude-code']['.claude.json']);
     const created = join(home, '.cursor/mcp.json');
     useLedger(home);
-    clients['claude-code'].registerMcp(home, server);
-    clients.cursor.registerMcp(home, server);
+    clients['claude-code'].registerStdioMcp(home, server);
+    clients.cursor.registerStdioMcp(home, server);
     writeFileSync(path, JSON.stringify({ ...json(path), numStartups: 7 }, null, 2));
     writeFileSync(created, JSON.stringify({ ...json(created), theme: 'mine' }));
 
@@ -302,7 +302,7 @@ describe('a file changed since set-up', () => {
     const original = FILES.codex['.codex/config.toml'];
     put(path, original);
     useLedger(home);
-    clients.codex.registerMcp(home, server);
+    clients.codex.registerStdioMcp(home, server);
     writeFileSync(path, `approval = "never"\n${text(path)}`);
     expect(results(undoAll(home))[realpathSync(path)]).toBe('edited');
     expect(text(path)).toBe(`approval = "never"\n${original}`);
@@ -330,7 +330,7 @@ describe('a file changed since set-up', () => {
     const original = FILES.codex['.codex/config.toml'];
     put(path, original);
     useLedger(home);
-    clients.codex.registerMcp(home, server);
+    clients.codex.registerStdioMcp(home, server);
     // A tool the person allowed: a table under our server, so ours.
     const tool = '\n[mcp_servers.onebrain.tools.search]\napproval_mode = "approve"\n';
     writeFileSync(path, text(path).replace('# <<< onebrain', `${tool}# <<< onebrain`));
@@ -343,12 +343,12 @@ describe('a file changed since set-up', () => {
     const { home } = testIo();
     const path = join(home, '.codex/config.toml');
     useLedger(home);
-    clients.codex.registerMcp(home, server);
+    clients.codex.registerStdioMcp(home, server);
     codexWrites(path);
-    clients.codex.registerMcp(home, { ...server, url: 'https://other.test/mcp' });
+    clients.codex.registerStdioMcp(home, { ...server, args: ['/other/index.js', 'mcp'] });
     expect(text(path)).toMatch(/^# the one for work\n\[mcp_servers\.mine\]\n/);
     expect(text(path).match(/\[mcp_servers\.onebrain\]/g)).toHaveLength(1);
-    expect(text(path)).toContain('https://other.test/mcp');
+    expect(text(path)).toContain('/other/index.js');
     expect(results(undoAll(home))).toEqual({ [realpathSync(path)]: 'edited' });
     expect(text(path).trimEnd()).toBe(CODEX_WROTE.trimEnd());
   });
@@ -358,7 +358,7 @@ describe('a file changed since set-up', () => {
     const path = join(home, '.codex/config.toml');
     put(path, 'model = "gpt-5"\n');
     useLedger(home);
-    clients.codex.registerMcp(home, server);
+    clients.codex.registerStdioMcp(home, server);
     // Codex takes the table out with the comment above it, our start line.
     writeFileSync(path, 'model = "gpt-5"\n# <<< onebrain <<<\n');
     expect(results(undoAll(home))).toEqual({ [realpathSync(path)]: 'restored' });
@@ -371,7 +371,7 @@ describe('a file changed since set-up', () => {
     const original = FILES.codex['.codex/config.toml'];
     put(path, original);
     useLedger(home);
-    clients.codex.registerMcp(home, server);
+    clients.codex.registerStdioMcp(home, server);
     writeFileSync(path, `${text(path)}[profiles.x]\nmodel = "o3"\n`);
     undoAll(home);
     expect(text(path)).toBe(`${original.trimEnd()}\n\n[profiles.x]\nmodel = "o3"\n`);
@@ -380,7 +380,7 @@ describe('a file changed since set-up', () => {
   it('leaves no empty event list where an earlier onebrain init had the only hook', () => {
     const { home } = testIo();
     const path = join(home, '.claude/settings.json');
-    const init = { hooks: [{ type: 'command', command: sessionEnd('claude-code') }] };
+    const init = { hooks: [{ type: 'command', command: captureHook('claude-code') }] };
     put(path, JSON.stringify({ hooks: { SessionEnd: [init], Stop: [] } }));
     useLedger(home);
     setUp(home, 'claude-code');
@@ -402,7 +402,7 @@ describe('a file changed since set-up', () => {
     const broken = join(home, '.gemini/settings.json');
     put(broken, '{}');
     useLedger(home);
-    clients.cursor.registerMcp(home, server);
+    clients.cursor.registerStdioMcp(home, server);
     setUp(home, 'gemini');
     const real = realpathSync(broken);
     const goneReal = realpathSync(gone);
@@ -431,7 +431,7 @@ describe('setJsonKey', () => {
     const path = join(home, '.claude/settings.json');
     if (content !== null) put(path, content);
     useLedger(home);
-    setJsonKey(path, ['autoMemoryEnabled'], false);
+    setJsonKey(path, 'autoMemoryEnabled', false);
     expect(json(path).autoMemoryEnabled).toBe(false);
     return { home, path };
   };
@@ -462,33 +462,12 @@ describe('setJsonKey', () => {
     expect(json(path)).toEqual({ autoMemoryEnabled: 'ask' });
   });
 
-  it('takes out the objects it made for a nested key', () => {
-    const { home } = testIo();
-    const path = join(home, '.gemini/settings.json');
-    put(path, '{"theme": "x"}');
-    useLedger(home);
-    setJsonKey(path, ['memory', 'enabled'], false);
-    touch(path);
-    undoAll(home);
-    expect(json(path)).toEqual({ theme: 'x', model: 'opus' });
-  });
-
   it('keeps the first earlier value when set twice', () => {
     const { home, path } = start('{"autoMemoryEnabled": true}');
     touch(path);
-    setJsonKey(path, ['autoMemoryEnabled'], 'off');
+    setJsonKey(path, 'autoMemoryEnabled', 'off');
     undoAll(home);
     expect(json(path)).toEqual({ autoMemoryEnabled: true, model: 'opus' });
-  });
-
-  it('leaves a file alone where the key would replace something that is not an object', () => {
-    const { home } = testIo();
-    const path = join(home, '.gemini/settings.json');
-    put(path, '{"memory": 5}');
-    useLedger(home);
-    expect(() => setJsonKey(path, ['memory', 'enabled'], false)).toThrow(/left it alone/);
-    expect(text(path)).toBe('{"memory": 5}');
-    expect(hasLedger(home)).toBe(false);
   });
 });
 
@@ -587,7 +566,7 @@ describe('setTomlKey', () => {
     const original = '[features]\r\nweb_search = true\r\n\r\n[mcp_servers.other]\r\ncommand = "x"';
     put(path, original);
     useLedger(home);
-    clients.codex.registerMcp(home, server);
+    clients.codex.registerStdioMcp(home, server);
     setTomlKey(path, 'features', 'memories', 'false');
     expect(text(path)).toContain('web_search = true\r\nmemories = false\r\n');
     undoAll(home);
@@ -634,7 +613,7 @@ describe('a symlinked settings file', () => {
     useLedger(home);
     for (const link of links) {
       const env = { CLAUDE_CONFIG_DIR: dirname(link) };
-      clients['claude-code'].installHook(home, sessionEnd('claude-code'), env);
+      clients['claude-code'].installCaptureHooks(home, captureHook('claude-code'), env);
       clients['claude-code'].installContextHooks?.(home, contextHooks('claude-code'), env);
     }
     for (const link of links) expect(lstatSync(link).isSymbolicLink(), link).toBe(true);
@@ -657,7 +636,9 @@ describe('a write that fails after the ledger entry', () => {
     const failOnce = () => {
       chmodSync(folder, 0o555);
       try {
-        expect(() => clients['claude-code'].installHook(home, sessionEnd('claude-code'))).toThrow();
+        expect(() =>
+          clients['claude-code'].installCaptureHooks(home, captureHook('claude-code')),
+        ).toThrow();
       } finally {
         chmodSync(folder, 0o755);
       }
@@ -675,7 +656,7 @@ describe('a write that fails after the ledger entry', () => {
 
     // Run again after the failure: the original is still the one undo gives back, byte for byte.
     failOnce();
-    clients['claude-code'].installHook(home, sessionEnd('claude-code'));
+    clients['claude-code'].installCaptureHooks(home, captureHook('claude-code'));
     expect(text(path)).toContain('init hook claude-code');
     expect(undoAll(home).map(({ result }) => result)).toEqual(['restored']);
     expect(text(path)).toBe(original);
@@ -685,7 +666,7 @@ describe('a write that fails after the ledger entry', () => {
 describe('a set-up stopped between the ledger and the file', () => {
   /** As a kill just before the last rename leaves it: the ledger knows the write, the file has the one before. */
   const stopped = (home: string, path: string) => {
-    clients['claude-code'].installHook(home, sessionEnd('claude-code'));
+    clients['claude-code'].installCaptureHooks(home, captureHook('claude-code'));
     const landed = readFileSync(path);
     clients['claude-code'].installContextHooks?.(home, contextHooks('claude-code'));
     expect(readFileSync(path).equals(landed)).toBe(false);
@@ -701,7 +682,10 @@ describe('a set-up stopped between the ledger and the file', () => {
       useLedger(home);
       stopped(home, path);
       if (again) {
-        clients['claude-code'].installHook(home, sessionEnd('claude-code', '--share-captures'));
+        clients['claude-code'].installCaptureHooks(
+          home,
+          captureHook('claude-code', '--share-captures'),
+        );
         clients['claude-code'].installContextHooks?.(home, contextHooks('claude-code'));
       }
       expect(undoAll(home), `again: ${again}`).toEqual([
@@ -810,7 +794,7 @@ describe('without useLedger', () => {
     const path = join(home, '.claude/settings.json');
     const original = '{ "theme": "dark" }';
     put(path, original);
-    fresh.clients['claude-code'].installHook(home, sessionEnd('claude-code'));
+    fresh.clients['claude-code'].installCaptureHooks(home, captureHook('claude-code'));
     expect(text(`${path}.onebrain-backup`)).toBe(original);
     expect(text(path)).toContain('init hook claude-code');
     expect(existsSync(ledgerFile(home))).toBe(false);

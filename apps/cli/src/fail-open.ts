@@ -15,7 +15,7 @@ export const CONTEXT_BUDGET_MS = 3_000;
 export const NOTED_BRIEF_MS = 700;
 
 /**
- * The CLI's entry, which the hooks `onebrain init` writes and the background jobs start:
+ * The CLI's entry, which the hooks `onebrain connect` writes and the background jobs start:
  * src/index.ts where Node runs the sources, dist/index.js in the npm package, whose build turns
  * each .ts file into a .js one.
  */
@@ -24,9 +24,8 @@ export const CLI = fileURLToPath(
 );
 
 /**
- * Starts `onebrain whoami` in a process of its own, the way the hooks start the CLI, and does not
- * wait: it refreshes the sign-in under the shared lock with its own 20 s budget, and the next
- * prompt reads the new token from the store. Tests replace `start`.
+ * Starts `onebrain whoami` detached to refresh the sign-in under the lock; the next prompt reads
+ * it.
  */
 export const refresher = {
   start: (): void => {
@@ -43,16 +42,10 @@ export const refresher = {
 type ClientOptions = { needWorkspace?: boolean; notedMs?: number };
 
 /**
- * Runs `work` and prints what it answers, or nothing: on any error, and when the budget runs out.
- * Every request goes through one fetch that is aborted then, and a keychain read is killed then,
- * so no open request or helper keeps the process alive. Always answers 0: a slow or down One
- * Brain never blocks a session or a prompt (a prompt hook that exits 2 blocks the prompt in Claude
- * Code). Nothing goes to stderr: a hook's stderr can
- * reach the person, and an error message could hold what the server said. The sign-in is never
- * refreshed here: the shared refresh lock can be held for 15 s and a timer cannot stop that wait,
- * and an abort could cut a token exchange off after the issuer rotated the refresh token. A login
- * that needs a refresh starts one refresher instead. A client made with `notedMs` gives up sooner: when a
- * request of it had that long from a server that is noted to give starts no answer (start-late.ts).
+ * Runs `work` and prints its answer, or nothing on error or timeout; always 0, nothing on stderr (a
+ * slow One Brain must not block a prompt, and errors may quote the server). Never refreshes the
+ * sign-in (the lock can hold 15 s, and an abort could lose a rotated token): it starts a refresher.
+ * `notedMs`: gives up sooner on a server noted to not answer starts (start-late.ts).
  */
 export async function failOpen(
   io: Io,

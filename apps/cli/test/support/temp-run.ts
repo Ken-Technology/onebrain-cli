@@ -1,9 +1,8 @@
 // A global setup of the root vitest.config.ts, with temp.ts beside it. Once a run, before any test
 // file: the run's temp folder, `onebrain-cli-test-*` in the real one, which holds the temp folder
 // of each CLI test file. A file removes its own when its tests are over, but vitest runs no
-// afterAll for a file whose tests are all skipped (on Windows, sync-cli.test.ts and
-// export-ken-brain.test.ts), so the run's folder goes when the run ends, and the run fails when it
-// cannot be removed.
+// afterAll for a file whose tests are all skipped (on Windows, the files that skip there), so the
+// run's folder goes when the run ends, and the run fails when it cannot be removed.
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

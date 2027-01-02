@@ -113,10 +113,10 @@ describe('findFolders', () => {
       '.cursor/',
       '.gemini/',
     );
-    const mcp = { name: 'onebrain', url: 'https://example.test/mcp', keyEnv: null } as const;
+    const mcp = { name: 'onebrain' as const, command: '/usr/bin/node', args: ['mcp'] };
     const written = findFolders(home, {}).map(({ client, env }) => [
-      clients[client].registerMcp(home, mcp, env),
-      clients[client].installHook(home, `x init hook ${client}`, env),
+      clients[client].registerStdioMcp(home, mcp, env),
+      clients[client].installCaptureHooks(home, `x init hook ${client}`, env),
     ]);
     expect(written.map((files) => files.map((file) => relative(home, file ?? '')))).toEqual(
       [
@@ -137,7 +137,7 @@ describe('findFolders', () => {
       ['codex', '.codex', '.codex-b', 'sessions/'],
     ] as const) {
       const home = make(scratch('home'), `${first}/`, `${second}/${marker}`);
-      const file = clients[client].installHook(home, `x init hook ${client}`, {}) ?? '';
+      const file = clients[client].installCaptureHooks(home, `x init hook ${client}`, {}) ?? '';
       expect(owners(home)).toEqual([first, second]);
       symlinkSync(file, join(home, second, basename(file)));
       expect(names(home)).toEqual([first, second]);
@@ -237,10 +237,10 @@ describe('findFolders', () => {
 
   it('writes the MCP server where Claude Code reads it when CLAUDE_CONFIG_DIR is ~/.claude', () => {
     const home = make(scratch('home'), '.claude/');
-    const mcp = { name: 'onebrain', url: 'https://example.test/mcp', keyEnv: null } as const;
+    const mcp = { name: 'onebrain' as const, command: '/usr/bin/node', args: ['mcp'] };
     const file = (env: Record<string, string>) =>
       findFolders(home, env).map((found) =>
-        relative(home, clients[found.client].registerMcp(home, mcp, found.env)),
+        relative(home, clients[found.client].registerStdioMcp(home, mcp, found.env)),
       );
     expect(file({})).toEqual(['.claude.json']);
     expect(file({ CLAUDE_CONFIG_DIR: join(home, '.claude') })).toEqual([

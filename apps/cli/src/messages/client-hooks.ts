@@ -10,15 +10,13 @@ import { holdsPerson, showMail } from './show.ts';
 import { STATE, wake, wordsIn } from './wake.ts';
 
 /**
- * The message hooks of Codex, Cursor and Gemini CLI (DEV-33728). Unlike Claude Code they do not
- * tell `onebrain mcp` whose session it is in. So the first prompt of a session notes in its mail
- * folder which process it belongs to, and the bridge takes the folders that name its own parent
- * (own-sessions.ts):
+ * The message hooks of Codex, Cursor and Gemini CLI (DEV-33728). They do not tell `onebrain mcp`
+ * whose session it is in, so a session's first prompt notes its process in its mail folder, and the
+ * bridge takes the folders that name its parent (own-sessions.ts):
  *
- *   owner   five lines: the client's process id, ONEBRAIN_PARENT, the session of Claude Code around
- *           the client with the process id of that Claude Code, the folder the client works in, and
- *           what kind of process it is (kindOf)
- *   sub.*   one for each sub-agent of Gemini CLI that is at work
+ * - owner: five lines: client pid, ONEBRAIN_PARENT, the surrounding Claude Code session with its pid,
+ *   the client's folder, and the process kind (kindOf)
+ * - sub.*: one for each Gemini CLI sub-agent at work
  */
 export const OWNER = 'owner';
 
@@ -51,10 +49,9 @@ const whole = { more: { additionalContextLimit: 0 } };
 /** The window of Gemini CLI shows the name of a hook that runs, and without one the whole command. */
 const named = { more: { name: 'One Brain messages' } };
 /**
- * What stands in front of the messages at the end of a turn in Codex: it gives its model what a stop
- * hook says as a message of the user, and has no other way. It escapes < and > there. The tags stay,
- * since in a message nobody can write one that looks the same, and the server finds a person's words
- * by them when it learns from the session. Those are the user's, though typed somewhere else.
+ * In front of the messages at the end of a turn in Codex, which gives its model what a stop hook says
+ * as a user message and escapes < and >. The tags stay, as no message can write one that looks the
+ * same and the server finds a person's words by them: those are still the user's.
  */
 const notTyped = (text: string): string => {
   const [here, theirs] = holdsPerson(text)
@@ -68,14 +65,10 @@ const notTyped = (text: string): string => {
 };
 
 /**
- * Our hooks by client. None of Cursor's runs before a tool: with one there, Cursor refuses a file as
- * the argument of any MCP server's tool. Its prompts show nothing: `cursor-agent` takes context there
- * (2026.10.22), but of the editor nobody knows, and what it drops would be lost. `cursor-agent -p`
- * has no hook for prompts: `start` does that part there.
- *
- * After a tool call that failed Cursor runs another hook, `failed`, also for a command that ended with
- * another code than 0. Gemini CLI runs the same one as after any call. So does Codex for a command,
- * but for a failed call of an MCP server or a patch it could not apply it runs none (0.180.0).
+ * Hooks by client. None of Cursor's runs before a tool (it would refuse a file as any MCP tool's
+ * argument) or shows at its prompts (maybe dropped); `cursor-agent -p` has no prompt hook, so `start`
+ * does that part. Cursor runs `failed` after a failed call, Gemini CLI the same hook as usual, Codex none for a failed MCP
+ * call or patch (0.180.0).
  */
 const HOOKS: Record<OtherClient, Record<string, Hook>> = {
   codex: {
@@ -129,11 +122,8 @@ const HOOKS: Record<OtherClient, Record<string, Hook>> = {
 const ID = { codex: 'session_id', cursor: 'conversation_id', gemini: 'session_id' } as const;
 
 /**
- * The message hooks of a client, for its adapter. Each is sh, and starts Node only when there is
- * something to do: beside its shell it costs one `dd`, which reads the session's id from the start
- * of the input. Not `head`: on macOS that reads on, and `cat` would miss those bytes. A client runs
- * a hook in the person's own shell, which may be zsh or fish: `exec` puts ours in its place, so
- * that the client stays the parent process.
+ * sh, starting Node only with something to do; beyond its shell each costs one `dd` (not `head`,
+ * which on macOS reads on). A client may run a hook in zsh or fish: `exec` keeps the client parent.
  */
 export function clientHooks(client: OtherClient, node: string, cli: string): ClientHook[] {
   // Gemini CLI has the id in the environment.
@@ -189,10 +179,9 @@ const SERVER = {
 } satisfies Record<OtherClient, string[]>;
 
 /**
- * What kind of process a client is: `many` has many sessions at once, as an editor and the background
- * server of Codex do, `headless` ends with its first turn, and `one` has the session the person is
- * in. A client without a terminal is headless whatever its arguments say. `terminal` is null where
- * the system does not tell.
+ * `many`: many sessions at once (editor, Codex's server). `headless`: ends with its first turn, as
+ * a client without a terminal does. `one`: the person's session. `terminal` is null where the system
+ * does not tell.
  */
 export function kindOf(
   client: OtherClient,
@@ -241,10 +230,7 @@ function argsOf(pid: string): string[] {
 
 type Input = Record<string, unknown>;
 
-/**
- * Notes whose session it is, when that is new: the folder, the task, the state and last the owner.
- * `only`: when it is of that kind.
- */
+/** Notes whose session it is, when new: folder, task, state, owner last. `only`: of that kind. */
 async function noteOwner(
   client: OtherClient,
   dir: string,

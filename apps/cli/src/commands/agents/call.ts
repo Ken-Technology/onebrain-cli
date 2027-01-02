@@ -93,10 +93,8 @@ export async function within<T>(ms: number, work: (signal: AbortSignal) => Promi
 }
 
 /**
- * Runs what only reads again until the server is back, once it was there (`reached`): somebody who
- * follows a chat for an hour is not thrown out by a deploy. It says so once for each time it is gone.
- * With an `end`, as performance.now() counts, it stops there and throws `late` with the reason. It
- * stops too when `leaving` aborts.
+ * Reruns a read-only call until the server is back, once it was there, saying so once. With `end`,
+ * throws `late` there; stops when `leaving` aborts.
  */
 export function patience(
   io: Io,

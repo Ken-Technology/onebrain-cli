@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   openSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -30,6 +31,7 @@ import { homeVars, testIo } from './helpers.ts';
 const windows = process.platform === 'win32';
 const CLI = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 const PATIENT = fileURLToPath(new URL('./support/patient-hook.ts', import.meta.url));
+const NOTE_ORDER = new URL('./support/note-order.ts', import.meta.url).href;
 const HOOK = JSON.stringify({ prompt: 'When does Acme renew?' });
 const LIMITS = { recall: RECALL_BUDGET_MS, context: CONTEXT_BUDGET_MS };
 type Verb = keyof typeof LIMITS;
@@ -215,6 +217,32 @@ describe('a hook is gone in time, with exit code 0', () => {
 
   it.concurrent.each(signIns)('while stdin stays open, with %s', async (_, how) => {
     await bothEnd(() => ({ ...how(servers.ok), stdin: 'open' }));
+  });
+
+  /** A prompt's recall in a session of a machine that has sent nothing: it has to note where that starts. */
+  async function noteOrder(url: string, more: Pick<How, 'patient'> & { ends?: boolean }) {
+    const home = newHome();
+    const log = join(home, 'order');
+    const prompt = JSON.stringify({
+      prompt: 'When does Acme renew?',
+      session_id: 's1',
+      transcript_path: join(home, 's1.jsonl'),
+    });
+    const order = { NODE_OPTIONS: `--import=${NOTE_ORDER}`, NOTE_ORDER: log };
+    const env = { ...known(url), ...order, NOTE_ENDS: more.ends ? '1' : '' };
+    const { code } = await run('recall', { home, env, prompt, patient: more.patient === true });
+    expect(code).toBe(0);
+    return readFileSync(log, 'utf8').trim().split('\n');
+  }
+
+  // The code for the note took a prompt 80 ms and more on a machine that sends no sessions (DEV-35179).
+  it('asks the server before it notes where the session starts', async () => {
+    expect(await noteOrder(servers.ok, { patient: true })).toEqual(['question', 'note', 'gone']);
+  });
+
+  it('notes it meanwhile when the connection never opens, not after its time is over', async () => {
+    const order = await noteOrder(`https://${servers.mute}`, { ends: true });
+    expect(order).toEqual(['note', 'gone']);
   });
 
   it('still fails open when a 503 asks it to send again in three seconds', async () => {

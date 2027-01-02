@@ -1,0 +1,62 @@
+/* The look of One Brain's own pages, today the admin page: colors, type and sizes. Dark, unless the
+   person picked light: light.css, loaded after this file, holds the values that differ. The server's
+   image has no design system in it, so apps/api/src/admin holds a copy of both files, and
+   apps/api/test/our-server.test.ts keeps the copies equal. */
+:root {
+  color-scheme: dark;
+
+  /* Grounds: the canvas, one step behind it (navigation), one in front (boxes), and a field */
+  --bg: #1e1916;
+  --bg-sunken: #141210;
+  --surface: #2a241f;
+  --field: #1a1613;
+  /* Washes, laid over any ground */
+  --fill: #f2ebe41a;
+  --fill-hover: #f2ebe429;
+  --hover: #f2ebe40f;
+  --marked: #f2ebe40a;
+  /* A line only divides. The edge of a control is line-strong, at least 3 to 1. */
+  --line: #e8dfd417;
+  --line-strong: #7f7c76;
+
+  /* Text. text-muted goes on a ground, never on a fill. */
+  --text: #f2ebe4;
+  --text-soft: #dfd8cf;
+  --text-muted: #b6aea5;
+
+  --action: #f2ebe4;
+  --action-hover: #dfd8cf;
+  --on-action: #1e1916;
+
+  /* Lichen: done, the open item, the focus ring. Clay: refused, removed. */
+  --accent: #b7c4a0;
+  --accent-soft: #2b3221;
+  --danger: #d08d87;
+  --danger-soft: #301c1a;
+  --danger-hover: #432a27;
+  --focus: #b7c4a0;
+
+  /* Size and line height, for the font shorthand. Nothing is smaller than 13px. */
+  --type-small: 13px / 18px;
+  --type-body: 14px / 21px;
+  --type-lead: 15px / 22px;
+  --type-heading: 16px / 22px;
+  --type-title: 20px / 28px;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --size-control-md: 32px;
+  --size-control-lg: 44px;
+  --size-sidebar: 248px;
+  --size-measure: 600px;
+}

@@ -1,0 +1,3 @@
+ALTER TABLE "agent_messages" ADD COLUMN "refused_why" text;--> statement-breakpoint
+-- NOT VALID: the column is new, so every row there is null and passes it, and a check of the whole table would hold its lock for nothing (migrate-guard.test.ts). New rows are checked from now on.
+ALTER TABLE "agent_messages" ADD CONSTRAINT "agent_messages_refused_why_check" CHECK ("refused_why" in ('covered', 'down', 'gone')) NOT VALID;

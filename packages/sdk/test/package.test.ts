@@ -169,11 +169,11 @@ describe('the npm package', () => {
           default: './dist/redaction/index.js',
         },
       },
-      // No provenance: the release publishes from One Brain's private repository, and npm refuses a
-      // provenance statement from a private repository.
+      // No provenance: npm takes such a statement from a public repository only, and the release runs
+      // in the one this is a copy of.
       publishConfig: { access: 'public' },
       repository: {
-        url: expect.stringContaining('Ken-Technology/onebrain-cli'),
+        url: expect.stringContaining('Ken-Technology/onebrain.git'),
         directory: 'packages/sdk',
       },
       engines: { node: expect.any(String) },

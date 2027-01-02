@@ -6,6 +6,12 @@
  */
 export const clock = { startedAt: -50 };
 
+/**
+ * How long a recall's question is waited for, in ms, before where the session starts is noted beside it
+ * (index.ts). Tests move it.
+ */
+export const noteWait = { ms: 250 };
+
 /** The values of ONEBRAIN_RECALL_WAIT and ONEBRAIN_START_WAIT that leave their rule on: recall-late.ts, start-late.ts. */
 export const BY_RULE = ['', 'auto', '0', 'false', 'no', 'off'];
 
@@ -27,9 +33,8 @@ export function hookInput(raw: string | null): { prompt: string | null; cwd: str
 }
 
 /**
- * What Claude Code writes into a prompt by itself, each block from a line that is only its tag: that a
- * background command or a sub-agent ended, and what a hook that woke the agent said. One without its
- * end was cut, so it goes on to the end of the prompt.
+ * Blocks Claude Code writes into prompts itself (background task ended, hook woke the agent). One
+ * without its end was cut: it goes to the end of the prompt.
  */
 const NOTICES =
   /^[ \t]*<(task-notification|system-reminder)>[ \t]*\r?\n[\s\S]*?(?:<\/\1>|(?![\s\S]))/gm;
@@ -41,10 +46,9 @@ const NOTICES =
 export const typedWords = (prompt: string): string => prompt.replace(NOTICES, '').trim();
 
 /**
- * What a hook prints, by client (the vendors' hook docs, read 23 Nov 2026): Claude Code and Codex
- * add plain stdout to the context; Cursor's sessionStart reads { additional_context } and its
- * prompt hook cannot add context; Gemini CLI reads hookSpecificOutput.additionalContext and wants
- * JSON alone on stdout. No --hook prints plain text. Another client name prints nothing.
+ * By client: Claude Code and Codex add plain stdout; Cursor's sessionStart takes additional_context
+ * (its prompt hook takes none); Gemini CLI wants JSON only. No --hook: plain text. Another
+ * client: nothing.
  */
 export function hookOutput(
   client: string | undefined,
@@ -70,36 +74,19 @@ export function scopeFlags(values: string[] | undefined): string[] {
   return (values ?? []).map((path) => path.replace(/^[\s/]+|[\s/]+$/g, '')).filter(Boolean);
 }
 
-// What the command prints of a memory goes into an agent's context and onto a person's terminal, and
-// anybody in the workspace may have written it. So nothing in it acts there: no control character, no
-// mark that shows text in another order than it is stored in, and no character that shows nowhere and
-// that no language is written with, in which words for the agent alone could ride. The server cleans
-// what its MCP tools answer by the same rule, in a copy of its own (clean.ts there): the two change
-// together.
+// Memory text goes into agents' contexts and terminals and anyone may write it, so control
+// characters, reordering marks and invisible ones go. The server's clean.ts holds the same rule.
 
 /**
- * What goes, but the control characters:
- * - The embeddings, the overrides and the isolates (U+202A to U+202E, U+2066 to U+2069), which turn the
- *   direction of the text after them. The direction marks (U+200E, U+200F, U+061C) stay: Arabic and
- *   Hebrew are spelled with them.
- * - The characters of no width that no language needs: the word joiner and the invisible operators of
- *   mathematics (U+2060 to U+2065), the deprecated format characters (U+206A to U+206F), the byte order
- *   mark inside a text (U+FEFF), the anchors of interlinear notes (U+FFF9 to U+FFFB) and the musical
- *   format characters (U+1D173 to U+1D17A).
- *
- * What stays of those without width, each because a language is written with it: the joiner and the
- * non-joiner (U+200D, U+200C: Persian, Hindi and the other Indic scripts, and emoji joined), the
- * zero-width space (U+200B: Thai, Lao, Khmer and Burmese mark their words with it), the grapheme joiner
- * (U+034F), Mongolian's selectors and vowel separator (U+180B to U+180F) and the variation selectors,
- * which choose the form of an emoji or of a Japanese name. What One Brain learns from a session keeps
- * the same ones.
+ * Removed: bidi embeddings, overrides and isolates (U+202A-202E, U+2066-2069), invisible operators
+ * and deprecated format characters (U+2060-206F), U+FEFF, U+FFF9-FFFB, U+1D173-1D17A. Kept, as
+ * languages and emoji use them: direction marks, ZWJ, ZWNJ, ZWSP, U+034F, Mongolian and variation
+ * selectors.
  */
 const UNSEEN = '\\u202a-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb\\u{1d173}-\\u{1d17a}';
 /**
- * The tag characters (U+E0000 to U+E007F): they show nowhere and spell every ASCII letter, so a memory
- * could carry a whole instruction in them that no person sees. They belong only to a flag: after the
- * black flag (U+1F3F4), the letters and digits of a region, three to six as ISO 3166-2 has them, and the
- * tag that ends them, as in the flags of England, Scotland and Wales. Such a flag is the first group.
+ * Tag characters (U+E0000-E007F) spell invisible ASCII; kept only inside a flag emoji (first
+ * group).
  */
 const FLAG = '(\\u{1f3f4}[\\u{e0030}-\\u{e0039}\\u{e0061}-\\u{e007a}]{3,6}\\u{e007f})';
 const TAGS = '\\u{e0000}-\\u{e007f}';

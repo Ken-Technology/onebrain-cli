@@ -48,7 +48,7 @@ PROSE_WORD = r'^(?:[A-Z]?[a-z]+|[A-Z]+)$'
 EXTRA_ALLOWLISTS = {
     # A LinkedIn client ID (14 characters) or client secret (16) is random letters and digits,
     # and gitleaks reads `,` and `:` as an assignment, so a word of that length after "LinkedIn"
-    # was masked: "cold email, LinkedIn, deliverability and pipeline." (DEV-14302). A value with
+    # was masked: "Hiring on LinkedIn, responsibilities included" (DEV-14302). A value with
     # a digit, or with its letters in mixed case, is still masked.
     'linkedin-client-id': [{'regexes': [PROSE_WORD]}],
     'linkedin-client-secret': [{'regexes': [PROSE_WORD]}],

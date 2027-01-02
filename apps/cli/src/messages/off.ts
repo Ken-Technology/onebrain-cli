@@ -14,12 +14,9 @@ const LOOK_MS = 10_000;
 const ASK_MS = 10_000;
 
 /**
- * Messages went off while these sessions were open (DEV-33603). Their folders are put aside
- * (putAside in mail.ts), their hooks end at the first test and nobody asks the server. Only the next
- * prompt of the person can tell: its hook writes into the file `.<process id of the client>` that
- * stands beside the folders, and then this asks once whether messages are on again.
- *
- * True once they are, with the folders back where the hooks look. False at the signal.
+ * Messages went off while these sessions were open (DEV-33603): folders are aside and nobody asks
+ * the server. A prompt's hook writes `.<client pid>` beside them, and then this asks once whether
+ * messages are on again. True once they are, folders back; false at the signal.
  */
 export async function onAgain(options: {
   client: ClientName;

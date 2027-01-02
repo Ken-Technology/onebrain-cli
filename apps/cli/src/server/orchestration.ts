@@ -21,7 +21,7 @@ import { giveAgents, takeFromAgents } from './agent-files.ts';
 import { serverDir } from './dir.ts';
 import { lastLines, must, type Result, type Run } from './docker.ts';
 import { program } from './program.ts';
-import { folderOf } from './servers.ts';
+import { commandFor, folderOf } from './servers.ts';
 import type { Saved } from './settings.ts';
 import {
   mayPublishPart,
@@ -37,11 +37,10 @@ import {
 import { onTailnet } from './templates.ts';
 import { type Around, addressOf, type Step } from './up.ts';
 
-// The optional orchestration part (`server up --with orchestration`): the board where agents ask and a
-// person answers. It runs beside the server's containers as a systemd unit of this user, and not in a
-// container: it asks the kernel which account opened a connection, which is how it knows Tailscale from
-// any other program, and behind a port that Docker publishes every caller looks the same. It also works
-// with this user's own tmux sessions, ssh keys and agents.
+// The optional orchestration part (`server up --with orchestration`): the board where agents ask and
+// a person answers. A systemd unit of this user, not a container: it tells Tailscale from other
+// programs by the account that opened a connection (Docker's ports hide it), and uses this user's
+// tmux, ssh keys and agents.
 
 /** On this machine. Tailscale hands both addresses on to it. */
 const PORT = 8766;
@@ -56,15 +55,11 @@ const GATE_PORT = 7682;
 const TERMINAL = 8447;
 /** All three, for what looks at the tailnet without it (last-look.ts). */
 export const PART_PORTS = [APP, PAGES, TERMINAL];
-/**
- * How long a command waits for Tailscale when it only looks at what the tailnet serves, in ms: the
- * last look of every command, and `status`. One that gets no answer says so, and ends.
- */
+/** Ms a command that only looks (the last look, `status`) waits for Tailscale. */
 export const LOOK_WAIT = 10_000;
 /**
- * What the tailnet does with one of its addresses, by Tailscale's own word: it leads to the part,
- * `up` would put it there (`free`), `up` would not, in the words that it would say (`held`), or
- * Tailscale did not say.
+ * Tailscale's word on one address: it leads to the part, `up` would put it there (`free`) or not
+ * (`held`, in `up`'s words), or it did not say.
  */
 export type There = 'served' | 'free' | 'unasked' | { held: string };
 /** Why the agents have no command while systemd does not have the port that it sends to. */
@@ -84,14 +79,13 @@ const SHARE_SOCKET = 'onebrain-orchestration-share.socket';
 const TERM = 'onebrain-orchestration-term.service';
 const TERM_SOCKET = 'onebrain-orchestration-term.socket';
 /**
- * In the app's unit: systemd starts the app only while it has the port of the pages itself, and stops
- * it when it has that port no more. The app sends its secret and a person's sign-in to that port,
- * which is any program's once systemd lets go of it.
+ * In the app's unit: it runs only while systemd has the pages' port, as it sends its secret and a
+ * person's sign-in there.
  */
 const BOUND = `BindsTo=${SHARE_SOCKET}\nAfter=${SHARE_SOCKET}\n`;
 /**
- * In the unit of an app that runs without the pages: where it asks for them. No program can have
- * port 0, so the kernel refuses the connection before a byte is sent, as for a server that is stopped.
+ * Where an app without the pages asks for them: port 0, which the kernel refuses before a byte is
+ * sent.
  */
 const NOBODY = `Environment="PULSE_SHARE_API=http://127.0.0.1:0/_comments/api/"\n`;
 /** The app's unit as one that asks nobody for the pages, and that runs without their socket. */
@@ -113,8 +107,8 @@ const RUNS = [COLLECT, COPY];
 /** In the folder of code that answered: the units it ran from, for an update that has to go back. */
 const KEPT_FILE = 'units.json';
 /**
- * The file with a company's people, teams and repositories, which is theirs to edit. The app does not
- * start when the file it is told of is missing, so the first run makes one that names nobody yet.
+ * The company's people, teams and repositories, theirs to edit. The app does not start without it,
+ * so the first run makes one.
  */
 const SETTINGS = {
   variable: 'PULSE_SETTINGS',
@@ -129,12 +123,10 @@ share = "http://127.0.0.1:${SHARE_PORT}/share/"
 };
 
 /**
- * Its keys to the memory: `PULSE_BRAIN_KEYS`. The app reads the file at each save. Each server of this
- * machine has a file of its own, so that a run writes and deletes the keys of its own server alone:
- * for the server in the folder that `--dir` leaves out it is this file, and for one in another folder
- * `brain-keys-<16 hex digits of the SHA-256 of that folder's path>.json` beside it. The unit names the
- * file of the server that it runs beside. `dir`: where the files of the server are, which after a
- * restore is a folder in the server's own.
+ * The part's keys to the memory (`PULSE_BRAIN_KEYS`), read by the app at each save. Each server
+ * folder has its own file, so a run writes and deletes its own alone: this name for the default
+ * folder, else `brain-keys-<16 hex of the folder path's SHA-256>.json` beside it. `dir`: the
+ * server's files, after a restore a folder inside it.
  */
 const KEYS_FILE = 'brain-keys.json';
 function keysFileOf(home: string, folder: string, dir: string | undefined): string {
@@ -143,25 +135,19 @@ function keysFileOf(home: string, folder: string, dir: string | undefined): stri
   const tag = createHash('sha256').update(server).digest('hex').slice(0, 16);
   return join(folder, `brain-keys-${tag}.json`);
 }
-/**
- * A key as One Brain makes it: its id of 12 letters and digits, which is no secret, stands before the
- * secret of 32.
- */
+/** A key: its 12-character id, no secret, before the secret of 32. */
 const KEY = /^ob_([0-9A-Za-z]{12})_[0-9A-Za-z]{32}$/;
 
 /**
- * Runs the script orchestration-setup.ts of the server image, as an admin of the team. Its standard
- * output has the keys, so it comes back as it is and is never shown: not through `must`, which
- * prints what a command that failed said there.
+ * Runs orchestration-setup.ts of the server image as a team admin. Its stdout has the keys: never
+ * shown, so not through `must`.
  */
 export type Setup = (...args: string[]) => Promise<Result>;
 
 /**
- * The ids of the keys in the file, when they are for this team. Nothing else of a key leaves it. Only
- * a file as `remember` puts it there counts: this user's own, which nobody else reads, and no link,
- * whoever owns what that leads to. Asked of the file that is open, so it is the one that is read.
- * Opened without a wait: a named pipe there would hold the open until somebody writes to it, and the
- * command with it. What is no file has no keys, as a link has none.
+ * The file's key ids for this team, nothing else of a key. Only a file as `remember` writes it
+ * counts: this user's own, private, no link. Checked on the open file, opened without waiting (a
+ * named pipe would hang the command).
  */
 function keyIds(file: string, workspace: string): string[] {
   let open: number | null = null;
@@ -184,14 +170,14 @@ function keyIds(file: string, workspace: string): string[] {
 
 type Keys = { workspace: string; keys: { linear: string; pages: string } };
 /**
- * What the script may answer: to a call for the keys, and to the one that ends them. `took`: the
- * empty folders of the memory that it took as the part's own, which a person has to hear of.
+ * What the script may answer. `took`: empty memory folders it took as the part's own, which a person
+ * hears of.
  */
 type Answer = (({ made: false } | ({ made: true } & Keys)) & { took: string[] }) | Ended;
 type Ended = { made: false; left: number };
 const FOLDERS = ['linear', 'pages'];
 
-const isObject = (one: unknown): one is Record<string, unknown> =>
+export const isObject = (one: unknown): one is Record<string, unknown> =>
   typeof one === 'object' && one !== null && !Array.isArray(one);
 /** A line of the script's output as an object, when it is one. Never its text. */
 function objectOf(line: string): Record<string, unknown> | null {
@@ -233,8 +219,8 @@ function answerIn(all: Record<string, unknown>, workspace: string, off: boolean)
 /** How the script ends when the person it was asked as is no admin of the team any more. */
 export const NO_ADMIN = 3;
 /**
- * Who the script named as the team's admin of today, asked with `--admin`: their id, which the next
- * call is asked as, and their email, which is said. Null for anything else.
+ * The team's admin as the script named them (`--admin`): id for the next call, email to show. Else
+ * null.
  */
 export function adminIn(stdout: string): { admin: string; email: string } | null {
   const one = objectOf(stdout.trimEnd().split('\n').at(-1) ?? '');
@@ -246,10 +232,9 @@ export function adminIn(stdout: string): { admin: string; email: string } | null
 }
 
 /**
- * What the script answered. Of one that failed only its standard error is told, which has no key. Its
- * answer is the last line of its standard output, the one line there that says `made`, and has the
- * fields that the script prints, each in its shape: of anything else nothing is taken, and nothing of
- * it is shown. A line of the server's log may stand before it, as after a wait for the database.
+ * The script's answer: the last stdout line, the one that says `made`, in its exact shape, else
+ * nothing of it is taken or shown (a log line may come before). Of a failed run only stderr is told,
+ * which has no key.
  */
 async function answerOf(setup: Setup, workspace: string, ...args: string[]): Promise<Answer> {
   const { code, stdout, stderr } = await setup(...args);
@@ -277,8 +262,8 @@ def taken(port):
 print(json.dumps({"fits": sys.version_info >= (3, 12), "taken": [port for port in map(int, sys.argv[1:]) if taken(port)], "root": os.getuid() == 0, "python": sys.executable, "ttyd": shutil.which("ttyd")}))`;
 
 /**
- * Ends well when the process has the port at 127.0.0.1, by the kernel's word. An answer there says less:
- * while its own start fails again and again, any program of this machine can take the port and answer.
+ * Ends well when the process has the port at 127.0.0.1, by the kernel's word: an answer there proves
+ * less, as any program can answer while its own start fails.
  */
 export const HOLDS = `import os, socket, sys
 port, pid = int(sys.argv[1]), sys.argv[2]
@@ -294,13 +279,10 @@ files = "/proc/%s/fd/" % pid
 sys.exit(not any(leads(files + one) in listens for one in os.listdir(files)))`;
 
 /**
- * Starts the terminal's gate, the program in the first argument, at the port that systemd has and hands
- * over. The gate takes a port itself, which would be anyone's each time it starts again. It goes on only
- * with the one socket that systemd handed to this very process, and only when that is what the gate
- * asks for: a socket that listens at the gate's own address, which only a TCP socket does there, as
- * the server of the pages has it (orchestration/share/server.py). Started any other way, descriptor 3
- * is whatever stands there: a file, a socket of another kind or at another address. The variables go
- * first, so that `ttyd`, which the gate starts after it has its port, does not read them as its own.
+ * Starts the terminal gate (argument 1) on systemd's socket, as a port of its own would be anyone's
+ * at each restart. Only with the one socket systemd handed this process, and only a TCP socket at
+ * the gate's own address (orchestration/share/server.py): started otherwise, descriptor 3 is
+ * anything. The variables go first, so `ttyd` does not read them.
  */
 export const GATE = `import os, runpy, socket, socketserver, sys
 pid, count, _ = (os.environ.pop(name, None) for name in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"))
@@ -323,9 +305,8 @@ del sys.argv[0]
 runpy.run_path(sys.argv[0], run_name="__main__")`;
 
 /**
- * Has the address in that file follow this machine's name on the tailnet, as the units do: the one
- * that a run put there under the name `was`. The rest of the file is its owner's, and so is an address
- * of the part under any other name: those are answered, for the person to change.
+ * Moves the address a run wrote under `was` to this machine's new tailnet name, as the units do. The
+ * rest is the owner's; addresses of the part under other names are answered, for the person.
  */
 function follow(file: string, was: string | null, at: string): string[] {
   const text = readFileSync(file, 'utf8');
@@ -352,8 +333,7 @@ function read<T extends object>({ code, stdout }: Result): T | null {
 }
 
 /**
- * Where it runs: this machine's name on the tailnet, the Python that starts it, and `ttyd` where the
- * web terminal can run too.
+ * This machine's tailnet name, the Python that starts it, and `ttyd` where the web terminal can run.
  */
 export type Place = { at: string; python: string; ttyd: string | null };
 type Units = Record<string, string>;
@@ -363,18 +343,16 @@ export const orchestrationImage = ({ version, orchestration }: Saved) =>
 export const orchestrationAddress = (at: string) => `https://${at}:${APP}`;
 
 /**
- * A machine's full name as DNS has it: letters, digits and hyphens between dots. Tailscale gives no
- * other. The name goes into the units, into the settings of the part and into what Tailscale is told,
- * where a line's end, a quote, a `%` or a `$` would say something else than a name.
+ * A full DNS name, as Tailscale gives. It goes into units, settings and Tailscale's commands, where
+ * a line end, quote, `%` or `$` would mean something else.
  */
 const DNS_NAME =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
 /**
- * Whether it is one. What a hand wrote into the settings of a server as the part's name may be none.
- * Nor is a name whose last part is a number, as four numbers between dots are: an address reads it
- * as one of the internet's. Nor one that no address can have, as `xn--` before what is no encoding
- * of a name: the API refuses the file that names it. So an address has to take it, and give it back.
+ * Whether it is a name; a hand-written one may not be: also one ending in a number (read as an IP
+ * address) or an invalid `xn--` label, which the API refuses. So an address must take it and give it
+ * back.
  */
 export function isName(at: string): boolean {
   if (!DNS_NAME.test(at) || /(^|\.)(\d+|0x[0-9a-f]*)$/i.test(at)) return false;
@@ -390,8 +368,15 @@ const quoted = (text: string) =>
 const argument = (text: string) => quoted(text).replaceAll('$', () => '$$');
 
 /**
- * The units, by file name. `code` is the folder of its code, `folder` the one of all it keeps, and
- * `keys` the file with the keys of the server it runs beside.
+ * In board code that signs people in itself. Such a board reads a unit naming no way in as tailnet
+ * plus each configured sign-in; an older one as tailnet and Cloudflare Access, and then no longer
+ * serves agents' pages on the tailnet. So the unit names the tailnet for that one.
+ */
+const OWN_SIGN_IN = 'pulse/signin.py';
+
+/**
+ * Units by file name. `code`: its code folder; `folder`: all it keeps; `keys`: the key file of the
+ * server it runs beside.
  */
 export function renderUnits(
   saved: Saved,
@@ -407,7 +392,7 @@ export function renderUnits(
     PULSE_BRAIN_URL: addressOf(saved),
     PULSE_BRAIN_KEYS: keys,
     [SETTINGS.variable]: join(folder, SETTINGS.file),
-    PULSE_SIGN_IN: 'tailscale',
+    ...(existsSync(join(code, OWN_SIGN_IN)) ? {} : { PULSE_SIGN_IN: 'tailscale' }),
     PULSE_LOGINS: owner,
     PULSE_TAILNET_LOGINS: owner,
     PULSE_ORIGINS: orchestrationAddress(at),
@@ -559,11 +544,9 @@ WantedBy=default.target
 }
 
 /**
- * `folders`: the folders of the servers here whose commands may have put it on the tailnet. What they
- * told Tailscale is written down there (tailnet.ts), and the first is the server it runs beside now.
- * `published`: where the settings of that server say that this machine had it on the tailnet. `left`
- * hears of what stays as it is and a person has to know: on the tailnet, where it may be its own, and
- * in its settings, which are theirs. And of a folder of the memory that it took for its own.
+ * `folders`: server folders whose commands may have published it (tailnet.ts), the current one
+ * first. `published`: where that server's settings say it was. `left` hears what stays and a person
+ * must know: on the tailnet, in the owner's settings, and a memory folder taken as its own.
  */
 export function orchestration(
   run: Run,
@@ -587,9 +570,8 @@ export function orchestration(
   /** Whether systemd has its port for it, also while the app itself does not run. */
   const kept = async (socket = SOCKET) => (await state(socket)) === 'active';
   /**
-   * The same for one of its addresses on the tailnet, by its port there: the terminal's goes by the
-   * terminal's socket, the board's by its own. The pages come through the board from their server, so
-   * their address needs both of those.
+   * The same for one address, by tailnet port: the terminal's goes by its socket; the pages go
+   * through the board, so need both.
    */
   const keeps = async (port: number) =>
     port === TERMINAL
@@ -626,18 +608,15 @@ export function orchestration(
     return (await python3('-c', HOLDS, String(PORT), pid)).code === 0;
   }
   const answers = async () => (await holds()) && (await around.answers(`${HERE}/`));
-  /**
-   * Whether the app shows the pages: its unit is bound to their socket, systemd has that socket, and
-   * their server runs.
-   */
+  /** Whether the app shows the pages: bound to their socket, systemd has it, their server runs. */
   async function shows(): Promise<boolean> {
     if (!isHere() || !readFileSync(join(units, UNIT), 'utf8').includes(BOUND)) return false;
     return (await kept(SHARE_SOCKET)) && (await state(SHARE)) === 'active';
   }
 
   /**
-   * Takes its addresses off the tailnet, where they would lead to whatever takes its port next. Answers
-   * the ones it took off.
+   * Takes its addresses off the tailnet, where they would lead to whatever takes the port next;
+   * returns those.
    */
   async function leave(all = [its(), itsTerminal()]): Promise<string[]> {
     const off: string[] = [];
@@ -653,9 +632,8 @@ export function orchestration(
   const terminalIsUp = async () => (await kept(TERM_SOCKET)) && (await state(TERM)) === 'active';
   const terminalRuns = async () => started && (await terminalIsUp());
   /**
-   * For `status`, under the line of a board that runs: the pages and the web terminal, where their
-   * units are on this machine. Whether each runs, its port on the tailnet, and what says why it does
-   * not run.
+   * For `status`: the pages and web terminal that have units here, whether each runs, its tailnet
+   * port, and why not.
    */
   const beside = async () => {
     const line = (name: string, runs: boolean, port: number, why: string) => ({
@@ -672,11 +650,9 @@ export function orchestration(
     ];
   };
   /**
-   * For `status`: what the tailnet does with each of its addresses under the name `at`, by the port
-   * there. Tailscale says it, and not what a run wrote down: a hand may have put an address there, or
-   * taken one off, and the note of it may be gone. Asked once for all of them, when the first is
-   * asked for, and read as every command reads it (tailnet.ts). An address that leads to the part's
-   * port of this machine is served, whoever put it there. Without a port: the board's own address.
+   * For `status`: what Tailscale (not our notes, which a hand may have outdated) does with each
+   * address under `at`, asked once for all. Leading to the part's port counts as served. No port:
+   * the board's.
    */
   function tailnetSays(at: string): (port?: number) => Promise<There> {
     const quick = program('tailscale', io.env, LOOK_WAIT);
@@ -719,9 +695,8 @@ export function orchestration(
     };
   }
   /**
-   * Has the tailnet lead to it, last of all: only while it has its port itself and answers there. The
-   * address of the pages only while it shows them, and the terminal's only while that runs: neither
-   * keeps the board from the tailnet.
+   * Publishes, last of all: only while it has its port and answers; pages only while shown, terminal
+   * only while running, neither holding the board back.
    */
   async function arrive(at: string): Promise<void> {
     if (!(await answers())) throw new CliError('It does not answer any more.');
@@ -739,8 +714,8 @@ export function orchestration(
     if (mayBeThere(itsTerminal()) && !(await kept(TERM_SOCKET))) await leave([itsTerminal()]);
   }
   /**
-   * Where its addresses stand after a failure, for a person. `off` ends the line of one that is off.
-   * What is not `well` leaves the tailnet first.
+   * Where its addresses stand after a failure. `off` ends the line of one that is off. What is not
+   * well leaves the tailnet first.
    */
   async function where(off: string, isWell = holds): Promise<string> {
     let said = '';
@@ -781,9 +756,8 @@ export function orchestration(
     return user('daemon-reload');
   }
   /**
-   * Starts the server of the pages, before the app, so that the app finds them. The app may ask it
-   * only while systemd has its port: else the app's unit is written again as one that asks nobody,
-   * and the app starts without the pages. What `shows` then answers, `start` says.
+   * Starts the pages' server before the app. The app may ask it only while systemd has the port,
+   * else its unit is rewritten to ask nobody; `shows` then says so.
    */
   async function pages(files: Units): Promise<void> {
     if (!(SHARE_SOCKET in files)) return;
@@ -794,14 +768,14 @@ export function orchestration(
   }
 
   /**
-   * Whether the server would have a port of this machine that the part has: Caddy has the server's
-   * there on a tailnet, and the API itself on a machine alone.
+   * Whether the server would take a port of this machine that the part has (Caddy's on a tailnet,
+   * the API's alone).
    */
   const takesPort = ({ domain, port }: Saved) =>
     [PORT, SHARE_PORT, GATE_PORT].includes(port) && (domain === null || onTailnet(domain));
   /**
-   * Throws when the server would take such a port. Then neither of the two can run. `forgotten`: the
-   * settings of the server do not name the part, and it is on this machine all the same.
+   * Throws when the server would take such a port, as neither could run. `forgotten`: settings do
+   * not name the part, but it is here.
    */
   function mustBeApart(saved: Saved, forgotten = false): void {
     if (takesPort(saved)) {
@@ -897,8 +871,8 @@ export function orchestration(
   }
 
   /**
-   * Starts what the units say. Null once it answers, else what systemd said to it, if anything. The
-   * first start of a version may change its database before it answers: it has as long as the API.
+   * Starts the units; null once it answers, else what systemd said. A new version may migrate its
+   * database first, so it has as long as the API.
    */
   async function restart(files: Units): Promise<string | null> {
     await pages(files);
@@ -917,11 +891,9 @@ export function orchestration(
   }
 
   /**
-   * Takes the agents' command and its guide away for now (agent-files.ts): the command sends what
-   * agents write to the port of the pages, and shows them what answers there as a person's words. So
-   * they have it only while systemd has that port, and a later run gives both back. One line says so:
-   * `why` the port is not systemd's, and `back`, what gives them back. Where nothing of the part's was
-   * there, nothing is taken and nothing said: false.
+   * Takes the agents' command and guide away for now (agent-files.ts), as it talks to the pages'
+   * port and is safe only while systemd has it. Says why and what gives them back; false when there
+   * was nothing.
    */
   function takeAgents(why: string, back: string): boolean {
     const stay: string[] = [];
@@ -934,8 +906,8 @@ export function orchestration(
     return true;
   }
   /**
-   * The same in a run that finds the port lost. That run gives them neither, so it says so also where
-   * there was nothing to take. `next`: the run that gives them both, as the start of a sentence.
+   * The same for a run that finds the port lost: it says so also with nothing to take. `next`: the
+   * run that gives both back.
    */
   function giveNone(next: string): void {
     const why = `systemd does not have port ${SHARE_PORT} of this machine`;
@@ -1028,9 +1000,10 @@ export function orchestration(
         `The web terminal does not run, and is not on your tailnet. This says why: ${WHY_NO_TERMINAL}`,
       );
     }
-    // Only while systemd has the port of the pages: the command sends what agents write to that port,
-    // and shows them what answers there as a person's words. A run that finds the port lost takes the
-    // command and its guide away, also where an earlier run gave them, and says so in one line.
+    /**
+     * Only while systemd has the pages' port: the command sends what agents write there. A run that
+     * finds it lost takes the command and guide away and says so.
+     */
     if (await kept(SHARE_SOCKET)) giveAgents(io.home, place.python, code, (line) => left?.(line));
     else giveNone('Once systemd has the port again, run this again: it');
     for (const one of readdirSync(codes)) {
@@ -1042,16 +1015,15 @@ export function orchestration(
   }
 
   /**
-   * Takes it off the tailnet and then stops it, also for the next start of the machine. When Tailscale
-   * refuses it runs on: a person who opens its address then still comes to it, and to no other program.
-   * Answers whether it was here, and the addresses it took off. The agents' command goes first, for
-   * now: systemd lets go of the port that it sends to. `forGood`: the caller takes the part off this
-   * machine, so only what could not be taken away is said, and nothing of a run that gives it back.
+   * Off the tailnet, then stopped, also for the next boot; if Tailscale refuses it keeps running, so
+   * its address leads to nothing else. Returns whether it was here and what it took off. The agents'
+   * command goes first. `forGood`: say only what could not be removed.
    */
   async function stop(forGood = false): Promise<{ here: boolean; off: string[] }> {
     const off = await leave();
     if (!isHere()) return { here: false, off };
-    if (forGood) takeFromAgents(io.home, (line) => left?.(line), true);
+    let took = false; // for good, which no line says while all goes well
+    if (forGood) took = takeFromAgents(io.home, (line) => left?.(line), true);
     else {
       takeAgents(
         `systemd lets go of port ${SHARE_PORT} of this machine as the part stops`,
@@ -1059,15 +1031,25 @@ export function orchestration(
       );
     }
     halted = 'partly';
-    await must(user('disable', '--now', ...here(STARTS)));
-    await must(user('stop', ...here(RUNS))); // a timer started them, and does not stop them
+    try {
+      await must(user('disable', '--now', ...here(STARTS)));
+      await must(user('stop', ...here(RUNS))); // a timer started them, and does not stop them
+    } catch (error) {
+      if (took) {
+        // `--with`: where the settings of the server do not name the part, `up` alone does not start it.
+        const up = commandFor('up', dirs()[0] as string, io.home);
+        left?.(
+          `Your agents have no command share-comments and no guide to it from this part now: this run took them away first, and then could not take the part off, so the part is still on this machine. This gives them back: ${up} --with orchestration (and this takes the part off: ${up} --without orchestration)`,
+        );
+      }
+      throw error;
+    }
     halted = 'yes';
     return { here: true, off };
   }
   /**
-   * For a person, after a run that stopped it and then could not go on: how its units stand, and
-   * `again`, the command that has it run. Nothing when this run did not get to them. Where its addresses
-   * stand, `where` says. No such run may say that nothing was changed.
+   * After a run that stopped it and could not go on: how its units stand and `again`, the command
+   * that runs it (`where` says the addresses). Never claim nothing changed.
    */
   const stoppedBy = (again: string): string => {
     if (halted === 'no') return '';
@@ -1099,8 +1081,8 @@ export function orchestration(
   const hasKeys = () => existsSync(keysFile());
 
   /**
-   * Its folders, its agent and its keys in the memory: what is missing of them. A second run changes
-   * nothing while the keys in the file work. Answers whether this machine had no keys of it before.
+   * Creates whatever folders, agent and keys are missing; idempotent while the keys work. True when
+   * this machine had none.
    */
   async function remember(setup: Setup, { workspace }: Saved): Promise<boolean> {
     const file = keysFile();
@@ -1138,8 +1120,8 @@ export function orchestration(
   }
 
   /**
-   * Ends its keys, and then deletes the file. Its agent, its folders and what it saved stay. Answers
-   * how many keys of its agent still work: the ones that a person made, which no run ends.
+   * Ends its keys and deletes the file; agent, folders and data stay. Returns how many hand-made
+   * keys of its agent still work.
    */
   async function forget(setup: Setup, { workspace }: Saved): Promise<number> {
     const answer = await answerOf(setup, workspace, '--off');

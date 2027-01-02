@@ -1,0 +1,524 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1794580384485,
+      "tag": "0000_roles_and_extensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794584520794,
+      "tag": "0001_core_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794616638771,
+      "tag": "0002_embedding_refused",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794675287584,
+      "tag": "0003_loop",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794746507096,
+      "tag": "0004_loop_first_enabled_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794763547649,
+      "tag": "0005_loop_batch_money",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794768769852,
+      "tag": "0006_loop_regroup_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794786341635,
+      "tag": "0007_loop_batch_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794790991517,
+      "tag": "0008_loop_refused_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794971157320,
+      "tag": "0009_web_stage2_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794999996384,
+      "tag": "0010_web_stage3_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795399831276,
+      "tag": "0011_stier_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795412751940,
+      "tag": "0012_stier_skill_deferred",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795457648617,
+      "tag": "0013_stier_wrong_principals",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795619482948,
+      "tag": "0014_stier_dream_resume",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795627645033,
+      "tag": "0015_stier_source_tier",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795648493903,
+      "tag": "0016_stier_person_turn",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795660739433,
+      "tag": "0017_stier_erasure_resends",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795666133650,
+      "tag": "0018_web_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795677317642,
+      "tag": "0019_stier_dream_merge_resume",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795702686835,
+      "tag": "0020_stier_evidence_tier",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795709090674,
+      "tag": "0021_stier_verifier_calibrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795720351291,
+      "tag": "0022_stier_dream_merge_sweep",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795736026660,
+      "tag": "0023_stier_judged_confidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795747475981,
+      "tag": "0024_stier_session_outcomes",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795763064908,
+      "tag": "0025_stier_instruction_scan",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795780947864,
+      "tag": "0026_stier_captured_by_bad_answers",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796209675121,
+      "tag": "0027_unused_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796215346407,
+      "tag": "0028_activity_via_desktop",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796230144242,
+      "tag": "0029_workspace_delete_requested",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796252996970,
+      "tag": "0030_workspace_delete_resends",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796730431556,
+      "tag": "0031_cloud_transcripts",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796796968767,
+      "tag": "0032_cloud_summary_tries",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796817332945,
+      "tag": "0033_memory_counts",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796870625473,
+      "tag": "0034_folder_map",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797034251046,
+      "tag": "0035_workspace_slug_live",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798145097931,
+      "tag": "0036_memory_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798147965921,
+      "tag": "0037_agent_person",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798155808195,
+      "tag": "0038_chunk_access_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798158660782,
+      "tag": "0039_oauth",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798161141937,
+      "tag": "0040_status_times",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798162924582,
+      "tag": "0041_access_job_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798166854447,
+      "tag": "0042_access_rule_replaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798198423073,
+      "tag": "0043_agent_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798253880229,
+      "tag": "0044_access_down",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798253884018,
+      "tag": "0045_access_rule_preview",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798253888577,
+      "tag": "0046_access_rule_distance",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798253892153,
+      "tag": "0047_own_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798258438833,
+      "tag": "0048_capture_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798303128162,
+      "tag": "0049_agent_talks",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798303188162,
+      "tag": "0050_agent_file_branch",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798303248162,
+      "tag": "0051_agent_message_answers",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798303308162,
+      "tag": "0052_agent_brief_shown",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798303368162,
+      "tag": "0053_agent_talk_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798303428162,
+      "tag": "0054_agent_message_refused_why",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798303488162,
+      "tag": "0055_agent_message_by_terminal",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798303548162,
+      "tag": "0056_agent_messages_growth",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798303608162,
+      "tag": "0057_agent_board_looked",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798322875889,
+      "tag": "0058_agent_message_unsure",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798359883875,
+      "tag": "0059_agent_job_written_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798374745004,
+      "tag": "0060_agent_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798425910509,
+      "tag": "0061_board_sign_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798441190870,
+      "tag": "0062_agent_webhooks",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798447482906,
+      "tag": "0063_loop_extraction_cut",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798454652969,
+      "tag": "0064_agent_talks_asked_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798461402124,
+      "tag": "0065_agent_pools",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798614402308,
+      "tag": "0066_agent_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798622732330,
+      "tag": "0067_agent_seen_slot",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798626319797,
+      "tag": "0068_settled_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798641109981,
+      "tag": "0069_agent_talks_that_are_over",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798658551424,
+      "tag": "0070_principal_subjects",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798660520694,
+      "tag": "0071_board_people",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798817599532,
+      "tag": "0072_agent_address_hears",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798830258876,
+      "tag": "0073_github_accounts",
+      "breakpoints": true
+    }
+  ]
+}

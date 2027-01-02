@@ -1,0 +1,593 @@
+/* The admin page. Colors, type and sizes are in tokens.css, which goes out in front of this file, and
+   light.css lays the light ones over them (index.ts). Plain elements carry the style, so a screen
+   needs few classes (page.ts names them). */
+
+/* The server's own fonts: the page asks no other host for one. A browser takes a file only when a
+   text has letters from it. SIL Open Font License 1.1: fonts/OFL-*.txt. */
+@font-face {
+  font-family: "Inter";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/admin/fonts/inter-4.001-cyrillic.woff2") format("woff2");
+  unicode-range: U+0, U+20, U+A0, U+301, U+400-45F, U+490-491, U+4B0-4B1, U+2116;
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/admin/fonts/inter-4.001-latin-ext.woff2") format("woff2");
+  unicode-range:
+    U+0, U+20, U+A0, U+100-130, U+132-148, U+14A-151, U+154-1C3, U+1C5-254, U+256-27B, U+27E-284, U+286-290, U+292-2A4, U+2A6-2BA, U+2BC-2C5, U+2C7-2CC, U+2CE-2D7, U+2DD-301, U+303-304, U+308-309, U+323, U+1D00, U+1D0D, U+1D1B, U+1D43, U+1D47-1D49, U+1D4D, U+1D4F-1D50, U+1D52, U+1D56-1D58, U+1D5B, U+1D62-1D65, U+1D9C, U+1DA0, U+1DBB, U+1DBF, U+1E00-1E9B, U+1E9D-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20AF, U+20B1-20B5, U+20B8-20BA, U+20BC-20BF, U+2113, U+2C7C, U+2C7F, U+A7FF;
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/admin/fonts/inter-4.001-latin.woff2") format("woff2");
+  unicode-range:
+    U+0, U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/admin/fonts/jetbrains-mono-2.211-cyrillic.woff2") format("woff2");
+  unicode-range:
+    U+D, U+20, U+A0, U+301, U+401-40C, U+40E-44F, U+451-45C, U+45E-45F, U+490-491, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/admin/fonts/jetbrains-mono-2.211-latin-ext.woff2") format("woff2");
+  unicode-range:
+    U+D, U+20, U+A0, U+100-130, U+134-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1CE, U+1E6-1E7, U+1EA-1EB, U+1F4-1F5, U+1FC-1FF, U+218-21B, U+232-233, U+237, U+259, U+2B9-2BA, U+2BC, U+2C7, U+2C9, U+2DD, U+2F3, U+2F7, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20AB, U+20AE, U+20BD, U+20BF, U+2113;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/admin/fonts/jetbrains-mono-2.211-latin.woff2") format("woff2");
+  unicode-range:
+    U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  display: grid;
+  grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
+  min-height: 100vh;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--type-body) var(--font-sans);
+  overflow-wrap: anywhere;
+}
+p {
+  max-width: var(--size-measure);
+  margin: 0 0 var(--space-4);
+}
+a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.skip {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+/* The team and the navigation */
+header {
+  padding: var(--space-6) var(--space-4);
+  border-right: 1px solid var(--line);
+  background: var(--bg-sunken);
+}
+header p {
+  margin: 0;
+  padding: 0 var(--space-2);
+}
+header nav {
+  margin-bottom: var(--space-4);
+}
+/* The colors and the way out, side by side */
+header form {
+  display: inline-grid;
+  margin: 0 var(--space-1) 0 0;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.mark {
+  flex: none;
+  width: 24px;
+  height: 18px;
+}
+.team {
+  color: var(--text-soft);
+  font: 400 var(--type-small) var(--font-sans);
+}
+header .team {
+  margin: var(--space-2) 0 var(--space-4);
+}
+nav ul,
+.pick {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+nav a,
+.pick a {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control-md);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-soft);
+  text-decoration: none;
+}
+nav a:hover,
+.pick a:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.team a {
+  display: block;
+}
+/* The open one: a light tint and one straight line on its left */
+nav a[aria-current="page"] {
+  border-radius: 0;
+  background: var(--marked);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--text);
+  font-weight: 500;
+}
+.pick a {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* A screen: a table has all of its width, and what holds none stays narrower */
+main {
+  width: 100%;
+  max-width: 1200px;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+:where(main > :not(.table):not(:has(.table))) {
+  max-width: 896px;
+}
+h1,
+h2,
+h3 {
+  margin: var(--space-8) 0 var(--space-3);
+  font: 600 var(--type-heading) var(--font-sans);
+}
+h1 {
+  margin-top: 0;
+  font: 600 var(--type-title) var(--font-sans);
+  letter-spacing: -0.01em;
+}
+h3 {
+  margin-top: var(--space-6);
+  font: 600 var(--type-body) var(--font-sans);
+}
+code {
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--fill);
+  color: var(--text-soft);
+  font: 400 var(--type-small) var(--font-mono);
+}
+.hint {
+  color: var(--text-muted);
+  font: 400 var(--type-small) var(--font-sans);
+}
+.badge {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-xs);
+  background: var(--fill);
+  color: var(--text-soft);
+  font: 500 var(--type-small) var(--font-sans);
+  white-space: nowrap;
+}
+
+/* The ways to do one thing, side by side, with a line under the open one */
+.tabs {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+.tabs a {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control-md);
+  color: var(--text-soft);
+  text-decoration: none;
+}
+.tabs a:hover {
+  color: var(--text);
+}
+.tabs a[aria-current="true"] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Somebody at GitHub: their picture beside their name */
+.avatar {
+  flex: none;
+  border-radius: 999px;
+  background: var(--fill);
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.github {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font: 400 var(--type-small) var(--font-sans);
+}
+.github .avatar {
+  width: 20px;
+  height: 20px;
+}
+
+/* Short things side by side, such as the pages of a list */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+div.row {
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+/* A dot for done, a triangle for refused: never told by color alone */
+.notice {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+}
+.notice::before {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  background: currentColor;
+  content: "";
+}
+.done {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.done::before {
+  border-radius: 999px;
+}
+.refused {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.refused::before {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+/* Worth knowing, and nothing went wrong: a square */
+.note {
+  background: var(--fill);
+}
+
+/* Memories, each with the choice who may see it */
+.cards {
+  display: grid;
+  gap: var(--space-4);
+  /* The text and the form in it, and its padding */
+  max-width: calc(var(--size-measure) + 2 * var(--space-4) + 2px);
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+.cards > li {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.cards form {
+  margin: 0;
+}
+.cards p {
+  margin-bottom: var(--space-3);
+}
+/* What the person decides about, larger than what is around it. A memory keeps its own lines. */
+.said {
+  font: 400 var(--type-lead) var(--font-sans);
+  white-space: pre-wrap;
+}
+details {
+  margin: 0 0 var(--space-3);
+}
+/* As high as a button: a flex box would lose its triangle, so the padding does it */
+summary {
+  width: fit-content;
+  padding: 7px 0;
+  color: var(--text-soft);
+  font: 500 var(--type-small) var(--font-sans);
+  cursor: pointer;
+}
+details .said {
+  margin-top: var(--space-2);
+}
+
+/* Forms */
+form {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  max-width: var(--size-measure);
+  margin: 0 0 var(--space-6);
+}
+label,
+legend {
+  color: var(--text-soft);
+  font: 500 var(--type-small) var(--font-sans);
+}
+form > label {
+  margin-top: var(--space-2);
+}
+form > p {
+  margin: 0;
+}
+fieldset {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+/* A long list to tick scrolls in its own box, so the button under it stays near */
+.picks {
+  max-height: 320px;
+  overflow-y: auto;
+}
+input:not([type="checkbox"], [type="radio"]),
+select,
+textarea {
+  width: 100%;
+  min-height: var(--size-control-md);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--action);
+}
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control-md);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--fill);
+  color: var(--text);
+  font: 500 var(--type-small) var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover,
+.button:hover {
+  background: var(--fill-hover);
+}
+.primary {
+  background: var(--action);
+  color: var(--on-action);
+}
+.primary:hover {
+  background: var(--action-hover);
+}
+form > button {
+  margin-top: var(--space-2);
+}
+header form > button,
+td form > button {
+  margin: 0;
+}
+/* One button, for the colors that are not on: index.ts turns the two around with the light ones */
+.to-dark {
+  display: none;
+}
+.danger button {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.danger button:hover {
+  background: var(--danger-hover);
+}
+
+/* Tables: a wide one scrolls in its own box, and in a narrow box each row is a card */
+.table {
+  container-type: inline-size;
+  margin: 0 0 var(--space-6);
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 var(--type-body) var(--font-sans);
+  overflow-wrap: normal;
+}
+caption {
+  padding: var(--space-3);
+  font: 600 var(--type-body) var(--font-sans);
+  text-align: left;
+}
+th,
+td {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+td time {
+  white-space: nowrap;
+}
+td form {
+  margin: 0;
+}
+.row form,
+.row form > button {
+  margin: 0;
+}
+td .button {
+  white-space: nowrap;
+}
+th {
+  color: var(--text-muted);
+  font: 500 var(--type-small) var(--font-sans);
+  white-space: nowrap;
+}
+/* What a key can do is the long text of its row: it wraps, so that names and addresses need not */
+@container (width > 900px) {
+  td[data-head="Can"] {
+    max-width: 220px;
+  }
+}
+/* What does not fit in less than 900px: six columns, and the two with times of day on Status, known
+   by a head as a cell may say "None yet" */
+.table:has(th:nth-child(6), td[data-head="Last full backup"], td[data-head="Last session sent"]) {
+  --wide: 1;
+}
+/* The box's own width, not the window's: beside the navigation a table is narrow sooner. A cell
+   says its column's head itself (data-head, page.ts), and one without a head, such as a row's
+   button, starts where the values do. A browser that cannot ask for --wide scrolls that table. */
+@container (max-width: 560px) or ((max-width: 900px) and style(--wide: 1)) {
+  table,
+  caption,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+  thead {
+    display: none;
+  }
+  tr {
+    padding: var(--space-3);
+    border-top: 1px solid var(--line);
+  }
+  td {
+    position: relative;
+    min-height: 28px;
+    padding: var(--space-1) 0 var(--space-1) 120px;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  td::before {
+    position: absolute;
+    left: 0;
+    width: 112px;
+    color: var(--text-muted);
+    font: 500 var(--type-small) var(--font-sans);
+    content: attr(data-head);
+  }
+  /* Whole on a line of its own, and broken only where the card is narrower than the date */
+  td time {
+    display: inline-block;
+    white-space: normal;
+  }
+  td:not([data-head]) {
+    padding-left: 0;
+  }
+  /* A row that ends early, such as an agent with no key, has no lines with only a head. */
+  td:empty {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  body {
+    display: block;
+  }
+  header {
+    padding: var(--space-4) var(--space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  header .team {
+    margin: var(--space-1) 0 var(--space-2);
+  }
+  nav ul {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  /* Large enough for a thumb, and 16px so a phone does not zoom into a field */
+  nav a,
+  button,
+  .button,
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    min-height: var(--size-control-lg);
+  }
+  summary {
+    padding: 13px 0;
+  }
+  /* The page scrolls already: a box that scrolls in it catches the thumb */
+  .picks {
+    gap: 0;
+    max-height: none;
+  }
+  .cards fieldset {
+    gap: 0;
+  }
+  .picks label,
+  .cards label {
+    padding: 10px 0;
+  }
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  main {
+    padding: var(--space-4);
+  }
+}

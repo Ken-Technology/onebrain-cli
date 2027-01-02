@@ -153,6 +153,11 @@ describe('what it reads', () => {
     const read: [string[], string, object][] = [
       [['options'], 'options', {}],
       [
+        ['options', 'opus', '5', '--harness', 'claude', '--server', 'box-c', '--brief'],
+        'options',
+        { q: 'opus 5', harness: 'claude', box: 'box-c', brief: true },
+      ],
+      [
         [
           'pick',
           '--harness',
@@ -167,6 +172,7 @@ describe('what it reads', () => {
       ],
       [['servers', 'box-c'], 'servers', { name: 'box-c' }],
       [['accounts'], 'accounts', {}],
+      [['accounts', 'ann', '--brief'], 'accounts', { q: 'ann', brief: true }],
       [['branches', '--repo', 'x', '--server', 'dev'], 'branches', { repo: 'x', box: 'dev' }],
       [['worktrees', '--repo', 'x'], 'worktrees', { repo: 'x' }],
       [
@@ -253,6 +259,31 @@ describe('what it reads', () => {
     const none = await run(['needs'], { needs: { whole: false, items: [] } });
     expect([none.code, none.out]).toEqual([0, '']);
     expect(none.err).toMatch(/agents:admin[\s\S]*Nothing new needs you\./);
+  });
+
+  it('prints the short options and the short accounts as they are, and what did not answer', async () => {
+    const options = {
+      boxes: [{ box: 'box-c', ok: true, state: '3 of 64 cores busy' }],
+      models: [{ harness: 'claude', efforts: ['low'], boxes: ['box-c'], ids: ['opus', 'haiku'] }],
+      accounts: { claude: { 'box-c': { signed_in: 2, ended: 0, with_room: 1 } } },
+      repos: ['my-app', 'my-site'],
+      total: { models: 9 },
+      more: 'Everything: brief: false',
+    };
+    const short = await run(['options', '--brief'], { options });
+    expect(short.out).toContain('state: 3 of 64 cores busy');
+    expect(short.out).toMatch(/ids: opus, ?haiku/);
+    expect(short.out).toMatch(/with_room: 1/);
+    expect(short.out).toMatch(/repos: my-app, ?my-site/);
+    expect(short.out).toContain('Everything: brief: false');
+    const accounts = ['claude a@ken.test: usable on all 4', 'grok default: not usable, signed out'];
+    const lines = await run(['accounts', '--brief'], {
+      accounts: { accounts, total: 2, usable: 1, errors: { 'box-a': 'No route to host' } },
+    });
+    expect(lines.out).toBe(`${accounts.join('\n')}\n`);
+    expect(lines.err).toBe('box-a: No route to host\n');
+    const none = await run(['accounts', 'nobody', '--brief'], { accounts: { accounts: [] } });
+    expect([none.out, none.err]).toEqual(['', 'No such account.\n']);
   });
 
   it('prints the servers, a diff and the pages of a long output', async () => {

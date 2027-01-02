@@ -11,23 +11,19 @@ import type { components } from './schema.ts';
 type Source = components['schemas']['Source'];
 
 /**
- * Which part of a session a post carries. `maskedBy` is on a part that was masked here before the
- * session was cut, and names the rules (SessionMask): a post sends it as the request header
- * MASK_RULES_HEADER, and a server that masks by other rules then refuses the part (409) and stores
- * nothing of it, where masking it again could keep what its rules alone would mask.
+ * Which part of a session a post carries. `maskedBy`, on a part masked here before the cut, names
+ * the rules: a post sends it in MASK_RULES_HEADER, and a server that masks by other rules refuses
+ * the part (409) and stores nothing of it.
  */
 export type Part = { n: number; of: number; maskedBy?: string };
 /** Posts the whole session, or with `part` one part of it, as its own source. */
 export type PostSource = (content: Uint8Array, part?: Part) => Promise<Reply<Source>>;
 
 /**
- * Masks a whole session and gives it back in pieces: `text` is the session, `cuts` the offsets
- * into it where it is cut or may be cut, and the answer the masked text between them, in order, one
- * more than there are cuts (`redactInParts` of `@useonebrain/sdk/redaction` with `toolOutput`).
- * Null: it cannot, as in a runtime that has no redactor, and the parts go as they are. It is also
- * asked what the server stores of one part read alone, with that part as `text` and no cuts, so it
- * must mask as the server does; and for a part that has to be cut again, the session once more with
- * that part's line ends as cuts.
+ * Masks a whole session and gives it back in pieces: the masked text between `cuts`, the offsets
+ * into `text`, one more than there are cuts (`redactInParts` of `@useonebrain/sdk/redaction` with
+ * `toolOutput`). Null when it cannot, as with no redactor. It must mask as the server does: it is
+ * also asked what the server stores of one part read alone.
  */
 export type MaskParts = (
   text: string,
@@ -35,26 +31,21 @@ export type MaskParts = (
 ) => string[] | null | Promise<string[] | null>;
 
 /**
- * The response header in which the server names the rules it masks a source by: a fingerprint of
- * its redactor's sources (`rulesFingerprint` of `@useonebrain/sdk/redaction`), on every answer of
- * the route that stores a source. A server from before DEV-37367 sends none.
+ * The response header that names the rules the server masks a source by, a fingerprint of its
+ * redactor. An older server sends none.
  */
 export const MASK_RULES_HEADER = 'OneBrain-Mask-Rules';
 
 /**
- * A caller's redactor, for a session sent in parts: `parts` masks the session whole (MaskParts),
- * and `rules` is the fingerprint of the rules it does that by (`sourceMask()` of
- * `@useonebrain/sdk/redaction` is both). uploadSession uses it only for a server that names the
- * same rules.
+ * A caller's redactor for a session sent in parts: `parts` masks the session whole, by the rules
+ * `rules` is the fingerprint of. Used only for a server that names the same rules.
  */
 export type SessionMask = { rules: string; parts: MaskParts };
 
 /**
- * Why a session over the cap is cut before it is masked, though the caller gave a `mask`, so that
- * the server masks each part by itself, as before DEV-37367. `rules`: the server names other rules
- * than the caller's, or none. `rules-changed`: it named the caller's, and then refused a part
- * masked by them, or stored one, by others; the session goes as it is from that part on.
- * `redactor`: the caller has no redactor (`mask` answered null).
+ * Why a session over the cap is cut before it is masked though the caller gave a `mask`. `rules`:
+ * the server names other rules, or none. `rules-changed`: it changed them while the parts went.
+ * `redactor`: the caller has none.
  */
 export type CutFirst = 'rules' | 'rules-changed' | 'redactor';
 
@@ -66,11 +57,9 @@ export type PartOutcome = { part: Part; bytes: number; maxBytes: number } & (
 );
 
 /**
- * What uploadSession did. `whole`: the server answered the whole session with something other than
- * "too large", success or not, or refused for another reason (busy, 429, 5xx) a request that asked
- * for its largest source (that reply), or for such a reason the first part of a session whose cap
- * was asked, so that it was never sent whole (that reply). `parts`: it was over the largest source
- * the server stores (`maxBytes`), so it was sent in parts.
+ * What uploadSession did. `whole`: the server's answer to the whole session is the outcome,
+ * whatever it was but "too large", or a refusal for another reason (busy, 429, 5xx) before any part
+ * went. `parts`: the session was over `maxBytes` and went in parts.
  */
 export type UploadOutcome =
   | { whole: Reply<Source> }
@@ -98,17 +87,13 @@ function capFrom(reply: Reply): number | null {
     : null;
 }
 
-/**
- * The largest SOURCE_MAX_BYTES a server takes: a session over it is stored whole by no server. A
- * server reads a request body of up to twice this, and a little more (16 MB), before it answers.
- */
+/** The largest SOURCE_MAX_BYTES a server takes: no server stores a session over it whole. */
 export const LARGEST_CAP_BYTES = 8_000_000;
 
 /**
- * Whether a post failed as fetch fails in Node when the other side closed the connection while
- * the body was still being sent. A server does that to a body over its request body limit: it
- * answers 413 payload_too_large before it reads the body, and Node's fetch then drops the
- * connection and with it, most times, the answer it had not read (DEV-35560).
+ * Whether a post failed as Node's fetch does when the other side closes while the body is still
+ * going: a server answers 413 before it reads a body over its limit, and fetch then loses the
+ * answer.
  */
 function closedWhileSending(error: unknown): boolean {
   const { code } = ((error instanceof TypeError && error.cause) || {}) as { code?: unknown };
@@ -116,14 +101,10 @@ function closedWhileSending(error: unknown): boolean {
 }
 
 /**
- * The cap when the server refused the whole session as too large; else the reply uploadSession
- * answers as `whole`: the whole session's own, or a probe's refusal that is neither a size nor
- * payload_too_large, such as a busy one after its retries, a 429 or a 5xx (the cap is then
- * unknown for that reason, not because the session is too large). A probe answered 2xx gives the
- * whole session's reply. A 413 source_too_large carries the cap. A session over the request body
- * limit gets payload_too_large, which does not: then a body of spaces half as long, and half
- * again, asks for it. The server checks the size before anything else and refuses spaces as
- * empty, so a probe stores nothing.
+ * The cap when the server refused the whole session as too large, else the reply to answer as
+ * `whole`. A 413 source_too_large carries the cap. payload_too_large does not: then a body of
+ * spaces half as long, and half again, asks for it. The server checks size first and refuses spaces
+ * as empty, so a probe stores nothing.
  */
 async function capOf(
   whole: Reply<Source>,
@@ -180,12 +161,9 @@ export function splitSession(
 }
 
 /**
- * What every part of a session after the first starts with: a Codex rollout file's first line when
- * it is its session_meta. Codex writes that record once, first, and it says whether a person types
- * into the session (`codex exec` says no one does), so each part, read on its own, is read as the
- * session it is of. Of a Gemini CLI session, what its first line says of whose it is: a part with
- * only a prompt in it says that nowhere else. Empty for any other session, and for a first line over
- * half of `maxBytes`, which would leave a part little room for the session.
+ * What every part after the first starts with, so each part read alone is read as its session: a
+ * Codex rollout's session_meta line (it says whether a person types into it), or a Gemini CLI
+ * session's first line (whose it is). Empty otherwise, and for a line over half of `maxBytes`.
  */
 export function partHead(bytes: Uint8Array, maxBytes: number): Uint8Array {
   const none = new Uint8Array(0);
@@ -223,10 +201,8 @@ function headed(head: Uint8Array, part: Uint8Array): Uint8Array {
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
 /**
- * A part's text as the server reads it before it masks it: the route decodes the bytes with
- * `Blob.text()`, which drops one leading byte order mark, and that is all it does to them (no line
- * end, blank or character is changed). The redactor does not read a text with a mark in front as
- * it reads the text behind it: a table row right behind a mark is no row of its table.
+ * A part's text as the server reads it before masking: `Blob.text()` drops one leading byte order
+ * mark and nothing else. The redactor reads differently with a mark in front.
  */
 const asRead = (text: string) => (text.startsWith('\uFEFF') ? text.slice(1) : text);
 
@@ -262,38 +238,19 @@ function cutsInside(text: string, room: number): number[] {
 }
 
 /**
- * The parts a session over `maxBytes` is sent in: cut by splitSession, and every part after the
- * first with the session's partHead in front.
+ * The parts a session over `maxBytes` is sent in: cut by splitSession, each after the first with
+ * partHead in front.
  *
- * With `mask` the session is masked whole first, and the parts are the masked text cut at the same
- * ends (DEV-37367). The server masks each part by itself, and by itself a part can keep a secret
- * that the whole session gives away: a rule reads across a line break (the value on the line after
- * the command that printed it, a table's rows under its header), and a word anywhere in the text
- * switches a rule on. Only here is the whole text at hand. The cuts are those of the session as it
- * is, not of the masked text, so a part that masks the same either way is the part an older client
- * sent, and the server knows it as captured before. The head is the masked first part's.
+ * With `mask` the session is masked whole first and cut at the same ends, because a part alone can
+ * keep a secret the whole session gives away. A mask can make a part longer than `maxBytes`. Such a
+ * part goes: as it is, if the server alone masks it the same; else cut again at its own line ends;
+ * else, for one line, cut at a blank outside every mask that the server reads the same on both
+ * sides. Failing that it goes masked and whole and the server refuses it: it is never sent with a
+ * secret the whole session masks. A part left with no text is dropped, its line ends going to the
+ * part before.
  *
- * The server measures what it is sent, and a mask can be longer than what it masks, so a masked
- * part can be over `maxBytes` when the part as it is fits. No part the server would store as it is
- * may be lost to that, and none may be stored other than the whole session is masked. So such a
- * part goes, in this order:
- * 1. as it is, when the server, reading it alone, masks it to the same text (`mask` says so): then
- *    it is the part an older client sent;
- * 2. else in more parts, cut again only where the session may be cut: at the part's own line
- *    ends, for which the mask is asked once more, or with `ends` at those, which it was asked for
- *    from the start. So a message stays in one part, and the refs after it move by one;
- * 3. a line or a message that is over `maxBytes` masked and by itself: as it is, as in 1, else cut
- *    inside, at a blank outside every mask, where the server reads both sides as they are sent.
- *    Only when no such cut is found does it go masked and whole, and the server refuses it: it is
- *    never sent with a secret the whole session masks.
- * A line or a message over `maxBytes` as it is stays a part of its own, masked and whole, and the
- * server refuses it, as it always did: none of this is for it. A part with no text left, because a
- * mask of the part before took it, is no part: the server refuses a blank source. Its line ends go
- * to the part before it, and where a part is cut again, a blank line goes with the line before it.
- *
- * The masking holds the event loop for seconds, in which Node does not see a server or a proxy
- * close the idle connection of the request before it. So the event loop gets two turns once the
- * parts are made: the closed connection is dropped, and the first part opens another.
+ * Masking holds the event loop for seconds, so it gets two turns afterwards to drop a connection
+ * the server closed meanwhile.
  */
 async function partsOf(
   bytes: Uint8Array,
@@ -320,10 +277,9 @@ async function partsOf(
     sent += part.length;
     partEnds.add(sent);
   }
-  // Each part read by itself, as the server reads it, and joined: the offsets of the cuts are then
-  // those of the text that is masked, whatever the bytes are. Within a part the text is read on
-  // from one of `ends` to the next, so a character an end falls into goes whole to the later piece.
-  // A byte order mark stays a character, so a part that no mask changes is sent byte for byte.
+  // Each part read by itself, as the server reads it, then joined, so the cut offsets are those of
+  // the masked text whatever the bytes are. A character an end falls into goes whole to the later
+  // piece; a byte order mark stays, so an unmasked part is sent byte for byte.
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   const cuts: number[] = [];
   const closes: boolean[] = []; // of each piece between two cuts, whether its part ends with it
@@ -612,48 +568,21 @@ function retryingBusy(post: PostSource): PostSource {
 }
 
 /**
- * Posts a session as a source: whole first, and when that is over the largest source the server
- * stores, again in parts that fit, one after another, each its own source (`post` names its ref,
- * `<ref>#part-<n>`). Every part after the first starts with the session's partHead (as a Codex
- * session's session_meta), so the parts are cut that much shorter. With `mask`, and a server that
- * masks by the same rules, the session is masked whole before it is cut, so a part holds no secret
- * that only the whole text gives away, no part the server stores as it is is lost to its masks, and
- * no blank part is sent (partsOf); the session sent whole is not masked here, the server does that.
+ * Posts a session as a source: whole, and when that is over the largest source the server stores,
+ * again in parts (`<ref>#part-<n>`), each after the first headed by partHead.
  *
- * The server masks every part it is sent again, by its own rules, and a text that other rules
- * masked first can keep what the server's rules alone would mask: an older rule masks a piece of a
- * value, and the newer rule, which needs the whole value, then finds nothing. So the session is
- * masked here only for a server that names the rules of `mask` in MASK_RULES_HEADER, on the answer
- * that said its largest source. For any other server (other rules, or one from before it said any)
- * the session is cut first and the server masks each part by itself, as without `mask`, and
- * `onCutFirst` hears why.
+ * The session is masked here before the cut (partsOf) only for a server that names the rules of
+ * `mask`: text masked by older rules first can keep what the server's own would mask. When the
+ * server changes its rules midway it refuses the next part (409), `onCutFirst` hears
+ * `rules-changed`, and the rest goes unmasked, numbered on (restOf).
  *
- * The server can be updated while the parts go. So `post` hears which rules a part was masked by
- * (`part.maskedBy`) and says it to the server in MASK_RULES_HEADER, and a server that masks by
- * other rules refuses the part (409) and stores nothing of it. `onCutFirst` then hears
- * `rules-changed`, and from that part on the session goes as it is, cut first, numbered on (restOf).
- * The parts before it stay as they are: each was masked by one set of rules, and the new server, on
- * older ones after a rollback, would store them a second time and mask less. A `post` that does not
- * pass `maskedBy` on gets that one part stored, masked by both rules: the stored part's answer names
- * the other rules, and the session goes as it is from that part on all the same.
+ * A 429 is waited out once, then the upload stops. A busy 503 is retried up to 3 times, then the
+ * upload stops. A part refused for another reason is reported and the rest still go. Nothing
+ * `onPart` hears holds content.
  *
- * On a 429 it waits for Retry-After once (1 second when none is given) and sends that part again; a
- * second 429 stops it, and the parts left are not sent. Every post answered 503 busy is sent again
- * up to 3 times, each after Retry-After (1 second when none is given, at most 10). A part busy a
- * fourth time is reported as refused and stops it: the parts after it are not sent, so a full server
- * gets no more of them (DEV-17725). A part refused for another reason is reported and the rest are
- * still sent. `onPart` hears of each part as it is answered; nothing it hears holds content.
- *
- * A session over LARGEST_CAP_BYTES is not sent whole to learn the cap (DEV-35560): no server
- * stores it so, sending it twice doubles the upload, and one over the request body limit (16 MB)
- * was refused unread, an answer Node's fetch loses, so nothing of it was captured. `cap` is asked
- * instead, and the parts are sent at once. The first part then stands for the session: refused for
- * anything but its size (refusesSession), a 429 too, that reply is the answer (`whole`), as it was
- * when the session was sent whole first, and nothing more is sent. When `cap` gives none (an older
- * server, a refusal), the session is sent whole as before.
- * With a `mask` one blank source goes before the parts: no answer named the server's rules yet. The
- * route refuses it and stores nothing (BLANK), and refused for more than being blank, as for a limit,
- * its answer is the session's too.
+ * A session over LARGEST_CAP_BYTES is not sent whole: `cap` is asked, and a first part refused for
+ * anything but its size answers for the session (`whole`). With a `mask` one blank source goes
+ * first, to learn the server's rules; the route stores nothing of it.
  */
 export async function uploadSession(options: {
   bytes: Uint8Array;

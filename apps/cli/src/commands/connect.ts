@@ -25,6 +25,7 @@ import {
   within,
 } from '../client.ts';
 import { ensureConfigDir, installDir } from '../config.ts';
+import { captureOn, isHooked } from '../connect/capture-alone.ts';
 import { installCli, isTemporary, versionIn } from '../connect/install.ts';
 import { explain, type GotKey, getKey, parseLink, revokeKey } from '../connect/key.ts';
 import { type BroughtIn, bringIn, MEMORIES_LIMIT_MS } from '../connect/memories.ts';
@@ -67,10 +68,7 @@ const withoutKeys = (env: Io['env']) => ({
   ONEBRAIN_TOKEN: undefined,
 });
 
-/**
- * What this machine was signed in with until now: its own key, else the login that is saved here. A key or
- * token of the environment goes on as it is: it goes before a device's.
- */
+/** This machine's previous sign-in: its own key, else the saved login (environment ones stay). */
 const signInBefore = (io: Io): Io => {
   const { home } = io;
   if (!readDevice(home)) return savedLogin(io);
@@ -91,10 +89,7 @@ async function askWhose({ url, key, agentId }: Device): Promise<string | undefin
   return me ? personOf(me, agentId) : undefined;
 }
 
-/**
- * Saves the new key and answers the one it takes the place of, as it is right then: another connect
- * may have saved one since this one started, and nobody would ever end it.
- */
+/** Saves the key; returns the one it replaces, read at that moment as another connect may save. */
 function saveKey(home: string, device: Device): Device | null {
   const busy = () => new CliError('Another onebrain connect is at work. Try again in a moment.');
   return withLockSync(join(ensureConfigDir(home), 'device.lock'), busy, () => {
@@ -118,10 +113,7 @@ const sessionsFolder = ({ url, key, workspace }: Device) =>
     return data?.captureFolder;
   }).catch(() => undefined);
 
-/**
- * Whether this person may have marked a folder private on another computer: they have one, and sessions
- * that only they see. A server that does not say so knows of none.
- */
+/** Whether this person may have marked folders private elsewhere. */
 const isPrivateElsewhere = ({ url, key, workspace, agentId }: Device, old: Device | null) =>
   within(FOLDER_MS, async (fetch) => {
     const api = apiClient(url, key, fetch, { retryBusy: false });
@@ -136,10 +128,7 @@ const isPrivateElsewhere = ({ url, key, workspace, agentId }: Device, old: Devic
     return data?.data.some(({ visibility }) => visibility === 'private') ?? false;
   }).catch(() => false);
 
-/**
- * What to say when Claude Code cannot run the message hooks here, or null when it can: they are sh,
- * which on Windows is Git Bash. `env` is this machine's, not the one of a folder.
- */
+/** Why Claude Code cannot run the message hooks here (they need sh), or null. */
 export function gitBashNote(
   hooked: HarnessFolder[],
   env: Env,
@@ -219,8 +208,9 @@ async function setUp(
   running.push(...(await stopSenders(home, held, STOP_MS, target))); // a hook may have started it just now
   const begun = off === null ? begin(home, io.env, target) : null;
 
-  // What worked before this run stays when it fails: only a first connect is taken back whole.
-  const first = !(old && hasLedger(home));
+  // What worked before this run stays when it fails: only a first connect is taken back whole. A
+  // set-up by an environment key has its record and hooks, and no key of the machine's own.
+  const first = !(hasLedger(home) && (old || isHooked(io)));
   if (first && versionIn(installDir(home)) === null) {
     back.push(() => {
       rmSync(installDir(home), { recursive: true, force: true });
@@ -247,9 +237,7 @@ async function setUp(
     return realOf(path) ?? path;
   };
   const why = (error: unknown) => {
-    const said = explain(error)
-      .replace('onebrain init', 'onebrain connect')
-      .replaceAll(home + sep, `~${sep}`);
+    const said = explain(error).replaceAll(home + sep, `~${sep}`);
     return said.includes('onebrain connect')
       ? said
       : `${said} Mend that, then run onebrain connect again.`;
@@ -307,11 +295,11 @@ async function setUp(
   each(hooked, 'hooks', (folder) => {
     const { client, env } = folder;
     const hooks = contextHooks(client, flags.platform, node, cli);
-    clients[client].installContextHooks?.(home, hooks, env);
+    clients[client].installContextHooks(home, hooks, env);
     // Those of an earlier connect go where they are for nothing, or cannot run: each would fail after
     // every tool call.
     const runs = areOn(client) && !(client === 'claude-code' && noBash !== null);
-    if (runs && clients[client].installMessageHooks?.(home, node, cli, env)) makeMail(home, client);
+    if (runs && clients[client].installMessageHooks(home, node, cli, env)) makeMail(home, client);
     else removeMessageHooks(filesOf(home, folder).hooks, client);
   });
   if (messages === false) forgetMail({ env: withoutKeys(io.env), home });
@@ -458,10 +446,7 @@ const firstOf = (problems: string[]) =>
       ]
     : problems;
 
-/**
- * One line for each harness: how many folders, and what became of its memories. `later`: a sender
- * brings in the rest by itself (connect/update.ts), as sessions are captured.
- */
+/** `later`: a sender brings in the rest of the memories (connect/update.ts). */
 function harnessLine(home: string, { name, folders, memories: m }: Harness, later: boolean) {
   const said = [folders > 0 ? count(folders, 'folder') : 'not set up'];
   const notes: string[] = [];
@@ -563,7 +548,10 @@ export default {
 
 With the link an admin gave you, https://<your server>/join#<secret>. Without one it signs you in
 with your browser, where the server offers that (ONEBRAIN_URL names your own server, --workspace
-one of several workspaces).
+one of several workspaces). Where ONEBRAIN_API_KEY is set and the machine has no key of its own, it
+goes by that key, with no browser: the One Brain tools, the brief, the recall and the capture of
+sessions, but no key of the machine's own, no messages, no memories brought in and no daily update.
+To sign in as a person there, in the browser, unset the variable first.
 
 It gives this machine a key of its own, and sets up every config folder of Claude Code, Codex,
 Cursor and Gemini CLI: the One Brain tools, the brief at the start of a session, what is known
@@ -593,6 +581,10 @@ onebrain disconnect puts everything back.`,
     const [link] = positionals;
     if (link !== undefined && io.workspace) {
       throw new CliError('--workspace does not go with a link: a link is for one workspace.', 2);
+    }
+    // A key that is here already, as a team agent's: no link and no browser for it.
+    if (link === undefined && io.env.ONEBRAIN_API_KEY && !readDevice(io.home)) {
+      return captureOn(io, values['share-captures'], true, values.update);
     }
     const keyFrom = async () => getKey(io, link === undefined ? null : parseLink(link));
     const got = await keyFrom().catch((error: unknown) => {

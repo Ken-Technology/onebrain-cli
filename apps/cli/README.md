@@ -33,6 +33,8 @@ One command for each machine, with the link an admin gave you. Without a link, `
 - brings in the memories these clients kept themselves, private to you, and then switches their own memory off. A prompt about one of them gets it by itself, marked `(new, not confirmed)`, from about a quarter of an hour later. Gemini CLI has no switch for that. What is about a folder marked `onebrain private --never` stays in their own files, and a client that could not be set up keeps its own memory;
 - says what is left for you: Codex runs new hooks only once you trust them with `/hooks`, and sessions that are open have to start again.
 
+On a machine that has only a key, in `ONEBRAIN_API_KEY`, as a team agent's does, `onebrain connect` needs no link and no browser: with `ONEBRAIN_URL` set too, it sets up the One Brain tools, the brief, the recall and the capture of sessions by that key. It shares what your sessions teach with your team; with `--no-share-captures` they stay private, as they did with `onebrain init`. The settings files name the variable, so set it where your AI clients start, too. It says which key it takes. To sign in as a person on such a machine, in the browser, unset `ONEBRAIN_API_KEY` first and run `onebrain connect` again. Such a machine gets no key of its own, no messages between agents, none of the clients' own memories and no daily update.
+
 What your sessions teach is shared with your team: a new server has a folder `sessions` for it that everyone on the team reads. Where there is no folder for them that you may write in, they stay your own until there is one, and `connect` says so. `onebrain private` keeps a folder to yourself, and `--no-share-captures` all of the machine. Where `onebrain init` kept captures private before, they stay private until you pass `--share-captures`.
 
 Which sessions are sent is your team's choice. By default only those that a person drove go up, not automated runs (`claude -p`, the Agent SDK, `codex exec`), and a part of a session goes after 30 seconds of quiet. An admin changes either on the server's admin page under Settings, or with `onebrain admin workspace set --capture-sessions all` and `--capture-quiet-minutes 10`. `onebrain capture status` shows what holds on this machine, what waits and what was left out. When automated runs are switched on, those of the last 30 days that are still on a machine go up too.
@@ -49,8 +51,6 @@ On a Mac and on Linux that same background process keeps a connection to the ser
 
 One Brain never holds you up for long: a prompt waits at most 1.5 seconds for what is known about it, and the start of a session at most 3 for the brief, also when the server or your network is down. Then it goes on without. A command you or your agent runs, such as `onebrain search`, gives up when the server sends nothing for a minute; an answer that keeps coming on a slow line is not cut. An upload is not cut either: while `capture` sends a session or `import` a file, the command cannot tell a slow line from a silent server, so it waits for the server's first word as long as Node itself does, five minutes or more. `import` stops when a request that sends no file got no answer twice in a row and no other got one meanwhile; run it again, and it skips what is already imported. A file that gets no answer is tried six times and counted as failed, and the rest goes on. On Windows it can take longer when no DNS server answers, and anywhere when your home or project folder is on a network drive that hangs.
 
-`onebrain init` sets up only the parts you want. Install the CLI before it: the hooks it writes start the CLI from where it is installed, and an `npx` copy lives in npm's cache.
-
 ## Host your own server
 
 ```bash
@@ -61,7 +61,7 @@ npx @useonebrain/cli server link --connect   # a link that connects another mach
 npx @useonebrain/cli server down      # stop; the data stays
 ```
 
-`server up` makes a One Brain for your team on one Linux machine with Docker (Compose 2.22 or newer), 6 GB of memory and 10 GB of free disk. With `--domain brain.example.com`, a name that points at the machine, your team reaches it from anywhere with a certificate of its own; without one it answers only on that machine. It shows a recovery key once: keep it away from the server. With that key and the backups, `onebrain server restore` builds the server again. The server images are private for now: when the registry refuses them, the command says which `docker login` it needs.
+`server up` makes a One Brain for your team on one Linux machine with Docker (Compose 2.22 or newer), 6 GB of memory and 10 GB of free disk. With `--domain brain.example.com`, a name that points at the machine, your team reaches it from anywhere with a certificate of its own; without one it answers only on that machine. It shows a recovery key once: keep it away from the server. With that key and the backups, `onebrain server restore` builds the server again. The server images are public and need no sign-in.
 
 ## Sign in
 
@@ -83,7 +83,7 @@ onebrain forget <id> --reason "It moved again" --correction "Acme renews in May"
 onebrain memories move ids.jsonl --to clients/acme   # one memory id a line; a run that stopped goes on where it was
 onebrain memories archive ids.jsonl
 onebrain message k7f2 "The field is dueAt now"   # to another AI agent, by its address, where an admin switched that on
-onebrain message --find DEV-1234   # the agents that work on it now, by their branch or task
+onebrain message --find ABC-123    # the agents that work on it now, by their branch or task
 onebrain message --find src/billing.ts   # the agents that changed this file of the repository you are in
 onebrain message --unanswered   # the questions this agent got and has not answered, oldest first
 onebrain message log   # what the agents of your workspace wrote to each other
@@ -91,7 +91,6 @@ onebrain message log --search "invoice round"   # the talks, jobs and routine no
 onebrain agents list   # the coding agents on your team's servers, where an admin set that up: see below
 onebrain private     # what is learned or saved in this folder is only yours
 onebrain connect     # set this machine up for every AI client on it, or repair that
-onebrain init        # the MCP server and the hooks for each AI client on this machine
 onebrain mcp         # the One Brain tools as an MCP server on stdin and stdout, with this machine's sign-in
 onebrain capture on  # only send what your sessions teach, on a machine that has a key: see below
 onebrain status      # is it fine: this machine's connection and captures, the server's problems, your machines; exit 1 when something needs a person
@@ -107,6 +106,8 @@ Where your team runs coding agents on servers of its own, `onebrain agents` star
 
 ```bash
 onebrain agents options                     # the servers, harnesses, models, repositories and accounts there are
+onebrain agents options --brief             # the same in short; --harness codex, or words of a model, names its models
+onebrain agents accounts --brief            # a line for each account: where it can be used and what is left of it
 onebrain agents start --server auto --repo my-app --harness claude "Fix the login test"   # prints the chat's id
 onebrain agents start --repo my-app --file task.md --wait   # and waits for its answer
 onebrain agents send <id> "Also run the linter" --follow    # --steer sends it into the turn that runs, --step at its next step
@@ -121,9 +122,11 @@ onebrain agents events <id> --follow        # what happens in it, until it has e
 onebrain agents attach <id>                 # the same, and each line you type goes to it
 onebrain agents commands <id>               # what / can do in it: its harness's commands and the skills
 onebrain agents command <id> model opus     # run one of the commands and print what it said
-onebrain agents skills invoke <id> <skill> pr   # run a skill with its args, or --attach it for later
+onebrain agents send <id> "Like this" --attachments shot.png,notes.md   # with files from here; start, subagent and fork take them too
+onebrain agents skills invoke <id> <skill> pr   # run a skill with its args, or --attach it for later; --steer, --step and --attachments as with send
 onebrain agents wait <id>                   # until it is done or asks something
 onebrain agents diff <id>                   # what it changed
+onebrain agents close <id>                  # a running turn and its programs end, the chat stays; the next message goes on in it
 onebrain agents stop <id>                   # it and everything under it; resume brings it back
 ```
 
@@ -190,8 +193,8 @@ When the server cannot be reached, everything on this machine is still undone, a
 
 ## On Windows
 
-The CLI runs in PowerShell, Command Prompt and Git Bash. Your sign-in is kept in `%USERPROFILE%\.config\onebrain\credentials.json`, the file the One Brain desktop app reads too. Only your Windows user can open it: the CLI takes away the access the file and its folder inherit, and gives you alone full control. Claude Code, Codex and Cursor run the hooks `onebrain init` writes in PowerShell.
+The CLI runs in PowerShell, Command Prompt and Git Bash. Your sign-in is kept in `%USERPROFILE%\.config\onebrain\credentials.json`, the file the One Brain desktop app reads too. Only your Windows user can open it: the CLI takes away the access the file and its folder inherit, and gives you alone full control. Claude Code, Codex and Cursor run the hooks `onebrain connect` writes in PowerShell.
 
 ## License
 
-MIT. The source is at [Ken-Technology/onebrain-cli](https://github.com/Ken-Technology/onebrain-cli).
+MIT. The source is at [Ken-Technology/onebrain](https://github.com/Ken-Technology/onebrain). It holds `@useonebrain/sdk`, whose [page](https://www.npmjs.com/package/@useonebrain/sdk) has the notices of gitleaks and Unicode, from whom it takes its secret rules and its list of look-alike letters.

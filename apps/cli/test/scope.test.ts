@@ -1,17 +1,12 @@
-import {
-  closeSync,
-  ftruncateSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { MAX_TEXT, readText, TooLarge } from '../src/config.ts';
-import { readScope, SCOPE_FILE, writeScope } from '../src/scope.ts';
+import { readScope, SCOPE_FILE } from '../src/scope.ts';
+
+const write = (root: string, scope: string[]) =>
+  writeFileSync(join(root, SCOPE_FILE), JSON.stringify({ note: 'another key', scope }));
 
 const repo = () => {
   const root = mkdtempSync(join(tmpdir(), 'onebrain-scope-'));
@@ -23,21 +18,12 @@ const repo = () => {
 it('reads the scope of the repository holding cwd, from any folder in it', () => {
   const root = repo();
   expect(readScope(root)).toBeNull();
-  writeScope(root, ['clients/acme', 'handbook']);
-  expect(JSON.parse(readFileSync(join(root, SCOPE_FILE), 'utf8'))).toEqual({
-    scope: ['clients/acme', 'handbook'],
-  });
+  write(root, ['clients/acme', 'handbook']);
   expect(readScope(join(root, 'src', 'deep'))).toEqual(['clients/acme', 'handbook']);
 });
 
-it('keeps the other keys of the file, and never throws on a bad one', () => {
+it('never throws on a bad file', () => {
   const root = repo();
-  writeFileSync(join(root, SCOPE_FILE), JSON.stringify({ note: 'kept', scope: ['old'] }));
-  writeScope(root, ['new']);
-  expect(JSON.parse(readFileSync(join(root, SCOPE_FILE), 'utf8'))).toEqual({
-    note: 'kept',
-    scope: ['new'],
-  });
   // A file that sets no scope means none.
   for (const body of ['{}', '{"note": "kept"}', '{"scope": []}']) {
     writeFileSync(join(root, SCOPE_FILE), body);
@@ -59,14 +45,14 @@ it('reads a scope the API would refuse as bad, naming what to fix: a bad path, o
     [['.hidden'], '".hidden"'],
     [many, '21 paths'],
   ] as const) {
-    writeScope(root, [...scope]);
+    write(root, [...scope]);
     const read = readScope(root);
     expect(read, scope.join(',')).toEqual({ bad: expect.stringContaining(named) });
-    expect((read as { bad: string }).bad).toContain('onebrain init --scope');
+    expect((read as { bad: string }).bad).toContain('Fix its "scope".');
     expect((read as { bad: string }).bad).not.toContain('\n');
   }
   const twenty = ['/clients/acme/', 'v1.2/notes_x', ...many.slice(3)];
-  writeScope(root, twenty);
+  write(root, twenty);
   expect(readScope(root)).toEqual(twenty);
 });
 

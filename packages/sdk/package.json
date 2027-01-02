@@ -1,6 +1,6 @@
 {
   "name": "@useonebrain/sdk",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "description": "The One Brain client: search, read, remember and capture from any agent. Runs in Node, Vercel and Cloudflare Workers.",
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,7 @@
   "homepage": "https://useonebrain.com",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Ken-Technology/onebrain-cli.git",
+    "url": "git+https://github.com/Ken-Technology/onebrain.git",
     "directory": "packages/sdk"
   },
   "keywords": [

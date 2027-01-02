@@ -1,0 +1,42 @@
+-- The sessions that wait for their summary (DEV-20831). The tick's summary step (queueSummaries,
+-- packages/domain/src/loop/tick/queue-summaries.ts) looks for them every 5 minutes. No index knew
+-- which ones wait, so it read every session the workspace ever captured, also when none waited. Rows
+-- are kept when their body is removed, so that only grew.
+--
+-- Measured on a test database of about 500,000 sessions, a tenth of them waiting, with the planner
+-- settings of a server with much memory: 423,599 pages a scan before and 11,118 now, and 1 once none waits (434,754 before).
+-- packages/domain/test/loop/summaries-plan.test.ts holds the plan and the answers.
+--
+-- The planner uses the index only for a statement that says all three of its conditions in these
+-- words, and only the step does. A statement that looks for one session by its id must leave one out
+-- of its filter: while the statistics know no waiting session, Postgres would take this index for it
+-- and read every one that waits. So the summary job's check (waiting,
+-- packages/domain/src/transcripts/summarize.ts) reads content_removed_at and does not filter on it.
+-- The counts of GET loop/status (357-transcript-counts.sql) read every session whose body is kept,
+-- waiting or not: this index does not help them.
+--
+-- What it costs: about 2 MB with tens of thousands waiting. A capture adds one entry, about 2 pages more. A stored
+-- summary takes the session out of the index, so Postgres can no longer write the new row version
+-- beside the old one without touching the table's other indexes: about 20 pages more, and as much
+-- when the expiry removes the body of a session that waits. A try that made no summary (source_summary_tried) costs what it did.
+--
+-- This folder runs inside one transaction on every migrate, so the index cannot be built
+-- concurrently here, and "if not exists" makes every later run a no-op. onebrain_deploy.index refuses
+-- to build it on a table of over 100,000 rows, and the deploy stops. On such a table, run this first
+-- with the admin connection, then deploy. Reads and writes go on while it builds, but it waits for
+-- every older open transaction, so not during a backup:
+--   create index concurrently if not exists source_items_summary_due_idx on source_items
+--     (workspace_id, created_at)
+--     where kind = 'session' and summary_at is null and content_removed_at is null;
+-- Then check that this answers true, whatever the command said:
+--   select indisvalid from pg_index where indexrelid = 'source_items_summary_due_idx'::regclass;
+-- A concurrent build that fails leaves an invalid index, which the planner ignores and
+-- onebrain_deploy.index refuses, and running the statement again only skips it with a notice: drop it
+-- (drop index concurrently source_items_summary_due_idx;) and build again.
+--
+-- To take the index away, deploy without this file first and then drop it by hand. The other way
+-- round, the next deploy that still has this file and changes any file of this folder stops here.
+select onebrain_deploy.index($ddl$
+create index if not exists source_items_summary_due_idx on source_items (workspace_id, created_at)
+  where kind = 'session' and summary_at is null and content_removed_at is null
+$ddl$);

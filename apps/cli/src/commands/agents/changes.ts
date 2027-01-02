@@ -31,11 +31,23 @@ const limits = (value: string, more: { none?: true } = {}): Flags =>
       return [name, { ...number(value, help), field, ...more }];
     }),
   );
-const steer: Flags = {
+const when: Flags = {
   steer: { help: 'Into the turn that runs, and not after it', field: null },
+  step: { help: 'At the next step of the turn that runs, and not after it', field: null },
 };
+function delivery(used: AgentCommand, { steer, step }: Given['values']): Obj {
+  if (steer && step) throw misuse(used, 'Take one of --steer and --step.');
+  return steer ? { delivery: 'steer' } : step ? { delivery: 'step' } : {};
+}
 const attachments: Flags = {
-  attachments: list('<id,id>', 'Files to send along, by the ids of their upload', 'files'),
+  attachments: {
+    ...list(
+      '<path,id>',
+      'Files to send along: each a path here, or the id of an upload. Again for more',
+      'files',
+    ),
+    many: true,
+  },
 };
 
 /** What a start and a sub-agent have in common. */
@@ -175,15 +187,12 @@ const send: AgentCommand = told(
     args: '<id> [text|-]...',
     flags: {
       ...FILE,
-      ...steer,
-      step: { help: 'At the next step of the turn that runs, and not after it', field: null },
+      ...when,
       ...attachments,
     },
     body: async (given) => {
-      const { steer: into, step } = given.values;
-      if (into && step) throw misuse(send, 'Take one of --steer and --step.');
-      const delivery = into ? 'steer' : step ? 'step' : undefined;
-      return { ...(await withText(send, given, 'text')), ...(delivery ? { delivery } : {}) };
+      const into = delivery(send, given.values);
+      return { ...(await withText(send, given, 'text')), ...into };
     },
   },
 );
@@ -309,6 +318,29 @@ onebrain agents commands lists them. Words behind -- are its args, also when the
   },
 );
 
+const invoke: AgentCommand = told(
+  'skills invoke',
+  'Runs a skill in a chat that runs, or attaches it for later',
+  '',
+  {
+    op: 'skill_invoke',
+    args: '<id> <skill> [args]...',
+    flags: {
+      attach: { help: 'Do not run it now: it is there to use', field: null },
+      version: text('<version>', 'This version'),
+      ...when,
+      ...attachments,
+    },
+    body: ({ body: { args, ...body }, values }) => ({
+      ...body,
+      ...(args ? { args: (args as string[]).join(' ') } : {}),
+      ...(values.attach ? { mode: 'attach' } : {}),
+      ...delivery(invoke, values),
+    }),
+    show: (_, { values }) => (values.attach ? 'Attached' : 'Invoked'),
+  },
+);
+
 /** The commands that start and steer the coding agents. */
 export const CHANGES: AgentCommand[] = [
   going(start),
@@ -329,6 +361,11 @@ export const CHANGES: AgentCommand[] = [
     'Ends the turn that runs. The agent stays, and takes the next message',
     'Interrupted',
     { flags: { tree: { help: 'With everything under it, not this one alone' } } },
+  ),
+  told(
+    'close',
+    'Ends a running turn and the programs of a chat, and keeps the chat. The next message goes on in it',
+    'Closed',
   ),
   told('stop', 'Ends an agent and everything under it. resume brings it back', 'Stopped', {
     flags: { only: { help: 'This one alone, and nothing under it' } },
@@ -368,22 +405,5 @@ export const CHANGES: AgentCommand[] = [
     body: ({ body, values }) => ({ ...body, settled: values.undo !== true }),
     show: (_, { body }) => (body.settled ? 'Settled' : 'It is open again'),
   }),
-  going({
-    ...told('skills invoke', 'Runs a skill in a chat that runs, or attaches it for later', '', {
-      op: 'skill_invoke',
-      args: '<id> <skill> [args]...',
-      flags: {
-        attach: { help: 'Do not run it now: it is there to use', field: null },
-        version: text('<version>', 'This version'),
-        ...steer,
-      },
-      body: ({ body: { args, ...body }, values }) => ({
-        ...body,
-        ...(args ? { args: (args as string[]).join(' ') } : {}),
-        ...(values.attach ? { mode: 'attach' } : {}),
-        ...(values.steer ? { delivery: 'steer' } : {}),
-      }),
-      show: (_, { values }) => (values.attach ? 'Attached' : 'Invoked'),
-    }),
-  }),
+  going(invoke),
 ];

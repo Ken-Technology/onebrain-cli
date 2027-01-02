@@ -666,7 +666,7 @@ describe('createOneBrain: the eight tools and skills', () => {
   });
 
   it('folderMap reads the map of the workspace', async () => {
-    const answer = { landing: 'ken-brain', similarity: true, entries: [] };
+    const answer = { landing: 'inbox', similarity: true, entries: [] };
     const { brain, sent } = brainWith({
       [`GET ${W}/folder-map`]: () => ({ body: answer }),
     });

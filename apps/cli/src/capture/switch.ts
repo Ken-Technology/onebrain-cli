@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { configDir, ensureConfigDir } from '../config.ts';
 
 /**
- * `onebrain capture off` leaves a note, and does not only take the hooks out: a session that is open
- * keeps the hooks it started with, and the sender that runs would go on with the sessions it knows.
+ * `capture off` leaves a note besides removing hooks: open sessions keep theirs, and senders run
+ * on.
  */
 export const OFF = 'capture.off';
 const noteOf = (home: string) => join(configDir(home), OFF);

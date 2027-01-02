@@ -2,14 +2,9 @@ import { ApiError, type CliClient, CliError, type Io, unwrap } from '../client.t
 import { send } from './upload.ts';
 
 /**
- * Makes sure the --into folder exists. A file or a skill at the path is refused. An existing folder
- * is used as it is, unless it is open to the whole workspace (and not under me/): every member
- * would read the import, so that needs allowOpen. A missing one under me/ is the caller's own
- * private folder. Any other missing one is created restricted with a manage grant to the importer,
- * which only a person can do. Each request goes through send(), as the uploads do: a 503 busy, a
- * 429 or a 5xx is sent again. A 409 on that create says only that a node is at the path, so it is
- * read again and checked as an existing one is: a file is refused, open is refused without
- * allowOpen, restricted gets the grant (DEV-17725).
+ * Makes sure the --into folder exists. A file or skill is refused; a folder open to the workspace
+ * needs allowOpen (not under me/); a missing one under me/ is private, elsewhere created restricted
+ * with a manage grant (people only). Retried like uploads; a 409 rereads and checks it (DEV-17725).
  */
 export async function ensureImportFolder(
   client: CliClient,

@@ -15,6 +15,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULTS } from '../src/capture/settings.ts';
 import {
   captureStatus,
   noteHook,
@@ -104,6 +105,13 @@ const sync = (
     },
     slim: (_client, bytes) => bytes,
     mask: (text) => text,
+    settings: () => DEFAULTS,
+    connection: () => ({ files: {} }),
+    others: () => () => false,
+    anew: () => {},
+    refusedBy: async () => null,
+    answeredAt: () => 0,
+    beside: () => ({ end: () => {}, holds: () => false }),
     now: () => clock,
     sleep: async (ms) => pass(ms),
     ...more,

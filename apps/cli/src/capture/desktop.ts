@@ -7,11 +7,7 @@ import { configDir, readText } from '../config.ts';
 const DESKTOP_CAPTURES: ClientName[] = ['claude-code', 'codex', 'cursor'];
 /** How long the app's marker is believed after the app last wrote it. */
 const DESKTOP_SEEN_MS = 7 * 24 * 3600_000;
-/**
- * How much later than `seenAt` the marker's process may read as started and still be the app:
- * `ps` gives a process's age in whole seconds, and the app writes the marker within a second of
- * its start.
- */
+/** `ps` gives a process's age in whole seconds: it may read as started this much after `seenAt`. */
 const START_SLACK_MS = 5_000;
 
 /** True while a process with this id runs (EPERM: it runs, as another user). */
@@ -48,9 +44,8 @@ const runTool = (file: string, args: string[], env?: NodeJS.ProcessEnv): string 
   });
 
 /**
- * The process's start by the system's own tools: on Windows PowerShell's `Get-Process`, elsewhere
- * `ps`, which tells how long it has run (a Mac's `ps` has no field for the start in a form to
- * parse). Null when the tool fails, or the process is another user's and its start is not told.
+ * By the system's own tools (PowerShell on Windows, else `ps`). Null when that fails or is not
+ * told.
  */
 export const processStart: StartOf = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return null;
@@ -74,17 +69,11 @@ export const processStart: StartOf = (pid) => {
 };
 
 /**
- * True while the desktop app captures this client's sessions now, by its marker
- * ~/.config/onebrain/desktop.json:
- * { "sessions": true, "tools": [...], "seenAt": "<time>", "pid": <n> }.
- * The app lists the tools it captures (switched on there, and found) and writes the time at
- * start, at each change and once a day while it runs, so the marker of an app that is gone goes
- * stale by itself: nothing is the app's once `seenAt` is 7 days from now. A marker from before
- * the list has neither: all three tools, never seen, so stale at once. A marker with a `pid` is
- * the app's only while that process runs and started no later than `seenAt` (DEV-19193): the app
- * writes the marker after it starts, so a process that got the id after a crash or a forced quit
- * started later and is not the app. A start that cannot be read leaves the id's word, as before:
- * the cost of a wrong guess there is a session the app sends at its next start, not two uploads.
+ * True while the desktop app captures this client, by ~/.config/onebrain/desktop.json: {
+ * "sessions": true, "tools": [...], "seenAt": "<time>", "pid": <n> }. A marker goes stale 7 days
+ * after `seenAt`; one without it or `tools` is all three tools, stale at once. A `pid` must run and
+ * have started by `seenAt` (DEV-19193), else another process got the id. An unreadable start trusts
+ * the id: a wrong guess then costs an upload at the app's next start, not a double one.
  */
 export function desktopCaptures(home: string, name: ClientName, startOf: StartOf): boolean {
   try {

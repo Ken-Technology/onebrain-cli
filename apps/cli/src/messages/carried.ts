@@ -8,15 +8,11 @@ import { leftBy } from './show.ts';
 import { STATE, wordsIn } from './wake.ts';
 
 /**
- * AMEM-171: an agent of Claude Code that goes on under another account goes on as another session, a fork,
- * in another Claude Code. To One Brain it was a new agent then: the old address ended, everybody who had
- * asked it read "ended without an answer" and its person was asked instead, and the new one knew of none of
- * it. `moved.ts` keeps the address where one Claude Code goes on, after a /clear or a fork. This does it from
- * one Claude Code to the next, for who starts that one (Pulse, `onebrain message --carry`).
- *
- * It is called twice. Before the old Claude Code ends, it leaves this file in the folder, with the session
- * it goes on as: `onebrain mcp` then says goodbye without a word that the agent has ended (line.ts). Once
- * that one is gone, the folder gets the new name, and the next `onebrain mcp` finds it.
+ * AMEM-171: an agent that goes on under another Claude account is a new session, a fork, in another
+ * Claude Code. moved.ts keeps the address within one Claude Code; this keeps it from one to the
+ * next, for who starts that one (Pulse, `onebrain message --carry`). Called twice: before the old
+ * one ends it leaves this file with the next session id, so `onebrain mcp` says goodbye without
+ * "ended" (line.ts); once it is gone, the folder gets the new name.
  */
 const GOES = 'goes';
 /** For how long the file counts: a Claude Code that did not end after all says it when it does. */
@@ -46,9 +42,8 @@ export type Carried =
   | { address: string; questions: number | null };
 
 /**
- * The agent of session `from` goes on as session `to`. `nobody`: it has no address. `noted`: it still
- * runs, so this is the first call. `held`: it still runs, and this was the second. `taken`: session `to`
- * runs already, as an agent of its own, so this one has ended, and whoever asked it hears that.
+ * `nobody`: no address. `noted`: first call, still runs. `held`: second call, still runs. `taken`:
+ * `to` runs already as its own agent, so `from` has ended.
  */
 export async function carryOver(
   home: string,

@@ -18,16 +18,13 @@ export type { RedactionKind } from './detector.ts';
 export type Redacted = { text: string; found: Partial<Record<RedactionKind, number>> };
 
 /**
- * `toolOutput`: also mask the secret shapes tool output carries that the gitleaks rules miss
- * (tool-output.ts): passwords after sshpass, a password flag or a password name, cookie headers,
- * and long machine-made runs of hex or base64. The server asks for them for a source; a
- * person's file or memory does not.
+ * `toolOutput`: also mask the secrets tool output carries that the gitleaks rules miss
+ * (tool-output.ts); asked for a source, not for a person's file or memory.
  *
- * `personal: false`: leave out personal data. The mask of an email address also covers the password
- * in `postgres://app:<password>@db.example.com`, so what is secret in an address is looked for by
- * itself then (addresses.ts), and the rest of it stays.
+ * `personal: false`: leave out personal data; a secret in an address is still looked for
+ * (addresses.ts).
  *
- * `digests` does nothing any more: `toolOutput` leaves a hash that says it is one (`sha256:...`).
+ * `digests` does nothing any more.
  */
 export type RedactRules = { toolOutput?: boolean; personal?: boolean; digests?: boolean };
 
@@ -77,35 +74,17 @@ function lastUnder(sorted: number[], limit: number): number {
 const ROUNDS = 4;
 
 /**
- * Masks secrets (the gitleaks rules and One Brain's own agent keys), email addresses, phone
- * numbers and card numbers before text is stored. Pure and synchronous.
+ * Masks secrets, email addresses, phone and card numbers before text is stored. Pure and
+ * synchronous.
  *
- * A captured session is JSON lines, where a line break in a message is the two characters `\n`.
- * The letter of an escape is a word character, so a rule that starts or ends at a word boundary
- * misses a value right after or before one, and a rule that allows a few characters between a
- * name and its value misses one that escapes push further away. So when the text holds an
- * escape, the rules also read a view of it where `\n`, `\r`, `\t`, `\b`, `\f` and `\uXXXX` are
- * each one tab (a `\uXXXX` that names a character with no width is that character, NO_WIDTH), `\"`
- * is a quote, and in `\\` and `\/` the backslash is a space and the character stays. A tab parts
- * words and ends a value as a space does, and like a tab in plain text it does
- * not join the digit groups of a card or phone number. When the text holds a `\/`, the rules also
- * read a second view where it is a slash alone, so a URL written with `\/` is read as one. When it
- * holds a `\uXXXX` that names a character other than a control character (U+0000-U+001F,
- * U+007F-U+009F) or half of a surrogate pair, the rules also read a third view where each such
- * escape is the character it names, so a card or an IBAN whose groups are parted by `\u00a0` or
- * `\u202f` (the no-break spaces a browser or a word processor writes) is read as one. The first
- * view still reads it as a tab: a character glued to a value can hide it from a rule that needs a
- * space after it, as `é` after a Stripe key does. A span found in a view is taken back to the
- * text, where what an escape reads as stands on its last characters. The text itself is still
- * read too, so a value it masked before is still masked. A mask then never starts or ends inside
- * an escape (its edge moves off it, toward the mask's middle), so a JSON line stays JSON. Text
- * with no backslash is read once, as before.
+ * A captured session is JSON lines, where a line break is the characters `\n`, whose letter would
+ * stick to a value. So a text with escapes is also read with them undone (views): as blanks, `\"`
+ * as a quote, and where it holds them with `\/` as a slash and `\uXXXX` as its character. What a
+ * view finds is taken back to the text, and a mask never starts or ends inside an escape, so a JSON
+ * line stays JSON. The text itself is read too.
  *
- * Masking a value can show another one glued to it: in `4242424242424242+44 20 7946 0958` the
- * card is found, and the phone number only once a mask stands before it. So the masked text is
- * searched again while that finds more, ROUNDS searches at most, and what it finds is taken back
- * to the text: redact of the result finds nothing more, and `found` counts each mask once. Text
- * where one search finds everything gets what it got from one search.
+ * A mask can uncover another value glued to it, so the result is searched again while that finds
+ * more, ROUNDS times at most: redact of the result finds nothing more.
  */
 export function redact(text: string, rules: RedactRules = {}): Redacted {
   const { masked } = maskAll(text, rules);
@@ -113,17 +92,11 @@ export function redact(text: string, rules: RedactRules = {}): Redacted {
 }
 
 /**
- * redact of a text that is stored in parts: the masked text, cut where the text is cut at `cuts`
- * (increasing offsets into the text). Joined, the parts are what redact gives for the whole text,
- * character for character. A text cut first and masked part by part is not: a rule reads across
- * a line break (the value on the line after a command, a table's rows under its header, a
- * here-document), and a word anywhere in the text switches a rule on, so a part by itself can
- * keep a secret the whole text gives away (DEV-37367). No bound on how far a rule reaches holds:
- * a table's header can stand megabytes above a cell. So whoever holds the whole text masks it
- * here, once, and cuts after that.
- *
- * A mask is never cut: one that a cut falls into goes whole to the part before the cut. A part
- * whose text was all in masks of its neighbours comes back empty.
+ * redact of a text stored in parts: the masked text, cut where the text is cut at `cuts`; joined,
+ * it is what redact gives for the whole. A part masked by itself can keep a secret the whole text
+ * gives away (a table's header can stand megabytes above a cell), so whoever holds the whole masks
+ * it once and cuts after. A mask a cut falls into goes to the part before; a part can come back
+ * empty.
  */
 export function redactInParts(
   text: string,
@@ -157,11 +130,9 @@ export function redactInParts(
 export const MASK_RULES_HEADER = 'OneBrain-Mask-Rules';
 
 /**
- * The fingerprint of the rules this file was built with, which the package's build writes here
- * (scripts/build.mjs); null in the sources. The build also puts the modules that hold the rules, and
- * rules.json, in a folder named by it, and this file imports them from there. So the name and the
- * rules are of one install however late they are asked for: `onebrain` updates itself, and npm, by
- * putting another install at the same path, also while a command that runs from it is at work.
+ * The fingerprint of the rules, which the package's build writes here (scripts/build.mjs) and null
+ * in the sources. The build puts the rule modules in a folder named by it, so name and rules are of
+ * one install even when `onebrain` updates itself while running.
  */
 const BUILT = null as string | null;
 
@@ -216,14 +187,9 @@ const loaded = BUILT === null ? loadedSources() : null;
 let fingerprint: Promise<string> | undefined;
 
 /**
- * The fingerprint of the rules this module masks by (rulesFingerprintOf). The server says its own
- * with every answer to a capture (MASK_RULES_HEADER), and a client masks a session before it cuts
- * it only when the two are the same (uploadSession): a text masked first by other rules can keep
- * what the server's rules alone would mask. In the monorepo, and so on the server, it is worked out
- * from the sources beside this file, as they were when it loaded. The npm package holds no sources:
- * its build works the same fingerprint out from them and writes it into this file (BUILT). Rejects
- * where the rules that are loaded cannot be named (loadedSources): the server then names none, and
- * a client cuts first.
+ * The fingerprint of the rules this module masks by. The server says its own with every capture
+ * answer, and a client masks before it cuts only when the two are the same (uploadSession). From
+ * the sources here, or BUILT in the npm package. Rejects when the loaded rules cannot be named.
  */
 export function rulesFingerprint(): Promise<string> {
   if (BUILT !== null) return Promise.resolve(BUILT);
@@ -251,11 +217,9 @@ export async function sourceMask(): Promise<{
 }
 
 /**
- * redact's spans and the text masked. Two searches, each with its rounds. The first reads only what
- * was read before DEV-32571 and runs to its end, so what it masked then it masks now, whatever the
- * second one finds. The second reads the rest (find's `search`), first in the text itself, and adds
- * to the first one's masks: a round of it can find less once a mask stands where a rule of the
- * first search would have read on, as in `sk_live_<another key>`.
+ * redact's spans and the masked text. Two searches, each with its rounds: the first runs to its
+ * end, then the second (find's `search`) adds to its masks, as a round of the second can find less
+ * once a mask stands where a rule of the first would have read on.
  */
 function maskAll(text: string, rules: RedactRules) {
   // Looking for every keyword is a large part of a search's time, so a later search looks only for
@@ -388,17 +352,10 @@ const FORGE =
 const NESTED = 5;
 
 /**
- * Readings of JSON in a JSON string, for a source. A Codex record holds a tool's output as JSON in a
- * JSON string, so a quote in a command it ran is `\\\"` in the record's raw text and `\"` in the view
- * redact describes, and a value in quotes there stands behind a backslash in both: the rules that
- * know a secret by its name and its quotes (`token = "..."`) missed it. Here the record's escapes are
- * read (`\\` is one backslash, `\"` a quote, a line break a tab), then the escapes of that reading,
- * up to NESTED times, and each reading is a view. The first one differs from the view redact
- * describes only where the record holds a `\\`, which it reads as the one backslash the string holds
- * (`-U CORP\admin%...`), so only text that holds a `\\` has these views, and the way back goes
- * through every reading. Each reading of nothing but backslashes is half as long as the one before.
- * The gitleaks rules read each with its line breaks as they are (`lines`): some of them read to the
- * end of a line, and a record is one line of up to a few MB.
+ * Readings of JSON in a JSON string, for a source: a Codex record holds a tool's output so, and a
+ * quoted value in it stands behind backslashes that hide it from the rules. The record's escapes
+ * are read, then those of that reading, up to NESTED times, each a view. Only for text that holds
+ * `\\`. The gitleaks rules also read each with its line breaks kept (`lines`).
  */
 function nested(text: string, escapes: Escapes): View[] {
   if (!escapes.starts.some((at) => text[at + 1] === '\\')) return [];
@@ -602,10 +559,9 @@ function mask(text: string, spans: Span[]): Redacted & { back: (span: Span) => S
 
 /**
  * The text with each escape read as redact describes, and the way back: what an escape reads as
- * stands on the escape's last characters in the text. In the `slash` view `\/` reads as `/` alone,
- * in the `named` view a `\uXXXX` as the character it names (named), when it names one. The
- * `decoded` reading is the string JSON holds, but for a line break or a control character, which
- * reads as a tab (nested): `\\` is one backslash, `\/` a slash and `\uXXXX` what it names.
+ * stands on its last characters. `slash` reads `\/` as `/`, `named` reads `\uXXXX` as its
+ * character, `decoded` is the string JSON holds but with line breaks and control characters as
+ * tabs.
  */
 function squeeze(
   text: string,
@@ -652,17 +608,10 @@ const WRITTEN = /%[0-9A-Fa-f]{2}|\\(?:x[0-9A-Fa-f]{2}|[0-3][0-7]{2}|U[0-9A-Fa-f]
 const HEX_PAIR = /[0-9A-Fa-f]{2}/y;
 
 /**
- * A reading of a view with each escape that is not JSON's read as the character it names, or
- * undefined when it holds none. A URL in a URL writes `?token=<key>&` as `%3Ftoken%3D<key>%26`, a
- * shell's `$'...'` and Python's `repr` write `\x3d`, `printf` writes `\075` and `\033[31m`: the last
- * character of each is a letter or a digit, and a rule that knows a key by its shape wants none
- * right before it. So 62 of 106 kinds of key stayed readable behind one (DEV-32571).
- *
- * Any character but a printable ASCII one reads as a tab, which parts words as a blank does. A
- * percent sign encoded again (`%253D`, `%25253D`) reads as what it stands for at last. A mask
- * that starts or ends on such a character takes the whole escape. Only the gitleaks rules and One
- * Brain's own keys are looked for here: an address behind `%40` is read in the text itself
- * (pii.ts), and the letter after an escaped backslash (`\\n`) stays a letter, as in plain text.
+ * A view with each escape that is not JSON's read as its character: `%3D`, `\x3d`, `\075`,
+ * `\033[31m`, whose last letter or digit would stick to a key and hide it. What is not printable
+ * ASCII reads as a tab, and a percent encoded again reads through. Only the gitleaks rules and our
+ * own keys read it. Undefined when there is none.
  */
 function written(view: View): View | undefined {
   const { text } = view;

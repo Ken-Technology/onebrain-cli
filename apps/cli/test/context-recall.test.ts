@@ -808,7 +808,7 @@ describe('a .onebrain.json the API would refuse (D20, task 212)', () => {
       const line = lines[0] as string;
       expect(line).toContain(join(repo, '.onebrain.json'));
       expect(line).toContain('"clients/Acme Corp"');
-      expect(line).toContain('onebrain init --scope');
+      expect(line).toContain('Fix its "scope".');
       expect(t.stdout(), args.join(' ')).toBe(asContext[shown](line));
     }
     // --scope wins over the file, which is then not read.

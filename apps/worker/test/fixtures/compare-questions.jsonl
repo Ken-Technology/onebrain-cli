@@ -1,0 +1,5 @@
+{"question":"What tier does Acme pay for?","expected":["notes/pricing.md"]}
+{"question":"When does the Acme contract renew?","expected":["notes/renewal.md"]}
+{"question":"How often do database passwords rotate?","expected":["notes/security.md"]}
+{"question":"Who greets a newcomer at the start?","expected":["notes/onboarding.md"]}
+{"question":"When is the workplace shut for the winter break?","expected":["notes/holidays.md"]}

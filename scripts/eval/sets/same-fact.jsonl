@@ -1,0 +1,112 @@
+{"id":"same-01","label":"same","kind":"reword","a":"Acme pays net 90.","b":"Acme's payment terms are 90 days."}
+{"id":"same-02","label":"same","kind":"reword","a":"Pricing is $30 monthly.","b":"We charge $30 a month."}
+{"id":"same-03","label":"same","kind":"reword","a":"Acme renews in April.","b":"Acme's renewal comes up in April."}
+{"id":"same-04","label":"same","kind":"reword","a":"Globex has 1,200 seats.","b":"Globex is licensed for 1200 seats."}
+{"id":"same-05","label":"same","kind":"reword","a":"Initech prefers email over phone calls.","b":"Initech would rather be emailed than called."}
+{"id":"same-06","label":"same","kind":"reword","a":"Bob Smith owns the Acme account.","b":"The Acme account is owned by Bob Smith."}
+{"id":"same-07","label":"same","kind":"reword","a":"Acme's CFO is Dana Lee.","b":"Dana Lee is the CFO at Acme."}
+{"id":"same-08","label":"same","kind":"reword","a":"Acme does not pay by card.","b":"Acme doesn't pay by card."}
+{"id":"same-09","label":"same","kind":"reword","a":"Acme rotates its API keys monthly.","b":"Acme rotates its API keys every month."}
+{"id":"same-10","label":"same","kind":"reword","a":"The team syncs on Tuesdays.","b":"The team sync is every Tuesday."}
+{"id":"same-11","label":"same","kind":"reword","a":"Acme is on an annual plan.","b":"Acme is on a yearly plan."}
+{"id":"same-12","label":"same","kind":"reword","a":"Globex pays its invoices by cheque only.","b":"Globex only ever settles an invoice with a cheque."}
+{"id":"same-13","label":"same","kind":"reword","a":"Churn fell to 30% last quarter.","b":"Last quarter churn dropped to 30 percent."}
+{"id":"same-14","label":"same","kind":"reword","a":"Hooli's contract ends on 1 March 2027.","b":"Hooli's contract runs until March 1, 2027."}
+{"id":"same-15","label":"same","kind":"reword","a":"Umbrella hosts its data in Frankfurt.","b":"Umbrella keeps its data in a Frankfurt data center."}
+{"id":"same-16","label":"same","kind":"reword","a":"The deal is worth $25k.","b":"The deal is valued at $25,000."}
+{"id":"same-17","label":"same","kind":"reword","a":"Soylent wants weekly status reports.","b":"Soylent asked for a status report every week."}
+{"id":"same-18","label":"same","kind":"reword","a":"Initech uses Jira for project tracking.","b":"Initech tracks its projects in Jira."}
+{"id":"same-19","label":"same","kind":"reword","a":"Vandelay imports latex only.","b":"Vandelay imports nothing but latex."}
+{"id":"same-20","label":"same","kind":"reword","a":"Acme never pays late.","b":"Acme has never paid an invoice late."}
+{"id":"same-21","label":"same","kind":"reword","a":"Stark pays every invoice within 14 days.","b":"Stark settles invoices inside 14 days."}
+{"id":"same-22","label":"same","kind":"reword","a":"Our main contact at Wayne is Lucius Fox.","b":"Lucius Fox is our point of contact at Wayne."}
+{"id":"same-23","label":"same","kind":"reword","a":"Cyberdyne ships from Sacramento.","b":"Cyberdyne's shipments leave from Sacramento."}
+{"id":"same-24","label":"same","kind":"reword","a":"The onboarding call takes 45 minutes.","b":"Onboarding calls last 45 minutes."}
+{"id":"same-25","label":"same","kind":"reword","a":"Tyrell has 3 admins.","b":"There are 3 admins at Tyrell."}
+{"id":"same-26","label":"same","kind":"reword","a":"Acme wants invoices in euros.","b":"Acme asked to be invoiced in euros."}
+{"id":"same-27","label":"same","kind":"reword","a":"Globex's budget for the year is $50,000.","b":"Globex has a $50,000 budget this year."}
+{"id":"same-28","label":"same","kind":"reword","a":"Pied Piper signed in May 2026.","b":"Pied Piper's contract was signed in May 2026."}
+{"id":"same-29","label":"same","kind":"reword","a":"Initech meets with us every Monday.","b":"We have a call with Initech each Monday."}
+{"id":"same-30","label":"same","kind":"reword","a":"Hooli is no longer a customer.","b":"Hooli stopped being a customer."}
+{"id":"same-31","label":"same","kind":"reword","a":"The renewal discount is 10%.","b":"Renewals get a 10 percent discount."}
+{"id":"same-32","label":"same","kind":"reword","a":"Acme's support plan covers weekends.","b":"Acme's support plan includes Saturday and Sunday."}
+{"id":"same-33","label":"same","kind":"reword","a":"Massive Dynamic pays quarterly.","b":"Massive Dynamic is billed once a quarter."}
+{"id":"same-34","label":"same","kind":"reword","a":"The API rate limit is 100 requests per minute.","b":"The API allows 100 requests a minute."}
+{"id":"same-35","label":"same","kind":"reword","a":"Deploys happen on Fridays.","b":"Deployments happen on Fridays."}
+{"id":"same-36","label":"same","kind":"reword","a":"Pricing is $30 monthly.","b":"Prices are $30 a month."}
+{"id":"same-37","label":"same","kind":"reword","a":"Never deploy on Fridays.","b":"Deploys on Fridays are not allowed."}
+{"id":"same-38","label":"same","kind":"reword","a":"Backups run nightly at 2am.","b":"Backup jobs run nightly at 2am."}
+{"id":"same-39","label":"same","kind":"reword","a":"Invoices go out on the 1st.","b":"Invoicing happens on the 1st."}
+{"id":"same-40","label":"same","kind":"reword","a":"Contracts over $50k need CEO sign-off.","b":"Anything above $50k must be signed by the CEO."}
+{"id":"same-41","label":"same","kind":"reword","a":"Payments are due within 30 days.","b":"Payment is due within 30 days."}
+{"id":"same-42","label":"same","kind":"reword","a":"Billing for Globex runs on the 1st.","b":"Bills for Globex go out on the 1st."}
+{"id":"same-43","label":"same","kind":"reword","a":"Meetings with Initech start at 9am.","b":"Meeting times with Initech start at 9am."}
+{"id":"same-44","label":"same","kind":"reword","a":"Upgrades need admin approval.","b":"Upgrading needs admin approval."}
+{"id":"same-45","label":"same","kind":"reword","a":"Renewals at Hooli need legal review.","b":"Renewing with Hooli needs a legal review."}
+{"id":"same-46","label":"same","kind":"reword","a":"Deliveries to Stark arrive on Thursdays.","b":"Delivery to Stark is on Thursdays."}
+{"id":"diff-01","label":"different","kind":"number","a":"Pricing is $30 monthly.","b":"Pricing is $25 monthly."}
+{"id":"diff-02","label":"different","kind":"number","a":"Acme pays net 90.","b":"Acme pays net 30."}
+{"id":"diff-03","label":"different","kind":"number","a":"Globex has 1,200 seats.","b":"Globex has 1,500 seats."}
+{"id":"diff-04","label":"different","kind":"number","a":"The deal is worth $25k.","b":"The deal is worth $40k."}
+{"id":"diff-05","label":"different","kind":"number","a":"Churn fell to 30% last quarter.","b":"Churn fell to 20% last quarter."}
+{"id":"diff-06","label":"different","kind":"number","a":"Tyrell has 3 admins.","b":"Tyrell has 5 admins."}
+{"id":"diff-07","label":"different","kind":"number","a":"The onboarding call takes 45 minutes.","b":"The onboarding call takes 30 minutes."}
+{"id":"diff-08","label":"different","kind":"number","a":"Stark pays every invoice within 14 days.","b":"Stark pays every invoice within 30 days."}
+{"id":"diff-09","label":"different","kind":"date","a":"Acme renews in April.","b":"Acme renews in May."}
+{"id":"diff-10","label":"different","kind":"date","a":"Hooli's contract ends on 1 March 2027.","b":"Hooli's contract ends on 1 June 2027."}
+{"id":"diff-11","label":"different","kind":"date","a":"Pied Piper signed in May 2026.","b":"Pied Piper signed in July 2026."}
+{"id":"diff-12","label":"different","kind":"date","a":"The team syncs on Tuesdays.","b":"The team syncs on Thursdays."}
+{"id":"diff-13","label":"different","kind":"date","a":"Initech meets with us every Monday.","b":"Initech meets with us every Friday."}
+{"id":"diff-14","label":"different","kind":"date","a":"The launch is planned for 2026-10-01.","b":"The launch is planned for 2026-11-15."}
+{"id":"diff-15","label":"different","kind":"date","a":"Acme's fiscal year starts in January.","b":"Acme's fiscal year starts in October."}
+{"id":"diff-16","label":"different","kind":"date","a":"Invoices are due on the 1st of each month.","b":"Invoices are due on the 15th of each month."}
+{"id":"diff-17","label":"different","kind":"name","a":"Bob Smith owns the Acme account.","b":"Dana Lee owns the Acme account."}
+{"id":"diff-18","label":"different","kind":"name","a":"Acme's CFO is Dana Lee.","b":"Acme's CFO is Priya Patel."}
+{"id":"diff-19","label":"different","kind":"name","a":"Acme hosts on AWS.","b":"Acme hosts on Azure."}
+{"id":"diff-20","label":"different","kind":"name","a":"Initech uses Jira for project tracking.","b":"Initech uses Linear for project tracking."}
+{"id":"diff-21","label":"different","kind":"name","a":"Our main contact at Wayne is Lucius Fox.","b":"Our main contact at Wayne is Alfred Pennyworth."}
+{"id":"diff-22","label":"different","kind":"name","a":"Umbrella hosts its data in Frankfurt.","b":"Umbrella hosts its data in Dublin."}
+{"id":"diff-23","label":"different","kind":"name","a":"Globex pays through Stripe.","b":"Globex pays through PayPal."}
+{"id":"diff-24","label":"different","kind":"name","a":"The Acme account is run by Bob.","b":"The Acme account is run by Dana."}
+{"id":"diff-25","label":"different","kind":"name","a":"Globex is based in the UK.","b":"Globex is based in the US."}
+{"id":"diff-26","label":"different","kind":"frequency","a":"Acme rotates its API keys monthly.","b":"Acme rotates its API keys weekly."}
+{"id":"diff-27","label":"different","kind":"frequency","a":"Soylent wants weekly status reports.","b":"Soylent wants monthly status reports."}
+{"id":"diff-28","label":"different","kind":"frequency","a":"Massive Dynamic pays quarterly.","b":"Massive Dynamic pays annually."}
+{"id":"diff-29","label":"different","kind":"frequency","a":"Pricing is $30 a month.","b":"Pricing is $30 a year."}
+{"id":"diff-30","label":"different","kind":"frequency","a":"The report runs daily.","b":"The report runs every two weeks."}
+{"id":"diff-31","label":"different","kind":"frequency","a":"Acme pays monthly.","b":"Acme pays upfront."}
+{"id":"diff-32","label":"different","kind":"frequency","a":"Backups run every day.","b":"Backups run every week."}
+{"id":"diff-33","label":"different","kind":"negation","a":"Acme pays by card.","b":"Acme does not pay by card."}
+{"id":"diff-34","label":"different","kind":"negation","a":"Acme uses SSO.","b":"Acme no longer uses SSO."}
+{"id":"diff-35","label":"different","kind":"negation","a":"Acme pays late.","b":"Acme never pays late."}
+{"id":"diff-36","label":"different","kind":"negation","a":"Globex allows remote work.","b":"Globex doesn't allow remote work."}
+{"id":"diff-37","label":"different","kind":"negation","a":"Hooli is a customer.","b":"Hooli is no longer a customer."}
+{"id":"diff-38","label":"different","kind":"negation","a":"Initech can sign before March.","b":"Initech can't sign before March."}
+{"id":"diff-39","label":"different","kind":"negation","a":"Soylent wants a dedicated account manager.","b":"Soylent does not want a dedicated account manager."}
+{"id":"diff-40","label":"different","kind":"word","a":"Acme pays by card.","b":"Acme pays by wire transfer."}
+{"id":"diff-41","label":"different","kind":"word","a":"Initech prefers email over phone calls.","b":"Initech prefers phone calls over email."}
+{"id":"diff-42","label":"different","kind":"word","a":"Vandelay imports latex only.","b":"Vandelay exports latex only."}
+{"id":"diff-43","label":"different","kind":"unrelated","a":"Acme pays net 90.","b":"Acme's office is in Berlin."}
+{"id":"diff-44","label":"different","kind":"unrelated","a":"Pricing is $30 monthly.","b":"Globex hired a new head of sales."}
+{"id":"diff-45","label":"different","kind":"unrelated","a":"Initech prefers email over phone calls.","b":"Initech uses Jira for project tracking."}
+{"id":"diff-46","label":"different","kind":"unrelated","a":"Soylent ships on Mondays only.","b":"Soylent hired a new head of procurement."}
+{"id":"diff-47","label":"different","kind":"unrelated","a":"Umbrella renews every March.","b":"Umbrella owes us a reference call."}
+{"id":"diff-48","label":"different","kind":"unrelated","a":"Hooli's contract ends on 1 March 2027.","b":"Hooli wants SSO before launch."}
+{"id":"diff-49","label":"different","kind":"unrelated","a":"The team syncs on Tuesdays.","b":"The team uses Notion for docs."}
+{"id":"diff-50","label":"different","kind":"unrelated","a":"Acme rotates its API keys monthly.","b":"Acme stores its logs for 90 days."}
+{"id":"diff-51","label":"different","kind":"word","a":"The Initech deal is won.","b":"The Initech deal is lost."}
+{"id":"diff-52","label":"different","kind":"word","a":"Acme's discount request was approved.","b":"Acme's discount request was rejected."}
+{"id":"diff-53","label":"different","kind":"word","a":"SSO is on for the Globex workspace.","b":"SSO is off for the Globex workspace."}
+{"id":"diff-54","label":"different","kind":"word","a":"Two-factor login is enabled for Hooli.","b":"Two-factor login is disabled for Hooli."}
+{"id":"diff-55","label":"different","kind":"word","a":"Acme wants the invoice before delivery.","b":"Acme wants the invoice after delivery."}
+{"id":"diff-56","label":"different","kind":"word","a":"Umbrella asked us to increase their seat count.","b":"Umbrella asked us to decrease their seat count."}
+{"id":"diff-57","label":"different","kind":"word","a":"Personal devices are allowed at Stark.","b":"Personal devices are forbidden at Stark."}
+{"id":"diff-58","label":"different","kind":"word","a":"The Soylent support ticket is open.","b":"The Soylent support ticket is closed."}
+{"id":"diff-59","label":"different","kind":"word","a":"Wayne accepted our renewal offer.","b":"Wayne declined our renewal offer."}
+{"id":"diff-60","label":"different","kind":"word","a":"The Tyrell security review is internal.","b":"The Tyrell security review is external."}
+{"id":"diff-61","label":"different","kind":"word","a":"The Hooli invoice is paid.","b":"The Hooli invoice is unpaid."}
+{"id":"diff-62","label":"different","kind":"word","a":"Vandelay wants to upgrade its plan.","b":"Vandelay wants to downgrade its plan."}
+{"id":"diff-63","label":"different","kind":"word","a":"Data exports are required for Cyberdyne.","b":"Data exports are optional for Cyberdyne."}
+{"id":"diff-64","label":"different","kind":"word","a":"The Massive Dynamic case study is public.","b":"The Massive Dynamic case study is private."}
+{"id":"diff-65","label":"different","kind":"word","a":"Pied Piper's account is active.","b":"Pied Piper's account is inactive."}
+{"id":"diff-66","label":"different","kind":"word","a":"The Globex pilot succeeded.","b":"The Globex pilot failed."}

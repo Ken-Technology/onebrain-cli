@@ -117,8 +117,7 @@ async function picked(ask: Ask, id: string, word: string, said: string) {
 }
 
 /**
- * Shows a chat as it goes on and sends it what is typed, until the chat has ended or somebody leaves:
- * with `/detach`, or with `leaving`, which Ctrl-C aborts. Leaving ends nothing but this.
+ * Shows a chat and sends what is typed until it ends, `/detach` or Ctrl-C (which ends only this).
  */
 export async function attached(
   given: Given,

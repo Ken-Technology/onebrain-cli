@@ -1,0 +1,32 @@
+none + installCaptureHooks: "~/.gemini/settings.json" | .gemini/settings.json=f42eede2d419
+none + installContextHooks: {"file":"~/.gemini/settings.json","prompt":true} | .gemini/settings.json=d22e61504f10
+none + installMessageHooks: "~/.gemini/settings.json" | .gemini/settings.json=e0018cece80b
+none + removeCaptureHooks: []
+none + installedHook: null
+none + registerStdioMcp: "~/.gemini/settings.json" | .gemini/settings.json=3e8eed07be78
+none + mcpUrl: null
+none + everything: ["\"~/.gemini/settings.json\"","{\"file\":\"~/.gemini/settings.json\",\"prompt\":true}","\"~/.gemini/settings.json\"","[\"~/.gemini/settings.json\"]","null","\"~/.gemini/settings.json\"","null"] | .gemini/settings.json=0f9745251075
+theirs + installCaptureHooks: "~/.gemini/settings.json" | .gemini/settings.json=dd7e6ec4209b | .gemini/settings.json.onebrain-backup=c4dd808bead2
+theirs + installContextHooks: {"file":"~/.gemini/settings.json","prompt":true} | .gemini/settings.json=e194d3acca78 | .gemini/settings.json.onebrain-backup=c4dd808bead2
+theirs + installMessageHooks: "~/.gemini/settings.json" | .gemini/settings.json=c7676ea98b6f | .gemini/settings.json.onebrain-backup=c4dd808bead2
+theirs + removeCaptureHooks: []
+theirs + installedHook: null
+theirs + registerStdioMcp: "~/.gemini/settings.json" | .gemini/settings.json=cb8601d783f9 | .gemini/settings.json.onebrain-backup=c4dd808bead2
+theirs + mcpUrl: "https://one.example/mcp"
+theirs + everything: ["\"~/.gemini/settings.json\"","{\"file\":\"~/.gemini/settings.json\",\"prompt\":true}","\"~/.gemini/settings.json\"","[\"~/.gemini/settings.json\"]","null","\"~/.gemini/settings.json\"","null"] | .gemini/settings.json=7976dc59831c | .gemini/settings.json.onebrain-backup=c4dd808bead2
+older + installCaptureHooks: "~/.gemini/settings.json" | .gemini/settings.json=7a0b6a7e5515 | .gemini/settings.json.onebrain-backup=b88eaf6cb3fc
+older + installContextHooks: {"file":"~/.gemini/settings.json","prompt":true} | .gemini/settings.json=022bf5f5e298 | .gemini/settings.json.onebrain-backup=b88eaf6cb3fc
+older + installMessageHooks: "~/.gemini/settings.json" | .gemini/settings.json.onebrain-backup=b88eaf6cb3fc
+older + removeCaptureHooks: ["~/.gemini/settings.json"] | .gemini/settings.json=9907d9df643b | .gemini/settings.json.onebrain-backup=b88eaf6cb3fc
+older + installedHook: "'/old/node' '/old/cli.js' init hook gemini"
+older + registerStdioMcp: "~/.gemini/settings.json" | .gemini/settings.json=6926fb1fd98c | .gemini/settings.json.onebrain-backup=b88eaf6cb3fc
+older + mcpUrl: "https://one.example/mcp"
+older + everything: ["\"~/.gemini/settings.json\"","{\"file\":\"~/.gemini/settings.json\",\"prompt\":true}","\"~/.gemini/settings.json\"","[\"~/.gemini/settings.json\"]","null","\"~/.gemini/settings.json\"","null"] | .gemini/settings.json=7976dc59831c | .gemini/settings.json.onebrain-backup=b88eaf6cb3fc
+odd + installCaptureHooks: "~/.gemini/settings.json" | .gemini/settings.json=60c9ea7e82ad | .gemini/settings.json.onebrain-backup=6f77832ec4e9
+odd + installContextHooks: {"file":"~/.gemini/settings.json","prompt":true} | .gemini/settings.json=a6cae2a94cca | .gemini/settings.json.onebrain-backup=6f77832ec4e9
+odd + installMessageHooks: "~/.gemini/settings.json" | .gemini/settings.json=8f3e49fdb95e | .gemini/settings.json.onebrain-backup=6f77832ec4e9
+odd + removeCaptureHooks: []
+odd + installedHook: null
+odd + registerStdioMcp: "~/.gemini/settings.json" | .gemini/settings.json=8aa3b29eaea7 | .gemini/settings.json.onebrain-backup=6f77832ec4e9
+odd + mcpUrl: null
+odd + everything: ["\"~/.gemini/settings.json\"","{\"file\":\"~/.gemini/settings.json\",\"prompt\":true}","\"~/.gemini/settings.json\"","[\"~/.gemini/settings.json\"]","null","\"~/.gemini/settings.json\"","null"] | .gemini/settings.json=ac41a1aa5324 | .gemini/settings.json.onebrain-backup=6f77832ec4e9

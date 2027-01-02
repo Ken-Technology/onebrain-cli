@@ -24,11 +24,12 @@ import {
   scriptExcludedDirs,
   scriptRuns,
 } from '../src/capture/from-script.ts';
+import { DEFAULTS } from '../src/capture/settings.ts';
 import { readSession, readSessions, registerSession } from '../src/capture/state.ts';
 import { type SendPart, syncSessions } from '../src/capture/sync.ts';
 import { homeVars } from './helpers.ts';
 
-// SCHEMA in bin/onebrain-capture, without its comments.
+// The script's own schema, without its comments.
 const SCHEMA = `
 create table if not exists files (
   path text primary key,
@@ -115,6 +116,13 @@ async function sync(device = true) {
     send,
     slim: (_client, bytes) => bytes,
     mask: (text) => text,
+    settings: () => DEFAULTS,
+    connection: () => ({ files: {} }),
+    others: () => () => false,
+    anew: () => {},
+    refusedBy: async () => null,
+    answeredAt: () => 0,
+    beside: () => ({ end: () => {}, holds: () => false }),
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;

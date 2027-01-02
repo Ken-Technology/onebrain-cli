@@ -63,10 +63,7 @@ export const clean = (text: string): string => asTyped(plain(text));
 /** The same with one line end behind it, and nothing for nothing. */
 export const lines = (text: string): string => (text.trim() ? `${text.replace(/\n+$/, '')}\n` : '');
 
-/**
- * The server's object as it is. Where a text in it looks like a block of One Brain's, every sign that
- * can make one is written as \uXXXX: that reads as the same object, and as no block.
- */
+/** As is, but where a text looks like a One Brain block, its signs are \uXXXX. */
 export function exact(answer: unknown, indent = 2): string {
   const json = printedJson(answer, indent);
   if (withoutTags(json) === json) return json;

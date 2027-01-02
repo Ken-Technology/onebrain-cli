@@ -2889,7 +2889,7 @@
           "repo": {
             "type": "string",
             "maxLength": 500,
-            "description": "The repository the session was worked in: its name (ken-backend) or its git remote's URL. Stored as the lowercase name; the folder map files the source's memories by it. One that is not a repository name is not stored, and never refuses the capture"
+            "description": "The repository the session was worked in: its name (acme-backend) or its git remote's URL. Stored as the lowercase name; the folder map files the source's memories by it. One that is not a repository name is not stored, and never refuses the capture"
           },
           "content": {
             "type": "string",
@@ -3604,6 +3604,40 @@
         },
         "additionalProperties": false
       },
+      "BoardApproval": {
+        "type": "object",
+        "properties": {
+          "principalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "description": "Their address in One Brain"
+          },
+          "name": {
+            "type": "string"
+          },
+          "github": {
+            "type": "string",
+            "description": "The address of the GitHub account they act on the board with, in small letters"
+          },
+          "githubId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GitHub's number for the account they sign in with, which a new username does not change. null when One Brain knows none"
+          }
+        },
+        "required": [
+          "principalId",
+          "email",
+          "name",
+          "github",
+          "githubId"
+        ]
+      },
       "Group": {
         "type": "object",
         "properties": {
@@ -3736,7 +3770,27 @@
           },
           "address": {
             "type": "string",
-            "description": "Its fixed address for agent messages, such as grok-bot (PUT agents/{id}/address). Left out for an agent that has none, and while the workspace's agentMessages is off"
+            "description": "Its fixed address for agent messages, such as help-bot (PUT agents/{id}/address). Left out for an agent that has none, and while the workspace's agentMessages is off"
+          },
+          "hears": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "description": "The workspace agents its fixed address also hears, though its key opens one folder (PUT agents/{id}/address/hears). Left out when none"
           }
         },
         "required": [
@@ -3782,6 +3836,24 @@
         "required": [
           "description"
         ]
+      },
+      "AddressHearsBody": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 20,
+            "description": "The ids of the workspace agents the address also hears. It replaces the list before; empty names nobody"
+          }
+        },
+        "required": [
+          "agents"
+        ],
+        "additionalProperties": false
       },
       "AgentKey": {
         "type": "object",
@@ -7448,7 +7520,7 @@
             "minLength": 1,
             "maxLength": 1024,
             "description": "The landing folder: a shared folder that exists",
-            "example": "ken-brain"
+            "example": "team"
           },
           "similarity": {
             "type": "boolean",
@@ -9773,7 +9845,7 @@
                   "string",
                   "null"
                 ],
-                "description": "What fails now, as the service names it; from a VM in a cloud, a sentence"
+                "description": "What fails now, as the service names it; from a nightly job of the operator, a sentence"
               },
               "since": {
                 "type": [
@@ -19340,6 +19412,125 @@
         }
       }
     },
+    "/v1/workspaces/{workspace}/board-people": {
+      "get": {
+        "operationId": "listBoardPeople",
+        "description": "The members an admin approved to act on the workspace's board, by email. For the board, with the key of an agent that belongs to the workspace, whatever its scopes, also while it is paused. And for a person who is a workspace admin. 403 for the key of a person's agent, an editor and a viewer.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The approved members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BoardApproval"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace}/groups": {
       "get": {
         "operationId": "listGroups",
@@ -20899,6 +21090,134 @@
         }
       }
     },
+    "/v1/workspaces/{workspace}/agents/{id}/address/hears": {
+      "put": {
+        "operationId": "setAgentAddressHears",
+        "description": "Names the workspace agents that an agent's fixed address also hears. While the agent's keys open one folder each, its address is its owner's agents' alone; a workspace agent named here finds it, writes to it and gets its answers too, and the address reads what that agent writes to it. The list replaces the one before. Only the person the address answers for names one: its agent's owner, or for a workspace agent the person picked for it, who has to be a workspace admin. A named agent has no person picked for it, or that same one. An empty list may also come from a workspace admin. 409 for an agent without a fixed address. 404 while the workspace's agentMessages is off.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The workspace agents",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressHearsBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The agent with who its address hears",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace}/agents/{id}/webhook": {
       "put": {
         "operationId": "setAgentWebhook",
@@ -22011,10 +22330,10 @@
               "type": "string",
               "maxLength": 200,
               "default": "",
-              "description": "Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so a Linear issue such as DEV-1234 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept"
+              "description": "Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so an issue key such as ABC-123 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept"
             },
             "required": false,
-            "description": "Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so a Linear issue such as DEV-1234 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept",
+            "description": "Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so an issue key such as ABC-123 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept",
             "name": "find",
             "in": "query"
           },
@@ -24493,10 +24812,10 @@
               "type": "string",
               "minLength": 3,
               "maxLength": 32,
-              "description": "The pool's address, such as grok-bot"
+              "description": "The pool's address, such as help-bot"
             },
             "required": true,
-            "description": "The pool's address, such as grok-bot",
+            "description": "The pool's address, such as help-bot",
             "name": "pool",
             "in": "path"
           }
@@ -24613,10 +24932,10 @@
               "type": "string",
               "minLength": 3,
               "maxLength": 32,
-              "description": "The pool's address, such as grok-bot"
+              "description": "The pool's address, such as help-bot"
             },
             "required": true,
-            "description": "The pool's address, such as grok-bot",
+            "description": "The pool's address, such as help-bot",
             "name": "pool",
             "in": "path"
           },
@@ -24753,10 +25072,10 @@
               "type": "string",
               "minLength": 3,
               "maxLength": 32,
-              "description": "The pool's address, such as grok-bot"
+              "description": "The pool's address, such as help-bot"
             },
             "required": true,
-            "description": "The pool's address, such as grok-bot",
+            "description": "The pool's address, such as help-bot",
             "name": "pool",
             "in": "path"
           },
@@ -31301,7 +31620,7 @@
     "/v1/workspaces/{workspace}/coding-agents/options": {
       "post": {
         "operationId": "codingAgentsOptions",
-        "description": "What a new chat may pick from: harnesses, models, accounts, repositories and servers. Needs the agents:read scope. 404 in a workspace without coding agents.",
+        "description": "What a new chat may pick from: servers, harnesses, models, accounts and repositories. For the models of one harness, name it in harness. Needs the agents:read scope. 404 in a workspace without coding agents.",
         "security": [
           {
             "bearer": []
@@ -31340,7 +31659,27 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "brief": {
+                    "type": "boolean",
+                    "description": "Names and numbers, and models only with harness or q. false: all of it, very long"
+                  },
+                  "harness": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "claude, codex, grok, cursor or opencode"
+                  },
+                  "box": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A server, by its name in agent_servers. Without one: every server"
+                  },
+                  "q": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Words of a model"
+                  }
+                },
                 "additionalProperties": false
               }
             }
@@ -31362,22 +31701,34 @@
                       "description": "The version of the form of this answer"
                     },
                     "harnesses": {
-                      "description": "The harnesses, and what each can do"
+                      "description": "The harnesses, and what each can do. With brief: where each is signed in, its default model and how many it has"
                     },
                     "models": {
-                      "description": "The models, with their efforts"
+                      "description": "The models, with their efforts. With brief: only with harness or q, and one row has the `ids` of all that differ in nothing else"
                     },
                     "accounts": {
-                      "description": "The accounts, with their use and their servers"
+                      "description": "The accounts, with their use and their servers. With brief: how many are signed in and have room, by harness and server"
                     },
                     "boxes": {
-                      "description": "The servers, and whether each answered"
+                      "description": "The servers, and whether each answered. With brief: the state of each in words"
                     },
                     "repos": {
-                      "description": "The repositories"
+                      "description": "The repositories. With brief: their names"
+                    },
+                    "modes": {
+                      "description": "With brief: the modes a start takes"
+                    },
+                    "worktrees": {
+                      "description": "With brief: the worktrees a start takes"
                     },
                     "auto": {
                       "description": "What auto would take"
+                    },
+                    "total": {
+                      "description": "With brief: how many there are"
+                    },
+                    "more": {
+                      "description": "With brief: what shows the rest"
                     },
                     "read_at": {
                       "description": "When this was read, in epoch seconds"
@@ -31993,7 +32344,27 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "brief": {
+                    "type": "boolean",
+                    "description": "A line for each: usable or why not, and what is left. false: all of it, very long"
+                  },
+                  "harness": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "claude, codex, grok, cursor or opencode"
+                  },
+                  "box": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A server, by its name in agent_servers. Without one: every server"
+                  },
+                  "q": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Words of a name"
+                  }
+                },
                 "additionalProperties": false
               }
             }
@@ -32015,13 +32386,28 @@
                       "description": "The version of the form of this answer"
                     },
                     "providers": {
-                      "description": "The vendors"
+                      "description": "The vendors. Not with brief"
                     },
                     "accounts": {
-                      "description": "The accounts, with their sign-ins and their use"
+                      "description": "The accounts, with their sign-ins and their use. With brief: a line for each"
+                    },
+                    "usable": {
+                      "description": "With brief: how many can be used now"
+                    },
+                    "boxes": {
+                      "description": "With brief: the servers the lines are about"
+                    },
+                    "errors": {
+                      "description": "With brief: the servers that did not answer, and why"
                     },
                     "can_act": {
                       "description": "Whether you may change them"
+                    },
+                    "total": {
+                      "description": "With brief: how many there are"
+                    },
+                    "more": {
+                      "description": "With brief: what shows the rest"
                     },
                     "read_at": {
                       "description": "When this was read, in epoch seconds"
@@ -36437,10 +36823,224 @@
         }
       }
     },
+    "/v1/workspaces/{workspace}/coding-agents/file_add": {
+      "post": {
+        "operationId": "codingAgentsFileAdd",
+        "description": "Upload a file for an agent, up to about 780 KB. Its id goes into `files` of a start, a message, a fork or a skill. Needs the agents:control scope. 404 in a workspace without coding agents.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{6}-[a-km-np-z2-9]{6}$",
+              "description": "The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right",
+              "example": "261230-k3f9qa"
+            },
+            "required": false,
+            "description": "The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right",
+            "name": "x-onebrain-agent-chat",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "What to do it with",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its name, with its ending"
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its bytes in base64. Or send `text`"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What is in it, for a file of words"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "v": {
+                      "type": "number",
+                      "enum": [
+                        1
+                      ],
+                      "description": "The version of the form of this answer"
+                    },
+                    "file": {
+                      "description": "The file. `id` is what `files` takes, and only from whoever uploaded it"
+                    }
+                  },
+                  "required": [
+                    "v"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is not possible now, and the message says why (conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "42"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace}/coding-agents/create": {
       "post": {
         "operationId": "codingAgentsCreate",
-        "description": "Start a coding agent on one of our servers. Pass an idempotency_key: a second try then starts no second agent. Needs the agents:control scope. 404 in a workspace without coding agents.",
+        "description": "Start a coding agent on one of your servers. Pass an idempotency_key: a second try then starts no second agent. Needs the agents:control scope. 404 in a workspace without coding agents.",
         "security": [
           {
             "bearer": []
@@ -36629,7 +37229,7 @@
                       "minLength": 1
                     },
                     "minItems": 1,
-                    "description": "Files to send along, by the ids they got when they were uploaded"
+                    "description": "Files to send along, by the ids agent_file_add gave"
                   },
                   "share": {
                     "type": "string",
@@ -37006,7 +37606,7 @@
                       "minLength": 1
                     },
                     "minItems": 1,
-                    "description": "Files to send along, by the ids they got when they were uploaded"
+                    "description": "Files to send along, by the ids agent_file_add gave"
                   },
                   "linear": {
                     "type": "string",
@@ -37253,7 +37853,7 @@
                       "minLength": 1
                     },
                     "minItems": 1,
-                    "description": "Files to send along, by the ids they got when they were uploaded"
+                    "description": "Files to send along, by the ids agent_file_add gave"
                   },
                   "idempotency_key": {
                     "type": "string",
@@ -37709,9 +38309,19 @@
                     "type": "string",
                     "enum": [
                       "queue",
+                      "step",
                       "steer"
                     ],
-                    "description": "queue, as without this: after the turn that runs. steer: into it"
+                    "description": "queue, as without this: after the turn that runs. step: at its next step. steer: into it"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1,
+                    "description": "Files to send along, by the ids agent_file_add gave"
                   },
                   "idempotency_key": {
                     "type": "string",
@@ -39216,6 +39826,210 @@
         }
       }
     },
+    "/v1/workspaces/{workspace}/coding-agents/close": {
+      "post": {
+        "operationId": "codingAgentsClose",
+        "description": "End a running turn and the programs of a chat, and keep the chat. The next message goes on in it. Needs the agents:control scope. 404 in a workspace without coding agents.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The workspace slug"
+            },
+            "required": true,
+            "description": "The workspace slug",
+            "name": "workspace",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{6}-[a-km-np-z2-9]{6}$",
+              "description": "The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right",
+              "example": "261230-k3f9qa"
+            },
+            "required": false,
+            "description": "The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right",
+            "name": "x-onebrain-agent-chat",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "What to do it with",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The chat, by its id, like 261230-k3f9qa"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "v": {
+                      "type": "number",
+                      "enum": [
+                        1
+                      ],
+                      "description": "The version of the form of this answer"
+                    },
+                    "done": {
+                      "description": "What the runner said: it took the command"
+                    }
+                  },
+                  "required": [
+                    "v"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is not possible now, and the message says why (conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The workspace key is revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "42"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait",
+                  "example": "2"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace}/coding-agents/stop": {
       "post": {
         "operationId": "codingAgentsStop",
@@ -39963,7 +40777,7 @@
                       "minLength": 1
                     },
                     "minItems": 1,
-                    "description": "Files to send along, by the ids they got when they were uploaded"
+                    "description": "Files to send along, by the ids agent_file_add gave"
                   },
                   "model": {
                     "type": "string",

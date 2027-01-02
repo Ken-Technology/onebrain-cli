@@ -1,5 +1,6 @@
 // `onebrain server` in a process of its own, for a test that stops or kills it. As the real one, but for
-// the 150 seconds in which a restore looks for another server: it waits a tenth of a second at most.
+// the 150 seconds in which a restore looks for another server: it waits a tenth of a second at most. Its
+// memory and disk are always enough, however little this machine has free.
 import { homedir } from 'node:os';
 import type { Io } from '../../src/client.ts';
 import server from '../../src/commands/server.ts';
@@ -10,6 +11,8 @@ import { thisMachine } from '../../src/server/up.ts';
 const here = thisMachine(null);
 const around = {
   ...here,
+  freeMemory: () => 5 * 1024 ** 3,
+  freeDisk: () => 50 * 1024 ** 3,
   sleep: (ms: number, stop?: AbortSignal) => here.sleep(Math.min(ms, 100), stop),
 };
 const io: Io = {

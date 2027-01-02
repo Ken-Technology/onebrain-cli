@@ -1,0 +1,1 @@
+ALTER TABLE "memories" ADD COLUMN "regroup_at" timestamp with time zone;

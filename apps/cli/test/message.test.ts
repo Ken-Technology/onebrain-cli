@@ -133,16 +133,16 @@ describe('sending', () => {
   });
 
   it('to a fixed address, as to any address (DEV-34828)', async () => {
-    for (const to of ['grok-bot', 'reviewer', 'a-b']) {
+    for (const to of ['help-bot', 'reviewer', 'a-b']) {
       const got = await run([to, 'The', 'build', 'is green'], { post: [sent({ to })] });
       expect(got).toMatchObject({ code: 0, out: `Sent to ${to}.\n`, err: '' });
       expect(got.calls[0]?.body).toEqual({ from: 'm3qa', to, text: 'The build is green' });
     }
-    const asked = await run(['grok-bot', 'Which port?', '--needs-reply'], {
-      post: [sent({ to: 'grok-bot', ref: '4hzk' })],
+    const asked = await run(['help-bot', 'Which port?', '--needs-reply'], {
+      post: [sent({ to: 'help-bot', ref: '4hzk' })],
     });
-    expect(asked.out).toBe('Asked grok-bot. Its answer names 4hzk.\n');
-    expect(asked.calls[0]?.body).toMatchObject({ to: 'grok-bot', needsReply: true });
+    expect(asked.out).toBe('Asked help-bot. Its answer names 4hzk.\n');
+    expect(asked.calls[0]?.body).toMatchObject({ to: 'help-bot', needsReply: true });
   });
 
   it('a line for each agent it went to', async () => {
@@ -213,7 +213,7 @@ describe('sending', () => {
     for (const [args, text] of [
       [['confirmed', '--reply-to', '4hzk'], 'confirmed'],
       [['all-good', 'here', '--reply-to', '4hzk'], 'all-good here'],
-      [['grok-bot', '9090', '--reply-to', '4hzk'], 'grok-bot 9090'],
+      [['help-bot', '9090', '--reply-to', '4hzk'], 'help-bot 9090'],
     ] as [string[], string][]) {
       const got = await run(args);
       expect(got).toMatchObject({ code: 0, out: 'Sent to k7f2.\n' });
@@ -360,13 +360,13 @@ describe('--find', () => {
   it('says of a fixed address that it is one, and when it last called (DEV-34828)', async () => {
     const fixed = { relation: 'yours', state: 'idle', repo: null, branch: null, task: null };
     const find = [
-      agent({ ...fixed, address: 'grok-bot', fixed: true, calledAt: null }),
+      agent({ ...fixed, address: 'help-bot', fixed: true, calledAt: null }),
       agent({ ...fixed, address: 'reviewer', fixed: true, calledAt: '2026-12-25T14:03:11.000Z' }),
     ];
-    const got = await run(['--find', 'grok'], { find });
+    const got = await run(['--find', 'help'], { find });
     expect(got.out).toBe(
       [
-        'grok-bot  idle  another agent of yours  fixed address, never called  -  -  -',
+        'help-bot  idle  another agent of yours  fixed address, never called  -  -  -',
         'reviewer  idle  another agent of yours  fixed address, last call 2026-12-25 14:03 UTC  -  -  -',
         '',
       ].join('\n'),

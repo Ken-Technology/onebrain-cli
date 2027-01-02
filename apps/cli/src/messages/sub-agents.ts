@@ -37,19 +37,15 @@ import {
 } from './wake.ts';
 
 /**
- * The sub-agents inside a session of Claude Code (DEV-33727). Each has an address of its own, such
- * as k7f2.1, and gets its own messages alone. The hooks know them by Claude Code's id and leave
- * files in the session's folder, which `onebrain mcp` tells the server of:
+ * Claude Code's sub-agents (DEV-33727), each with its own address (k7f2.1) and messages. Hooks
+ * leave files in the session folder for `onebrain mcp`:
  *
- *   sub-<id>     it runs: what Claude Code gave the hook at its start, and the process id of that
- *                Claude Code
- *   end-<id>     it has ended, and the server does not know yet
- *   asked-<id>   its open questions, as `asked` has the session's (wake.ts)
- *   intro-<id>   it was given its introduction. It stays: one that is resumed has read it
- *   running-<process id>  what that Claude Code said still runs in the background when a turn ended.
- *                Hooks of an older `onebrain connect` name none
- *
- * and beside the folders `.call-<id of a tool call>`: who makes this call of the tool `message`.
+ * - sub-<id>: runs (the hook's start input and its Claude Code's pid)
+ * - end-<id>: ended, server not told yet
+ * - asked-<id>: its open questions (wake.ts)
+ * - intro-<id>: it was introduced; stays
+ * - running-<pid>: what that Claude Code had running in the background when a turn ended
+ * - beside the folders, .call-<tool call id>: who makes this `message` call
  */
 const at = (dir: string, what: 'sub' | 'end' | 'intro', id: string) => join(dir, `${what}-${id}`);
 const RUNNING = /^running(?:-(\d*))?$/;
@@ -62,10 +58,7 @@ const TITLE = { ms: 1_000, every: 100 };
 const LOOK_MS = 250;
 /** One that started this shortly before a turn ended can be missing from the list of that moment. */
 const JUST_MS = 2_000;
-/**
- * How often in a row a hook can hold an agent back. When it made no tool call in between, Claude
- * Code (2.1.358) ends it the next time, whatever the hook says.
- */
+/** Claude Code ends an agent after this many holds in a row without a tool call. */
 const MOST_HELD = Number(process.env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP) || 8;
 
 export type PutSubAgent = (sub: {
@@ -79,11 +72,7 @@ const ONLY_TAGS = /^(\s*<\/?[A-Za-z][\w-]*(\s[^<>]*)?>)+\s*$/;
 /** Such tags in front of the words of a line. */
 const TAGS_FIRST = /^(\s*<\/?[A-Za-z][\w-]*(\s[^<>]*)?>)+/;
 
-/**
- * The first line of a text that a person would read: not an empty one, and not one that is only a
- * tag. A prompt that is all pasted starts with `<pasted_content id="f6ce">`, and that was the task
- * the other agents read of a real session. It looks at the first 50 lines: a prompt can be long.
- */
+/** The first line a person would read, not empty and not a tag alone; looks at 50 lines. */
 function readable(text: string): string {
   let from = 0;
   for (let n = 0; n < 50 && from < text.length; n += 1) {
@@ -96,10 +85,7 @@ function readable(text: string): string {
   return '';
 }
 
-/**
- * One line on what an agent does: the first of a text that a person would read, with what the server
- * masks in a session masked, so no secret leaves the machine.
- */
+/** One line on what an agent does, masked so no secret leaves the machine. */
 export async function taskLine(text: string): Promise<string> {
   // Imported only here: it is most of what a hook loads.
   const { redact } = await import('@useonebrain/sdk/redaction');
@@ -139,9 +125,8 @@ async function titleOf(folder: Folder, id: string): Promise<string | undefined> 
 }
 
 /**
- * Who waits for a sub-agent to end, '' for the session, and whether it runs at all by the list of
- * what is in the background. That one names a workflow and not its agents, and no agent that another
- * one waits for: so this goes up from one to the next until it finds one in the background.
+ * Who waits for a sub-agent ('' the session), and whether it runs by the background list, which
+ * names workflows and not their agents: goes up until one is in the background.
  */
 function placeOf(dir: string, id: string, list: unknown[]): { runs: boolean; above: string[] } {
   const tasks = list as ({ id?: unknown; type?: unknown } | null)[];
@@ -158,15 +143,13 @@ function placeOf(dir: string, id: string, list: unknown[]): { runs: boolean; abo
 }
 
 /**
- * The folder of the session by now, or null when this Claude Code is another agent. Asked again after
- * every wait: with a /clear it gets another name, and a write would make the old one again.
+ * The session folder now, or null when this Claude Code is another agent; asked after every wait.
  */
 type Folder = () => string | null;
 
 /**
- * Tells the server which sub-agents started and ended, and gives each its introduction. One run at
- * a time, and again when files came meanwhile. A request that fails leaves the files as they are,
- * for the next look, and says nothing: the line itself reports a server that is down.
+ * Tells the server of started and ended sub-agents and introduces each. One run at a time, again when
+ * files came meanwhile; a failed request leaves the files for the next look.
  */
 export function keepSubAgents(folder: Folder, put: PutSubAgent): () => Promise<void> {
   let busy = false;
@@ -228,8 +211,8 @@ async function keep(folder: Folder, id: string, put: PutSubAgent): Promise<void>
 }
 
 /**
- * One that ended: the server hears it, and its session gets what it did not see. For a question that
- * was on its way then the server hears it again: who asked is told that it has ended.
+ * The server hears it, and its session gets what it did not see. With a question on its way the
+ * server hears it even again, so that who asked is told that it ended.
  */
 async function over(folder: Folder, id: string, put: PutSubAgent): Promise<void> {
   let dir = folder();
@@ -277,9 +260,8 @@ const claudeOf = (dir: string, id: string): string => noted(dir, id, 'claude_pid
 const toldBy = (dir: string, id: string): string => noted(dir, id, TOLD);
 
 /**
- * Ends those that run no more, by the lists the Stop hook left: one that was stopped or interrupted
- * had no hook of its own. A list is of one Claude Code and says nothing of the sub-agents of another
- * one, as when the session is open in two windows. Those of one that is gone went with it.
+ * Ends those a Stop hook's list no longer runs (stopped or interrupted ones had no hook). A list is
+ * of one Claude Code only; the sub-agents of one that is gone went with it.
  */
 function endGone(dir: string): void {
   for (const id of idsIn(dir)) {
@@ -315,12 +297,9 @@ export function endSubAgents(dir: string): void {
 }
 
 /**
- * Fetches the sub-agents of the Claude Code `claude` from the folders beside. A session that is open
- * in two windows has one folder. It goes with one of them after a /clear, or stays with the other
- * (moved.ts), and so does the address. The sub-agents of the one that is left are agents of its new
- * session: each is registered again, told its new address, and gets here what it did not see. At its
- * old one it has ended, and who waits for its answer there is told so. `beside`: the only ones of
- * those folders where one can be.
+ * Fetches this Claude Code's sub-agents from the folders beside: after /clear in a session open
+ * twice, they are agents of the new session, registered again and told. `beside`: the only folders
+ * to check.
  */
 export function bringSubAgents(dir: string, claude: number, beside = foldersBeside(dir)): void {
   for (const from of beside) {
@@ -385,12 +364,9 @@ function isSpent({ stop_hook_active: again, agent_transcript_path: file }: HookC
 }
 
 /**
- * What a hook does for the sub-agents: SubagentStop answers here. Null: the event is not for it.
- *
- * One that ends goes on with what came for it. With an open question it waits for the answer, but
- * not for one of those who wait for it to end: its session, or the sub-agent it runs in, unless
- * something between the two runs in the background. And not where Claude Code would end it anyway:
- * what still waits then goes to its session.
+ * SubagentStop, else null. An ending one goes on with what came for it, and waits for an open
+ * answer, but not for one of those who wait for it to end (unless something between them runs in the
+ * background), and not where Claude Code would end it anyway: what waits then goes to its session.
  */
 export async function subAgents(
   { event, dir: before, input }: HookCall,

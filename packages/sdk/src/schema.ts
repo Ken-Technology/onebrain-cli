@@ -879,6 +879,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/board-people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The members an admin approved to act on the workspace's board, by email. For the board, with the key of an agent that belongs to the workspace, whatever its scopes, also while it is paused. And for a person who is a workspace admin. 403 for the key of a person's agent, an editor and a viewer. */
+        get: operations["listBoardPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/groups": {
         parameters: {
             query?: never;
@@ -988,6 +1005,23 @@ export interface paths {
         post?: never;
         /** @description Takes an agent's fixed address away: what waits for it there is not handed out any more, the name is free again, and what was written stays in the log under the address of an agent that has ended. The agent's owner or a workspace admin. 404 while the workspace's agentMessages is off. */
         delete: operations["removeAgentAddress"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/agents/{id}/address/hears": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Names the workspace agents that an agent's fixed address also hears. While the agent's keys open one folder each, its address is its owner's agents' alone; a workspace agent named here finds it, writes to it and gets its answers too, and the address reads what that agent writes to it. The list replaces the one before. Only the person the address answers for names one: its agent's owner, or for a workspace agent the person picked for it, who has to be a workspace admin. A named agent has no person picked for it, or that same one. An empty list may also come from a workspace admin. 409 for an agent without a fixed address. 404 while the workspace's agentMessages is off. */
+        put: operations["setAgentAddressHears"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2039,7 +2073,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description What a new chat may pick from: harnesses, models, accounts, repositories and servers. Needs the agents:read scope. 404 in a workspace without coding agents. */
+        /** @description What a new chat may pick from: servers, harnesses, models, accounts and repositories. For the models of one harness, name it in harness. Needs the agents:read scope. 404 in a workspace without coding agents. */
         post: operations["codingAgentsOptions"];
         delete?: never;
         options?: never;
@@ -2421,6 +2455,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/coding-agents/file_add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Upload a file for an agent, up to about 780 KB. Its id goes into `files` of a start, a message, a fork or a skill. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsFileAdd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/coding-agents/create": {
         parameters: {
             query?: never;
@@ -2430,7 +2481,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Start a coding agent on one of our servers. Pass an idempotency_key: a second try then starts no second agent. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        /** @description Start a coding agent on one of your servers. Pass an idempotency_key: a second try then starts no second agent. Needs the agents:control scope. 404 in a workspace without coding agents. */
         post: operations["codingAgentsCreate"];
         delete?: never;
         options?: never;
@@ -2602,6 +2653,23 @@ export interface paths {
         put?: never;
         /** @description End the turn that runs. The agent stays, and takes the next message. Needs the agents:control scope. 404 in a workspace without coding agents. */
         post: operations["codingAgentsInterrupt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/coding-agents/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description End a running turn and the programs of a chat, and keep the chat. The next message goes on in it. Needs the agents:control scope. 404 in a workspace without coding agents. */
+        post: operations["codingAgentsClose"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3702,7 +3770,7 @@ export interface components {
             externalRef?: string;
             /** Format: date-time */
             occurredAt?: string;
-            /** @description The repository the session was worked in: its name (ken-backend) or its git remote's URL. Stored as the lowercase name; the folder map files the source's memories by it. One that is not a repository name is not stored, and never refuses the capture */
+            /** @description The repository the session was worked in: its name (acme-backend) or its git remote's URL. Stored as the lowercase name; the folder map files the source's memories by it. One that is not a repository name is not stored, and never refuses the capture */
             repo?: string;
             /**
              * Format: binary
@@ -3934,6 +4002,17 @@ export interface components {
             /** @description The call's body carries the message's text too. The default is false: the agent reads it from One Brain with its own sign-in. Only the person the address answers for switches it on, an agent's owner or the person themselves (403 for anybody else), and only for an address they gave themselves: with url and key in the same request, or for the url they set before (400 otherwise). Never for a team agent nobody was picked for */
             sendText?: boolean;
         };
+        BoardApproval: {
+            /** Format: uuid */
+            principalId: string;
+            /** @description Their address in One Brain */
+            email: string;
+            name: string;
+            /** @description The address of the GitHub account they act on the board with, in small letters */
+            github: string;
+            /** @description GitHub's number for the account they sign in with, which a new username does not change. null when One Brain knows none */
+            githubId: string | null;
+        };
         Group: {
             /** Format: uuid */
             id: string;
@@ -3975,8 +4054,14 @@ export interface components {
              * @enum {boolean}
              */
             deleted?: true;
-            /** @description Its fixed address for agent messages, such as grok-bot (PUT agents/{id}/address). Left out for an agent that has none, and while the workspace's agentMessages is off */
+            /** @description Its fixed address for agent messages, such as help-bot (PUT agents/{id}/address). Left out for an agent that has none, and while the workspace's agentMessages is off */
             address?: string;
+            /** @description The workspace agents its fixed address also hears, though its key opens one folder (PUT agents/{id}/address/hears). Left out when none */
+            hears?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
         };
         CreateAgentBody: {
             name: string;
@@ -3987,6 +4072,10 @@ export interface components {
         UpdateAgentBody: {
             /** @description null clears it */
             description: string | null;
+        };
+        AddressHearsBody: {
+            /** @description The ids of the workspace agents the address also hears. It replaces the list before; empty names nobody */
+            agents: string[];
         };
         AgentKey: {
             /** Format: uuid */
@@ -5077,7 +5166,7 @@ export interface components {
         FolderMapInput: {
             /**
              * @description The landing folder: a shared folder that exists
-             * @example ken-brain
+             * @example team
              */
             landing: string;
             /** @description The switch for the similarity step. Left out: as it was, and off for a first map. On, it routes only once a tuning passed */
@@ -5707,7 +5796,7 @@ export interface components {
                 lastTestOk: boolean | null;
                 /** @description false: nothing on this server tests its backups. null: not known */
                 restoreTests: boolean | null;
-                /** @description What fails now, as the service names it; from a VM in a cloud, a sentence */
+                /** @description What fails now, as the service names it; from a nightly job of the operator, a sentence */
                 failing: string | null;
                 /** Format: date-time */
                 since: string | null;
@@ -12002,6 +12091,87 @@ export interface operations {
             };
         };
     };
+    listBoardPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The approved members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BoardApproval"][];
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listGroups: {
         parameters: {
             query?: never;
@@ -13078,6 +13248,91 @@ export interface operations {
             };
         };
     };
+    setAgentAddressHears: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The workspace agents */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddressHearsBody"];
+            };
+        };
+        responses: {
+            /** @description The agent with who its address hears */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getAgentWebhook: {
         parameters: {
             query?: never;
@@ -13734,7 +13989,7 @@ export interface operations {
     findAgentSessions: {
         parameters: {
             query?: {
-                /** @description Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so a Linear issue such as DEV-1234 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept */
+                /** @description Words, each a part of the address, repository, branch, task, person or client of an agent, in upper or lower case: so an issue key such as ABC-123 finds who has it in its branch or task. A word `owner/repo:path`, such as `acme/acme-app:src/billing.ts`, also fits an agent that changed that file: the whole path from the root of the repository, as the file is called, and `repo:path` where the remote of the repository names no owner. No part of a path is found: only a keyed hash of it is kept */
                 find?: string;
                 /** @description The address of the agent that asks */
                 from?: string;
@@ -15419,7 +15674,7 @@ export interface operations {
             path: {
                 /** @description The workspace slug */
                 workspace: string;
-                /** @description The pool's address, such as grok-bot */
+                /** @description The pool's address, such as help-bot */
                 pool: string;
             };
             cookie?: never;
@@ -15500,7 +15755,7 @@ export interface operations {
             path: {
                 /** @description The workspace slug */
                 workspace: string;
-                /** @description The pool's address, such as grok-bot */
+                /** @description The pool's address, such as help-bot */
                 pool: string;
                 /** @description The id of the agent whose fixed address is the member, or the principal id of a person for their own address */
                 principal: string;
@@ -15588,7 +15843,7 @@ export interface operations {
             path: {
                 /** @description The workspace slug */
                 workspace: string;
-                /** @description The pool's address, such as grok-bot */
+                /** @description The pool's address, such as help-bot */
                 pool: string;
                 /** @description The id of the agent whose fixed address is the member, or the principal id of a person for their own address */
                 principal: string;
@@ -19979,7 +20234,16 @@ export interface operations {
         /** @description What to do it with */
         requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @description Names and numbers, and models only with harness or q. false: all of it, very long */
+                    brief?: boolean;
+                    /** @description claude, codex, grok, cursor or opencode */
+                    harness?: string;
+                    /** @description A server, by its name in agent_servers. Without one: every server */
+                    box?: string;
+                    /** @description Words of a model */
+                    q?: string;
+                };
             };
         };
         responses: {
@@ -19995,18 +20259,26 @@ export interface operations {
                          * @enum {number}
                          */
                         v: 1;
-                        /** @description The harnesses, and what each can do */
+                        /** @description The harnesses, and what each can do. With brief: where each is signed in, its default model and how many it has */
                         harnesses?: unknown;
-                        /** @description The models, with their efforts */
+                        /** @description The models, with their efforts. With brief: only with harness or q, and one row has the `ids` of all that differ in nothing else */
                         models?: unknown;
-                        /** @description The accounts, with their use and their servers */
+                        /** @description The accounts, with their use and their servers. With brief: how many are signed in and have room, by harness and server */
                         accounts?: unknown;
-                        /** @description The servers, and whether each answered */
+                        /** @description The servers, and whether each answered. With brief: the state of each in words */
                         boxes?: unknown;
-                        /** @description The repositories */
+                        /** @description The repositories. With brief: their names */
                         repos?: unknown;
+                        /** @description With brief: the modes a start takes */
+                        modes?: unknown;
+                        /** @description With brief: the worktrees a start takes */
+                        worktrees?: unknown;
                         /** @description What auto would take */
                         auto?: unknown;
+                        /** @description With brief: how many there are */
+                        total?: unknown;
+                        /** @description With brief: what shows the rest */
+                        more?: unknown;
                         /** @description When this was read, in epoch seconds */
                         read_at?: unknown;
                     } & {
@@ -20396,7 +20668,16 @@ export interface operations {
         /** @description What to do it with */
         requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @description A line for each: usable or why not, and what is left. false: all of it, very long */
+                    brief?: boolean;
+                    /** @description claude, codex, grok, cursor or opencode */
+                    harness?: string;
+                    /** @description A server, by its name in agent_servers. Without one: every server */
+                    box?: string;
+                    /** @description Words of a name */
+                    q?: string;
+                };
             };
         };
         responses: {
@@ -20412,12 +20693,22 @@ export interface operations {
                          * @enum {number}
                          */
                         v: 1;
-                        /** @description The vendors */
+                        /** @description The vendors. Not with brief */
                         providers?: unknown;
-                        /** @description The accounts, with their sign-ins and their use */
+                        /** @description The accounts, with their sign-ins and their use. With brief: a line for each */
                         accounts?: unknown;
+                        /** @description With brief: how many can be used now */
+                        usable?: unknown;
+                        /** @description With brief: the servers the lines are about */
+                        boxes?: unknown;
+                        /** @description With brief: the servers that did not answer, and why */
+                        errors?: unknown;
                         /** @description Whether you may change them */
                         can_act?: unknown;
+                        /** @description With brief: how many there are */
+                        total?: unknown;
+                        /** @description With brief: what shows the rest */
+                        more?: unknown;
                         /** @description When this was read, in epoch seconds */
                         read_at?: unknown;
                     } & {
@@ -23242,6 +23533,141 @@ export interface operations {
             };
         };
     };
+    codingAgentsFileAdd: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Its name, with its ending */
+                    name: string;
+                    /** @description Its bytes in base64. Or send `text` */
+                    content?: string;
+                    /** @description What is in it, for a file of words */
+                    text?: string;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description The file. `id` is what `files` takes, and only from whoever uploaded it */
+                        file?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     codingAgentsCreate: {
         parameters: {
             query?: never;
@@ -23316,7 +23742,7 @@ export interface operations {
                         /** @description A version to pin */
                         version?: string;
                     }[];
-                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    /** @description Files to send along, by the ids agent_file_add gave */
                     files?: string[];
                     /** @description A share page to go on with, or new */
                     share?: string;
@@ -23517,7 +23943,7 @@ export interface operations {
                         /** @description A version to pin */
                         version?: string;
                     }[];
-                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    /** @description Files to send along, by the ids agent_file_add gave */
                     files?: string[];
                     /** @description The Linear issue it works on, like DEV-123 */
                     linear?: string;
@@ -23667,7 +24093,7 @@ export interface operations {
                      * @enum {string}
                      */
                     delivery?: "queue" | "step" | "steer";
-                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    /** @description Files to send along, by the ids agent_file_add gave */
                     files?: string[];
                     /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
                     idempotency_key?: string;
@@ -23952,10 +24378,12 @@ export interface operations {
                     /** @description This version */
                     version?: string;
                     /**
-                     * @description queue, as without this: after the turn that runs. steer: into it
+                     * @description queue, as without this: after the turn that runs. step: at its next step. steer: into it
                      * @enum {string}
                      */
-                    delivery?: "queue" | "steer";
+                    delivery?: "queue" | "step" | "steer";
+                    /** @description Files to send along, by the ids agent_file_add gave */
+                    files?: string[];
                     /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
                     idempotency_key?: string;
                 };
@@ -24909,6 +25337,137 @@ export interface operations {
             };
         };
     };
+    codingAgentsClose: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The chat this call comes from, by its id, when an agent in one makes it. A record: it gives no right */
+                "x-onebrain-agent-chat"?: string;
+            };
+            path: {
+                /** @description The workspace slug */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /** @description What to do it with */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The chat, by its id, like 261230-k3f9qa */
+                    id: string;
+                    /** @description A name for this call, like a uuid. The same key again within 24 hours does nothing and gets the first answer */
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description The version of the form of this answer
+                         * @enum {number}
+                         */
+                        v: 1;
+                        /** @description What the runner said: it took the command */
+                        done?: unknown;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The request is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or bad token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller may not do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is not possible now, and the message says why (conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The cursor is ahead, of a chat that is gone or of another form (stale_cursor): read a snapshot with codingAgentsRead */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The workspace key is revoked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The key is over its limit of writes or searches a minute (too_many_requests; error.kind, error.limit, error.retryAfterSeconds); try again after Retry-After. Or a limit of this tree of agents, which the message names (limit_exceeded, without Retry-After) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The database was busy with another change, or the server with other requests (busy); nothing was changed, send the request again after Retry-After. Or the coding agents did not answer (unavailable, without Retry-After): a change may have been made, and the same idempotency_key gets its answer */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     codingAgentsStop: {
         parameters: {
             query?: never;
@@ -25355,7 +25914,7 @@ export interface operations {
                     prompt: string;
                     /** @description A title */
                     title?: string;
-                    /** @description Files to send along, by the ids they got when they were uploaded */
+                    /** @description Files to send along, by the ids agent_file_add gave */
                     files?: string[];
                     /** @description A model, by its id in agent_options */
                     model?: string;

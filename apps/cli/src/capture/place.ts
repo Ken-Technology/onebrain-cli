@@ -15,8 +15,8 @@ import {
 import { liveFile } from './target.ts';
 
 /**
- * What of each session file never goes over a connection (connection.ts), by its place in the file. What
- * a line says of its time counts for nothing: a clock may be wrong, and some clients note no time.
+ * What of each session file never goes over a connection, by place in the file. Times in lines do
+ * not count: clocks can be wrong and some clients note none.
  */
 
 /** From which byte on, and up to which. */
@@ -112,10 +112,7 @@ export function lastOf(path: string, at: number): string | undefined {
   }
 }
 
-/**
- * Cursor ends a turn with a line of its own, which is not in the file any more once the session goes on:
- * what is said next starts where that line did.
- */
+/** Cursor ends a turn with a line that is gone once the session goes on: the next starts there. */
 export function endOfText(path: string, size: number): number {
   const last = endOfLines(path, size - 1);
   const line = Buffer.from(readRange(path, last, size)).toString('utf8');
@@ -141,12 +138,9 @@ export function isFork({
 export type Open = { at: number; to: number; isAnew?: boolean };
 
 /**
- * The next of a session file from `offset` on that may go over its connection. Null: only a line that is
- * not whole yet. A line that was half there at the beginning counts as from before it.
- *
- * No place holds in a file that its client wrote anew as a whole: Gemini CLI's one document always, and any
- * other when the line before the place is another one, as Cursor may do. A place past the end of a file says
- * the same. Then all that is in the file by now counts as from before (holdUpTo), and what is added goes.
+ * The next part of a file from `offset` that may go. Null: only a line not yet whole. No place
+ * holds in a file written anew as a whole (Gemini CLI's document; another line before the place, as
+ * Cursor may write; a place past the end): then all in it by now counts as from before (holdUpTo).
  */
 export function openFrom(
   path: string,

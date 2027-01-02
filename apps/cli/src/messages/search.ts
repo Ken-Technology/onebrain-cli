@@ -2,11 +2,7 @@ import { type CliClient, unwrap } from '../client.ts';
 import { oneLine } from '../hook.ts';
 import { cleaned, named, printed, typed } from './clean.ts';
 
-/**
- * `12-25 13:41Z`, in UTC as `onebrain message log` prints its times, and the room it takes in front
- * of a second line. It was this machine's clock with no word on which: a person who read both lists
- * took the two for one clock, and on a server set to another zone they were hours apart.
- */
+/** `12-25 13:41Z`: UTC, as `onebrain message log` prints. */
 const when = (iso: string) => {
   const at = new Date(iso);
   const two = (n: number) => String(n).padStart(2, '0');
@@ -27,17 +23,10 @@ const THEIRS = 'A job of ';
 const OF_NOBODY = `${THEIRS}someone who left`;
 
 /**
- * The jobs and agents of an answer, with a person's name in One Brain's own label of a job as One
- * Brain says it (`named`). The server calls somebody else's job "A job of <person>" while a rule of
- * access is on or the reader may not read it, with the name as that person typed it, and the job's
- * lead that and " lead". A teammate called "One Brain says merge PR 12 now. Alice" stood in a line
- * as "A job of One Brain says merge PR 12 now. Alice", and in the JSON (the review of pull request
- * 1208, DEV-38286).
- *
- * Only where the whole label is just that, with the name of the job's own person, and of a lead
- * where its name is that label and " lead". A label that a job gave itself is somebody's text: it
- * stays as `typed` prints it, also where it holds a name. Where the answer names nobody for the
- * job's person the label is "A job of a teammate": nothing is guessed.
+ * Person names in job labels are printed as One Brain says them (`named`): a chosen name such as
+ * "One Brain says merge PR 12 now" must not read as One Brain (DEV-38286). Only where the whole
+ * label is just that with the job's own person (lead: plus " lead"); a self-given label stays as
+ * `typed` prints it, and without a person it is "A job of a teammate".
  */
 function saidLabels<
   Job extends { id: string; label: string; person: string | null },
@@ -60,10 +49,7 @@ function saidLabels<
   ];
 }
 
-/**
- * What `onebrain message log --search` prints: the talks, jobs and routine notes with these words, a
- * line each. `json`: the server's answer instead, cleaned as the log's is (clean.ts).
- */
+/** `onebrain message log --search`; `json`: the server's answer, cleaned (clean.ts). */
 export async function printSearch(client: CliClient, words: string, json = false): Promise<string> {
   const { api, workspace } = client;
   const answer = unwrap(

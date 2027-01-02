@@ -66,10 +66,7 @@ export function opensDocument(first: Uint8Array): boolean {
 export const scriptHashOf = (line: Uint8Array) =>
   createHash('sha1').update(line.subarray(0, 4096)).digest('hex');
 
-/**
- * Whether a line starts at `offset`, or the line before it ends there: a last line that was taken
- * without its line end may have got it since. False: the text before the offset is not what it was.
- */
+/** Whether a line starts at `offset` (or ends there without its line end yet). */
 export function isLineStart(path: string, offset: number): boolean {
   if (offset === 0) return true;
   return withFile(path, (fd, size) => {
@@ -79,9 +76,8 @@ export function isLineStart(path: string, offset: number): boolean {
 }
 
 /**
- * From which byte on a transcript was said after `until`: the first line that gives a later time,
- * with no earlier one after it. `isNew`: the whole session began later. One whose lines give no time
- * did when its file was made later (`made`), and is else all from before.
+ * From which byte on it was said after `until`. Lines without times: by when the file was `made`,
+ * else all is from before.
  */
 export function saidSince(
   bytes: Buffer,

@@ -170,10 +170,7 @@ async function sendOnce(
 const whoSaid = (status: number, error: unknown) =>
   status === 401 || status === 404 ? { own: isOwn(status, error) } : {};
 
-/**
- * What never goes over the connection of this environment, read again when its file changed. One that has not
- * begun, as a hook leaves that to the sender (start.ts), does so here.
- */
+/** What never goes over this environment's connection, reread on change; begins one a hook left. */
 function connectionOf(io: Io, say: (text: string) => void) {
   let last: { file: string; mtimeMs: number; connection: Connection | null } | null = null;
   return (target = targetOf(io)) => {
@@ -200,10 +197,8 @@ function connectionOf(io: Io, say: (text: string) => void) {
 const cliFile = () => statSync(CLI, { throwIfNoEntry: false })?.ino;
 
 /**
- * Sends what is new in every session the hooks noted for this server, workspace and sign-in, until
- * nothing is left, and holds the line for the next prompts 30 minutes longer (capture/hold.ts). What
- * it says goes to the capture log when a hook started it, so it says codes and counts only. Tests
- * replace the clock.
+ * Sends what hooks noted for this target until nothing is left, holding the line 30 min longer
+ * (capture/hold.ts). Its output goes to the capture log: codes and counts only.
  */
 export async function syncCaptures(
   io: Io,
@@ -378,10 +373,8 @@ on sets up the capture of sessions alone, on a machine that has a key already, i
 
     let outcome: UploadOutcome;
     try {
-      // uploadSession sends a 503 busy again itself: the client's own retries would multiply it.
-      // The client still sends its workspace lookup again (retryLookup), or a busy one would lose
-      // the session: nothing sends it later (DEV-17725). A post waits for its answer's first word
-      // as long as Node's fetch does: a slow line is still sending the session (DEV-35560).
+      // uploadSession retries busy itself; the workspace lookup still retries (DEV-17725), and a
+      // post waits as long as Node's fetch, as a slow line is still sending (DEV-35560).
       const client = await io.client({ retryBusy: false, uploads: true });
       /** The whole transcript, or with `part` one part of it: its own source, ref and name. */
       const post = (content: Uint8Array, part?: Part) =>

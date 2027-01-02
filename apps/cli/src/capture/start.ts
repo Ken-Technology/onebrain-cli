@@ -13,11 +13,8 @@ import { readSession, replaceFile } from './state.ts';
 import { liveFile, startsDir, type Target } from './target.ts';
 
 /**
- * How a connection begins with a hook (connection.ts). A client gives a hook a second or two, and to list
- * 30,000 session files takes longer. So the hook notes how long the file of its own session is, and the
- * sender lists the others before it sends anything: what is in them by then stays here.
- *
- * One small file for each session, as hooks run side by side, and it is of the sign-in whose hook came last.
+ * A hook has a second or two, too little to list the session files: it notes its own file's length
+ * (one file per session, of the sign-in whose hook came last) and the sender lists the rest first.
  */
 export type Start = {
   /** As a session's state has it. It stays when the server says whose a key is, which the connection does not. */
@@ -63,9 +60,9 @@ export function startsOf(home: string, signIn?: SignIn): Start[] {
 }
 
 /**
- * Notes where a session starts for a connection that has not begun, unless that is noted. For one that goes
- * on, only where another sign-in did so before: what the session said until now was said to that one.
- * `isCopy`: its file will hold what another session said. `goesOn`: it is not a new one, or may not be.
+ * Notes where a session starts for a connection not begun, unless noted. For one already begun, only
+ * where another sign-in noted the session. `isCopy`: its file will hold another session's text.
+ * `goesOn`: the session is not new, or may not be.
  */
 export function noteStart(
   home: string,

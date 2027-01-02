@@ -1,0 +1,2 @@
+ALTER TABLE "workspaces" DROP CONSTRAINT "workspaces_slug_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "workspaces_slug_live_idx" ON "workspaces" USING btree ("slug") WHERE "delete_requested_at" is null;

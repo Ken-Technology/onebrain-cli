@@ -114,7 +114,7 @@ async function connected(
   const t = testIo();
   const { home } = t;
   for (const [name, content] of Object.entries(before)) put(join(home, name), content, 0o600);
-  // As on our own machines: another folder whose settings are the first one's.
+  // As on a machine with many config folders: another folder whose settings are the first one's.
   mkdirSync(join(home, '.claude-link'));
   if (posix && before['.claude/settings.json']) {
     symlinkSync(join(home, '.claude/settings.json'), join(home, '.claude-link/settings.json'));

@@ -1,0 +1,2 @@
+ALTER TABLE "improvements" DROP CONSTRAINT "improvements_deferred_reason_check";--> statement-breakpoint
+ALTER TABLE "improvements" ADD CONSTRAINT "improvements_deferred_reason_check" CHECK ("deferred_reason" in ('gate', 'uncalibrated', 'cap', 'endpoint', 'skill'));

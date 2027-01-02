@@ -1844,7 +1844,7 @@ it.skipIf(windows)(
   60_000,
 );
 
-// One settings file for 150 folders, as a person with many accounts has them.
+// One settings file that many config folders share.
 it.skipIf(windows)(
   'sets up 150 folders that share one settings file',
   async () => {

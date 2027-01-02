@@ -9,7 +9,6 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  rmSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -93,7 +92,7 @@ const close = async () => {
   stop.abort();
   await line.done;
 };
-/** Until a check passes. This box can be busy, and the first title loads the rules for secrets. */
+/** Until a check passes. The machine can be busy, and the first title loads the rules for secrets. */
 const soon = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -1,0 +1,1 @@
+ALTER TABLE "source_items" ADD COLUMN "outcomes_at" timestamp with time zone;

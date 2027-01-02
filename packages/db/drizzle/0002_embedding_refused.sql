@@ -1,0 +1,1 @@
+ALTER TABLE "chunk_embeddings" ALTER COLUMN "embedding" DROP NOT NULL;

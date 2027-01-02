@@ -3,10 +3,8 @@ import type { Io } from '../client.ts';
 import type { Run } from './docker.ts';
 
 /**
- * A program of this machine other than Docker, run to its end without a shell in between. One that is
- * not here ends with 127, as in a shell. Everyone on the machine can read its arguments: no secret.
- * One that gives no answer within `limit` ms is ended, with 124 as from `timeout`: it may wait for a
- * person, who sees nothing of it.
+ * Another program of this machine, without a shell; no secrets in arguments. Not found: 127. No
+ * answer within `limit` ms (it may wait for a person): ended, 124.
  */
 export const program =
   (file: string, env: Io['env'], limit = 120_000): Run =>

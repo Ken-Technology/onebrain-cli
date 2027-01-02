@@ -21,10 +21,7 @@ import {
 import { INTRO, leftBy, putBefore } from './show.ts';
 import { STATE, TASK, wordsIn } from './wake.ts';
 
-/**
- * The file in a folder whose agent the server knows by another id than the folder's name: it came
- * here with /clear, a resume or a fork, or its own id was taken.
- */
+/** The server's id for a folder's agent when it is not the folder's name. */
 export const SESSION = 'session';
 
 /** What the server knows the agent of a folder by. */
@@ -43,9 +40,9 @@ export function pointed(home: string, pointer: string): { dir: string | null; by
 }
 
 /**
- * The folder of the agent that a Claude Code process had in this session: under that name, or where
- * the pointer leads since a /clear. Not one of that name which another process keeps by now, and not
- * the pointer of another Claude Code that got the same process id.
+ * The folder a Claude Code's agent had in this session: under that name, or where the pointer leads
+ * after /clear; not one another process keeps now, nor by the pointer of another Claude Code that got
+ * the same pid.
  */
 export function folderSince(home: string, session: string, claudePid = ''): string | null {
   const dir = mailDir(home, 'claude-code', session);
@@ -55,10 +52,7 @@ export function folderSince(home: string, session: string, claudePid = ''): stri
   return isHere || now.by === null ? dir : now.dir;
 }
 
-/**
- * The folder that has this file by now, for a hook that waits: a /clear can give the folder another
- * name meanwhile. The one it knows when neither has it.
- */
+/** The folder that has this file now: a /clear renames folders while a hook waits. */
 export function folderWith(file: string, dir: string, claudePid: string | undefined): string {
   if (existsSync(join(dir, file))) return dir;
   // Read after that look: the pointer is written before the folder gets its new name.
@@ -71,10 +65,7 @@ export function folderWith(file: string, dir: string, claudePid: string | undefi
 export const writePointer = (pointer: string, dir: string, by: number): void =>
   writeWhole(dirname(pointer), basename(pointer), `${basename(dir)} ${nameOf(by)}\n`);
 
-/**
- * The introduction, as a message that is older than any other and wakes nobody. `atWork`: who else is
- * at work, as atWorkWords says them behind it.
- */
+/** The introduction as a message older than any, which wakes nobody. */
 export const introduction = (to: string, words: string, atWork: AtWork[] = []): Mail => ({
   id: INTRO,
   to,
@@ -86,35 +77,21 @@ export const introduction = (to: string, words: string, atWork: AtWork[] = []): 
 });
 
 /**
- * A session keeps its address over /clear, /resume and a fork (DEV-33730). Claude Code goes on with
- * a new session id there, and `onebrain mcp` beside it with the old one in its environment. The
- * hooks look for the folder of the new id. So the folder gets that name: here, which the hook calls,
- * and `onebrain mcp` when the hook could not. An address belongs to a folder, and goes where it goes.
+ * A session keeps its address over /clear, resume and fork (DEV-33730): Claude Code takes a new
+ * session id while `onebrain mcp` keeps the old one, so the folder gets the new name (here, called
+ * by the hook, or by `onebrain mcp`). An address belongs to a folder.
  *
- *   what                        says                                      who writes it
- *   .<pid of Claude Code>       the id this Claude Code is in now, and    its `onebrain mcp`, once; from
- *     (the pointer)             the pid of its `onebrain mcp`             then on the hook, the id alone
- *   <id>/held                   the one `onebrain mcp` that keeps the     that one, and only while no
- *                               folder and its line                       other one that lives is in it
- *   <id>/session                what the server knows the agent by.       here, before the folder gets
- *                               Without it, the folder's name             another name, and `held`
- *   <id>/card.json              the address the server gave for that      `held`, after each answer
+ * - .<claude pid> (pointer): the id that Claude Code is in now, and its `onebrain mcp` pid
+ * - <id>/held: the one `onebrain mcp` keeping folder and line
+ * - <id>/session: what the server knows the agent by; without it, the folder name
+ * - <id>/card.json: the address the server gave
  *
- * ("`held`" as a writer: the process that file names.)
- *
- * Why no two sessions that run have one address: the server gives one address for each `session`,
- * and only who holds a folder registers it. Who takes hold of one looks at all others that are held
- * first: when one of them has the same `session`, it takes a new one (`claim` in line.ts). After
- * that only a folder's name changes, never what is in it, and one that is held is never moved or
- * emptied for another Claude Code.
- *
- * So `from` goes on as `to` when `by` keeps it or nobody does, and nobody else keeps `to`. Where
- * `to` is open in another window, nobody reads `from` any more: it has ended. Answers whether it
- * went. `point` writes the pointer. `intro` goes along as a message that waits: `onebrain mcp` gives it,
- * for an agent whose hook does not come to show its own.
- *
- * Sub-agents run in one Claude Code, and the folder may go with another one, or stay. So each
- * `onebrain mcp` fetches those of its own Claude Code (bringSubAgents in sub-agents.ts).
+ * No two running sessions share an address: the server gives one per `session`, only a holder
+ * registers it, and whoever takes hold looks at all held folders first (`claim` in line.ts). After
+ * that only folder names change, and a held one is never moved or emptied for another Claude Code.
+ * So `from` goes on as `to` when `by` or nobody keeps it and nobody else keeps `to`; if `to` is
+ * open elsewhere, `from` has ended. True: it went. `intro` goes along as a waiting message. Each
+ * `onebrain mcp` fetches its own Claude Code's sub-agents (bringSubAgents).
  */
 export function carry(
   from: string,
@@ -144,9 +121,8 @@ export function carry(
     dropMail(to);
   }
   if (!existsSync(join(from, SESSION))) writeWhole(from, SESSION, `${basename(from)}\n`);
-  // Before the folder has its new name: a hook that finds it there shows its own, and takes this one out
-  // (moved). Added after, it came a second time where the hook was done between the two (DEV-36092).
-  // When the hook moved the folder just now this writes nothing, and a full disk holds no move up.
+  // Before the rename, so a hook finding the folder takes it (moved) and it is not shown twice
+  // (DEV-36092). After a hook's own move this writes nothing, so a full disk holds no move up.
   if (intro) {
     try {
       putMail(from, intro, true);
@@ -162,9 +138,8 @@ export function carry(
 }
 
 /**
- * What the SessionStart hook does after /clear, a resume, a fork and a compaction. The agent's
- * context has lost its introduction then, or has the one of another session: it gets it here, and
- * not as a message that waits, for which each tool call of a sub-agent would start Node.
+ * The SessionStart hook after /clear, resume, fork or compaction: the introduction is given here,
+ * not as a waiting message, for which each sub-agent tool call would start Node.
  */
 export function moved(call: HookCall, home: string, claudePid: string | undefined): HookAnswer {
   const { event, dir, input } = call;

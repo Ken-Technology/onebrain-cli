@@ -135,11 +135,7 @@ const BEFORE: Record<string, string> = {
   erased: 'Before the erasure: measured',
 };
 
-/**
- * What the last tuning found, in lines: whether it passed (with the floor and the margin), is
- * pending, or why not, then its numbers on the measuring half. A caller who is not an admin reads
- * no numbers and no reason. Numbers from before a save of the map or an erasure are said to be so.
- */
+/** The last tuning in lines. Non-admins read no numbers or reason. */
 function tuningLines(map: Shown): string[] {
   const { tuning } = map;
   const passed = tuning.passed ?? (tuning.floor !== null && tuning.margin !== null);

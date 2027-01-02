@@ -7,16 +7,14 @@ import { printEach } from '../several.ts';
 const USAGE =
   'Usage: onebrain search <query...> [--also <question>]... [--kind file|memory]... [--folder <path>] [--limit <n>] [--min-confidence <0-1>] [--scope <path>]... [--include-archived] [--json]';
 /**
- * The first hits show their whole snippet, those after them its first half (DEV-35567): a hit that
- * far down is rarely the one, and its path or id, which is what `onebrain read` takes, stays.
- * --json has every snippet whole. The MCP server holds the same two numbers (mcp/items.ts).
+ * Hits after these show half their snippet (DEV-35567), like the MCP server (mcp/items.ts); --json
+ * has all.
  */
 const WHOLE_HITS = 5;
 const SHORT_SNIPPET = 120;
 /**
- * How many hits a question shows when --limit names no number (DEV-35567). The API's own default
- * is 10; on the cases measured nothing an agent looked for stood ninth or tenth. The MCP server
- * holds the same number (mcp/tools.ts).
+ * Default hits (DEV-35567): under the API's 10, as nothing needed stood ninth or tenth. mcp/tools.ts
+ * holds the same.
  */
 const DEFAULT_HITS = 8;
 /** Under a list that the default cut: how to see more of it. */

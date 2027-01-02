@@ -44,10 +44,8 @@ const SERVICE = 'onebrain';
 const NO_SUCH_ITEM = 44;
 
 /**
- * The keychain helper would not say whether it holds a login: on a Mac the keychain is locked, as
- * it is over SSH (exit 36), or the person refused; on Linux the keyring is locked, or there is no
- * session bus or keyring service to reach (a server over SSH, where nobody may have signed in
- * yet). Not the same as "not signed in".
+ * The keychain would not say whether it holds a login (locked, refused, no keyring). Not "not
+ * signed in".
  */
 export class KeychainRefused extends Error {
   constructor(exit: number, helper: 'security' | 'secret-tool' = 'security') {
@@ -76,10 +74,8 @@ function onPath(name: string, path: string | undefined): boolean {
 }
 
 /**
- * Runs the keychain helper without blocking: a locked keyring that never answers must not hold
- * up the timers of a fail-open command. The helper is killed after 10 s, or when `signal` aborts.
- * Its stderr is kept only to be tested for text. A helper that could not start, was killed or was
- * stopped exits 1 with `stopped` on stderr: that is a refusal, never "no such item".
+ * Runs the helper without blocking; killed after 10 s or `signal`. A helper that did not run or was
+ * stopped is a refusal, never "no such item".
  */
 const defaultRun: Runner = (command, args, input, signal) =>
   new Promise((resolve) => {
@@ -296,19 +292,9 @@ function createLock(file: string, text: string): boolean {
 }
 
 /**
- * Takes the dead lock that was judged out of the way, if it is still there (DEV-19611). Only the
- * waiter that holds the claim `<file>.break` may: an exclusive create, with the lock's own bytes.
- * Under it the lock is read again and left alone unless it still holds the bytes judged dead.
- * Nothing else changes a dead lock meanwhile: its holder is gone, a create fails while it is there,
- * and every other takeover waits for the claim. So a live lock that came after the judged one is
- * never moved, and its name is never empty while it is held: before, a takeover on a judgment
- * another waiter had already acted on moved the new holder's lock aside, and a third waiter got in
- * through the empty name. True: the dead lock is gone, so try at once.
- *
- * A dead claim (its holder died within these few file calls) is taken over the same way, through
- * its own claim, and then this waiter tries again after its wait. The deepest claim is taken over
- * with no claim of its own, as every takeover was before: so no files left dead keep the lock from
- * being taken for good.
+ * Takes the judged dead lock away, only under the claim `<file>.break` (DEV-19611), after checking
+ * it still holds the judged bytes, so a newer live lock is never moved. True: gone, try at once. A
+ * dead claim is taken over through its own claim; the deepest without one.
  */
 function takeOver(
   file: string,
@@ -349,10 +335,8 @@ function takeOver(
 let takeovers = 0;
 
 /**
- * Renames the lock to a name of its own and deletes it there if its bytes are the ones judged.
- * Anything else goes back, unless a newer lock is there: a CLI from before DEV-19611, whose
- * takeover takes no claim, may have changed the lock since it was read under the claim. True: it
- * was the judged lock.
+ * Renames to an own name and deletes if the bytes are the judged ones, else puts it back (a CLI
+ * before DEV-19611 takes no claim).
  */
 function moveAside(file: string, judged: string, step: (point: string) => void): boolean {
   const aside = `${file}.${process.pid}-${takeovers++}`;
@@ -378,13 +362,8 @@ function moveAside(file: string, judged: string, step: (point: string) => void):
 }
 
 /**
- * Deletes the lock if it is still this process's. One that is not in the folder may be under
- * another name for a moment: the takeover of a CLI from before DEV-19611, which takes no claim,
- * moves the lock it judged dead aside to compare its bytes, and puts back one that is not, as this
- * live one. Put back after its holder looked, it would be held by nobody until it is 30 s old, and
- * every waiter would give up at 15 s, which Windows' slower file calls showed (DEV-18922). So it is
- * looked for again, every 20 ms for 2 s. On Windows a delete another process's open handle holds up
- * is tried again the same way.
+ * Deletes the lock if still ours. A CLI before DEV-19611 may have moved it aside briefly, so it is
+ * looked for again for 2 s (DEV-18922); also retried for a Windows handle holding up the delete.
  */
 async function releaseLock(file: string, mine: string, sleep: (ms: number) => Promise<void>) {
   for (let i = 0; i < RELEASE_TRIES; i++) {
@@ -397,13 +376,8 @@ async function releaseLock(file: string, mine: string, sleep: (ms: number) => Pr
 }
 
 /**
- * Runs `inside` while holding ~/.config/onebrain/refresh.lock, the lock every One Brain program
- * on this machine (this CLI, the desktop app) takes before it refreshes the stored login.
- * Exclusive create; a held lock is retried every 100 ms for 15 s; one older than 30 s, or dated
- * more than 30 s ahead, is taken over. A takeover holds the claim `refresh.lock.break` (exclusive
- * create) while it reads the lock again and, only if it still holds the bytes that were judged,
- * renames it to a name of its own and deletes it there; any other lock it moved goes back. After
- * the work the lock is deleted if it is still this process's (releaseLock).
+ * Runs `inside` under ~/.config/onebrain/refresh.lock, shared with the desktop app: exclusive
+ * create, retried every 100 ms for 15 s; 30 s old or ahead counts as dead (takeOver).
  */
 export async function withRefreshLock<T>(
   options: RefreshLockOptions,
@@ -500,9 +474,8 @@ export async function discover(
 }
 
 /**
- * Null: no refresh token, or the issuer refused it. `signal` stops it until the token call is sent,
- * and not after: an issuer that rotates has then ended the old refresh token, and an answer nobody
- * reads would sign the machine out.
+ * Null: no refresh token, or refused. `signal` stops only until the token call: after that a
+ * rotating issuer has ended the old token.
  */
 export async function refreshLogin(
   login: StoredLogin,
@@ -540,11 +513,8 @@ export async function refreshLogin(
 }
 
 /**
- * The one refresh every path uses, under the lock. `stale` is the access token that expired or
- * that the server refused. Answers the login to go on with, or null when nobody is signed in any
- * more: no stored login, no refresh token, or the issuer refused it. When another login was saved
- * while the issuer answered, that login, saved over by nothing; null also when the store was
- * emptied meanwhile.
+ * The one refresh, under the lock. Returns the login to go on with (one saved meanwhile wins), or
+ * null: none, no token, refused, or emptied.
  */
 export async function refreshShared(
   store: CredentialStore,
@@ -569,10 +539,8 @@ export async function refreshShared(
       throw signal.aborted ? signal.reason : error; // out of time, wherever it surfaced
     });
     if (!next) return null;
-    // A login saved while the issuer took its time (`onebrain login`, or the desktop app's sign-in,
-    // gives up on the lock after 15 s and saves without it) is newer than this refresh: it is not
-    // written over. The caller goes on with it, or with nobody when the store was emptied
-    // meanwhile. A store that will not say now gets the refreshed login, as before.
+    // A login saved while the issuer answered is newer (it saved without the lock): not
+    // overwritten.
     const stored = await store.load(url).catch(() => current);
     if (stored?.accessToken !== current.accessToken) return stored;
     // An issuer that rotates has ended the old refresh token already, so this login is the only

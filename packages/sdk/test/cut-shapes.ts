@@ -68,7 +68,7 @@ const ACROSS: Template[] = [
   },
   {
     name: 'op read, the value on the next line',
-    make: (v, r) => [`$ op read "op://Dev/${pick(r, HOSTS)}/password"`, v, 'ok'],
+    make: (v, r) => [`$ op read "op://Vault/${pick(r, HOSTS)}/password"`, v, 'ok'],
   },
   {
     name: 'a YAML block',
@@ -334,7 +334,7 @@ export function reviewCases(): [string, string, string, string][] {
   return [
     ['echo $VAR, value on the next line', '$ echo $DB_PASSWORD\n', `${a}\nok\n`, a],
     ['printenv, value on the next line', '$ printenv API_TOKEN\n', `${a}44\nok\n`, `${a}44`],
-    ['op read, value on the next line', '$ op read "op://Dev/db/password"\n', `${a}\nok\n`, a],
+    ['op read, value on the next line', '$ op read "op://Vault/db/password"\n', `${a}\nok\n`, a],
     ['YAML block', 'api_token: >-\n', `  ${a}44aa\nnext: 1\n`, `${a}44aa`],
     ['question, answer on the next line', 'What is the admin password?\n', `${a}\nThanks.\n`, a],
     [

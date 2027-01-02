@@ -23,16 +23,16 @@ const tuning = (over: Record<string, unknown> = {}) => ({
 });
 const map = (over: Record<string, unknown> = {}) => ({
   mapped: true,
-  landing: 'ken-brain',
+  landing: 'notes',
   similarity: true,
   entries: [
     {
       folder: 'engineering',
-      description: 'The Kenso platform',
-      repos: ['ken-backend', 'ken-frontend'],
+      description: 'The Acme platform',
+      repos: ['acme-backend', 'acme-frontend'],
       similarity: true,
     },
-    { folder: 'company/finance', description: 'Investors', repos: [], similarity: false },
+    { folder: 'product/roadmap', description: 'What comes next', repos: [], similarity: false },
   ],
   tuning: tuning(),
   profilesAt: null,
@@ -52,14 +52,14 @@ describe('onebrain admin folder-map show', () => {
     expect(await admin.run(['folder-map', 'show'], t.io)).toBe(0);
     expect(t.stdout()).toBe(
       [
-        'Landing folder: ken-brain',
+        'Landing folder: notes',
         'Similarity routing: off until a tuning passes',
         'Last tuning: pending (not_tuned: not run yet).',
         'Tuned: never. Profiles refreshed: never.',
         '',
-        'FOLDER           SIMILARITY  REPOS                     WHAT GOES THERE',
-        'engineering      yes         ken-backend,ken-frontend  The Kenso platform',
-        'company/finance  no          -                         Investors',
+        'FOLDER           SIMILARITY  REPOS                       WHAT GOES THERE',
+        'engineering      yes         acme-backend,acme-frontend  The Acme platform',
+        'product/roadmap  no          -                           What comes next',
         '',
       ].join('\n'),
     );
@@ -237,7 +237,7 @@ describe('onebrain admin folder-map load', () => {
   it('replaces the map with the file', async () => {
     const body = {
       landing: 'inbox',
-      entries: [{ folder: 'engineering', description: 'Code', repos: ['ken-backend'] }],
+      entries: [{ folder: 'engineering', description: 'Code', repos: ['acme-backend'] }],
     };
     const { api, calls } = fakeApi({
       [`PUT ${ROUTE}`]: (call) => ({ body: map(call.body as Record<string, unknown>) }),
@@ -255,7 +255,7 @@ describe('onebrain admin folder-map load', () => {
             {
               folder: 'engineering',
               description: 'Code',
-              repos: ['ken-backend'],
+              repos: ['acme-backend'],
               similarity: true,
             },
           ],

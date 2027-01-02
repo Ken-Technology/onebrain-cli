@@ -56,10 +56,7 @@ export function isNewer(a: string, b: string): boolean {
   return x[4] === undefined || (y[4] !== undefined && x[4] > y[4]);
 }
 
-/**
- * The Node the hooks run with, by a path that stays. The real one, as a version manager may give a
- * shell a folder of its own; under Homebrew the link it keeps, as the real one goes at each upgrade.
- */
+/** The hooks' Node, by a path that stays: the real one, or Homebrew's link. */
 export function lastingNode(node: string = process.execPath): string {
   const real = realpathSync(node);
   const brew = /^(.*)\/Cellar\/([^/]+)\/[^/]+\/bin\/node$/.exec(real);
@@ -118,10 +115,7 @@ export function newFolder(home: string): string {
   return folder;
 }
 
-/**
- * Puts a new copy in the place of the one in use, once it starts. A hook that starts in the instant
- * between the two renames finds none, and fails that once.
- */
+/** Swaps in a new copy once it starts; a hook in the instant between the renames fails once. */
 export function putInPlace(home: string, node: string, fresh: string): void {
   if (!starts(node, fresh)) throw new CliError('The new copy of the onebrain command fails.');
   const folder = installDir(home);

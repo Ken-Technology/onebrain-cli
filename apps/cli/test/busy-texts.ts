@@ -1,4 +1,4 @@
-// DEV-33603: one message of 8,000 signs held One Brain's server for 24 to 63 seconds, at every
+// DEV-33603: one message of 8,000 signs could hold a server for half a minute, at every
 // read: an expression looked for a label with gaps of any length, and tried each way to read them.
 // So whatever runs over a text that an agent, a file or a page wrote is timed on texts made of its
 // own special signs. The server's tests have the same file: the command line imports nothing

@@ -41,7 +41,7 @@ export const FIXED_ADDRESS_RULE =
   '3 to 32 lowercase letters, digits and single dashes, starting with a letter and ending with a letter or a digit, with a dash in it or more than 6 characters. It does not start with orchestrator, sub-agent, one-brain, onebrain or system, is not everyone, all-agents, my-user or the-user, nor log- and a number, has no word you, your or yours, and without a dash it does not begin like a random address with a digit in it (k7f2abc)';
 
 /**
- * Whether a word can be the fixed address of an agent, such as `grok-bot`: one its owner or an
+ * Whether a word can be the fixed address of an agent, such as `help-bot`: one its owner or an
  * admin gave it, and that stays. A dash or more than 6 characters, so none is shaped like a random
  * address. The server's agent_address_ok is the same rule, and the one that decides.
  */

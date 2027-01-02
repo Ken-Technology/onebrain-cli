@@ -11,13 +11,9 @@ const HELD = { events: 25, wait: 45 };
 const ON_ITS_WAY_MS = 5000;
 
 /**
- * What happens in a thread from a cursor on, one answer after the other, until its chat has ended. The
- * one place that asks for it. What is there already is asked for, and what happens next comes over a
- * stream (AMEM-165), which starts where the last answer ended. When a stream breaks off, the next question
- * finds out why, and waits for a server that is gone. A server without streams is only asked.
- *
- * A cursor the server no longer takes is replaced by a snapshot, which is handed on as an answer too.
- * `left` ends it, and a question that is under way when it aborts throws.
+ * A thread's answers from a cursor until the chat ends: what is there is asked for, then streamed
+ * (AMEM-165). A broken stream is followed by a question, which waits for a gone server; a cursor
+ * the server refuses becomes a snapshot. `left` ends it: a question under way then throws.
  */
 export async function* happening(
   io: Io,
@@ -85,8 +81,7 @@ export async function* happening(
 }
 
 /**
- * What a stream brings, each event as an answer of `events`, until it ends. `over`: it was there, and
- * the next question is one for what came since. `lost`: it could not be opened now. `none`: there is none.
+ * A stream's events as answers of `events`. `over`: it was there, ask for what came since. `lost`: could not open now. `none`: no streams.
  */
 async function* streaming(
   io: Io,
@@ -148,8 +143,8 @@ export async function waiting(
 }
 
 /**
- * Says how a wait ended, as `ob-agent run` does: the last text on stdout, all else on stderr. 0: every
- * turn is done. 1: one is not. 2: one waits for an answer, and here is what it asks and how to answer.
+ * The last text on stdout, the rest on stderr. 0: all turns done, 1: not, 2: one waits for an
+ * answer.
  */
 export function endOf(io: Io, answer: Obj, timeout: number | undefined, quiet: boolean): number {
   const chats = objs(answer.chats);

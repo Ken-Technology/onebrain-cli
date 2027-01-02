@@ -1,17 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { clients, type McpServer } from '../src/agents/index.ts';
+import { clients } from '../src/agents/index.ts';
 import { elapsedMs, processStart, type StartOf } from '../src/capture/desktop.ts';
 import { readSessions } from '../src/capture/state.ts';
 import init, { handleHook } from '../src/commands/init.ts';
-import { fakeApi, hookShape, native, signedIn, testIo } from './helpers.ts';
+import { loadCommands, main } from '../src/main.ts';
+import { testIo } from './helpers.ts';
 
-const server: McpServer = {
-  name: 'onebrain',
-  url: 'http://localhost:8787/mcp',
-  keyEnv: 'ONEBRAIN_API_KEY',
+const server = {
+  name: 'onebrain' as const,
+  command: '/usr/bin/node',
+  args: ['/opt/onebrain/apps/cli/src/index.ts', 'mcp'],
 };
 const command = (name: string) =>
   `"/usr/bin/node" "/opt/onebrain/apps/cli/src/index.ts" init hook ${name}`;
@@ -19,7 +20,7 @@ const json = (home: string, path: string) => JSON.parse(readFileSync(join(home, 
 const text = (home: string, path: string) => readFileSync(join(home, path), 'utf8');
 
 describe('Claude Code', () => {
-  it('adds the server and the hook once and keeps every other setting', () => {
+  it('adds the server and the capture hooks once and keeps every other setting', () => {
     const { home } = testIo();
     writeFileSync(
       join(home, '.claude.json'),
@@ -33,31 +34,21 @@ describe('Claude Code', () => {
       }),
     );
     for (let i = 0; i < 2; i++) {
-      clients['claude-code'].registerMcp(home, server);
-      clients['claude-code'].installHook(home, command('claude-code'));
+      clients['claude-code'].registerStdioMcp(home, server);
+      clients['claude-code'].installCaptureHooks(home, command('claude-code'));
     }
     const config = json(home, '.claude.json');
     expect(config.theme).toBe('dark');
     expect(Object.keys(config.mcpServers)).toEqual(['other', 'onebrain']);
     expect(config.mcpServers.onebrain).toEqual({
-      type: 'http',
-      url: 'http://localhost:8787/mcp',
-      headers: { Authorization: `Bearer \${ONEBRAIN_API_KEY}` },
+      type: 'stdio',
+      command: server.command,
+      args: server.args,
     });
-    expect(JSON.stringify(config.mcpServers.onebrain)).not.toMatch(/ob_[A-Za-z0-9]/);
     const settings = text(home, '.claude/settings.json');
-    expect(settings.match(/init hook claude-code/g)).toHaveLength(1);
+    expect(settings.match(/init hook claude-code/g)).toHaveLength(3);
     expect(settings).toContain('echo bye');
     expect(existsSync(join(home, '.claude.json.onebrain-backup'))).toBe(true);
-  });
-
-  it('writes no header when the client signs in itself', () => {
-    const { home } = testIo();
-    clients['claude-code'].registerMcp(home, { ...server, keyEnv: null });
-    expect(json(home, '.claude.json').mcpServers.onebrain).toEqual({
-      type: 'http',
-      url: 'http://localhost:8787/mcp',
-    });
   });
 
   it('reads the transcript path and session id from its hook input', () => {
@@ -80,55 +71,17 @@ describe('Codex', () => {
     mkdirSync(join(home, '.codex'));
     const original = 'model = "gpt-5"\n\n[mcp_servers.other]\ncommand = "x"\n';
     writeFileSync(join(home, '.codex/config.toml'), original);
-    clients.codex.registerMcp(home, server);
-    clients.codex.registerMcp(home, { ...server, url: 'https://brain.test/mcp' });
+    clients.codex.registerStdioMcp(home, server);
+    clients.codex.registerStdioMcp(home, { ...server, args: ['/other/index.js', 'mcp'] });
     const toml = text(home, '.codex/config.toml');
     expect(toml.startsWith(original)).toBe(true);
     expect(toml.match(/\[mcp_servers\.onebrain\]/g)).toHaveLength(1);
-    expect(toml).toContain('url = "https://brain.test/mcp"');
-    expect(toml).toContain('bearer_token_env_var = "ONEBRAIN_API_KEY"');
+    expect(toml).toContain('args = ["/other/index.js","mcp"]');
     expect(existsSync(join(home, '.codex/config.toml.onebrain-backup'))).toBe(true);
-  });
-
-  it('leaves a hand-written onebrain table alone', () => {
-    const { home } = testIo();
-    mkdirSync(join(home, '.codex'));
-    const mine = '[mcp_servers.onebrain]\nurl = "https://mine.test/mcp"\n';
-    writeFileSync(join(home, '.codex/config.toml'), mine);
-    expect(() => clients.codex.registerMcp(home, server)).toThrow(/already/);
-    expect(text(home, '.codex/config.toml')).toBe(mine);
-  });
-
-  it('adds the SessionEnd hook to hooks.json once', () => {
-    const { home } = testIo();
-    for (let i = 0; i < 2; i++) clients.codex.installHook(home, command('codex'));
-    const hooks = json(home, '.codex/hooks.json').hooks.SessionEnd;
-    expect(hooks).toHaveLength(1);
-    expect(hooks[0].hooks[0]).toEqual({ type: 'command', command: command('codex') });
   });
 });
 
 describe('Cursor', () => {
-  it('adds the server with an env reference and a sessionEnd hook', () => {
-    const { home } = testIo();
-    mkdirSync(join(home, '.cursor'));
-    writeFileSync(
-      join(home, '.cursor/hooks.json'),
-      JSON.stringify({ version: 1, hooks: { stop: [{ command: 'x' }] } }),
-    );
-    for (let i = 0; i < 2; i++) {
-      clients.cursor.registerMcp(home, server);
-      clients.cursor.installHook(home, command('cursor'));
-    }
-    expect(json(home, '.cursor/mcp.json').mcpServers.onebrain).toEqual({
-      url: 'http://localhost:8787/mcp',
-      headers: { Authorization: `Bearer \${env:ONEBRAIN_API_KEY}` },
-    });
-    const hooks = json(home, '.cursor/hooks.json');
-    expect(hooks.hooks.stop).toEqual([{ command: 'x' }]);
-    expect(hooks.hooks.sessionEnd).toEqual([{ command: command('cursor') }]);
-  });
-
   it('needs a transcript path in its hook input', () => {
     const ok = JSON.stringify({
       conversation_id: 'c1',
@@ -141,7 +94,7 @@ describe('Cursor', () => {
     ).toBeNull();
   });
 
-  // What Cursor's PowerShell wrapper hands the hook on Windows (seen on the Zenbook, DEV-18922):
+  // What Cursor's PowerShell wrapper hands the hook on Windows (DEV-18922):
   // two byte order marks, and a line end of its own.
   it('reads its hook input behind the byte order marks Windows PowerShell puts in front', () => {
     const input = `\uFEFF\uFEFF${JSON.stringify({ session_id: 'c1', transcript_path: 'C:\\t\\c.jsonl' })}\n\r\n`;
@@ -155,25 +108,6 @@ describe('Cursor', () => {
       transcriptPath: 'C:\\t\\\uFEFFc.jsonl',
       sessionId: 'c\uFEFF1',
     });
-  });
-});
-
-describe('Gemini CLI', () => {
-  it('adds httpUrl, an env reference and a SessionEnd hook to settings.json', () => {
-    const { home } = testIo();
-    mkdirSync(join(home, '.gemini'));
-    writeFileSync(join(home, '.gemini/settings.json'), JSON.stringify({ theme: 'x' }));
-    for (let i = 0; i < 2; i++) {
-      clients.gemini.registerMcp(home, server);
-      clients.gemini.installHook(home, command('gemini'));
-    }
-    const settings = json(home, '.gemini/settings.json');
-    expect(settings.theme).toBe('x');
-    expect(settings.mcpServers.onebrain).toEqual({
-      httpUrl: 'http://localhost:8787/mcp',
-      headers: { Authorization: 'Bearer $ONEBRAIN_API_KEY' },
-    });
-    expect(settings.hooks.SessionEnd).toHaveLength(1);
   });
 });
 
@@ -230,12 +164,12 @@ describe('init hook', () => {
       const { sessions, own } = await hook([name, '--shared'], input(extra));
       return { cwd: sessions[0]?.cwd, own };
     };
-    expect((await cwdOf('claude-code', { cwd: '/work/ken-backend' })).cwd).toBe(
-      '/work/ken-backend',
+    expect((await cwdOf('claude-code', { cwd: '/work/acme-backend' })).cwd).toBe(
+      '/work/acme-backend',
     );
     expect(
-      (await cwdOf('cursor', { workspace_roots: ['/work/ken-frontend', '/work/other'] })).cwd,
-    ).toBe('/work/ken-frontend');
+      (await cwdOf('cursor', { workspace_roots: ['/work/acme-frontend', '/work/other'] })).cwd,
+    ).toBe('/work/acme-frontend');
     // How Cursor writes a folder on Windows.
     expect((await cwdOf('cursor', { workspace_roots: ['/c:/work/app'] })).cwd).toBe('c:/work/app');
     for (const extra of [{}, { cwd: '' }, { cwd: 7 }, { workspace_roots: [] }]) {
@@ -396,138 +330,45 @@ describe('init hook', () => {
   });
 });
 
-describe('init and session captures', () => {
-  const PRIVATE_LINE = 'Session captures stay private to you.';
-  const SHARED_LINE = "Session captures go to the workspace's capture folder when one is set.";
-  const hookOf = (home: string) =>
-    json(home, '.claude/settings.json').hooks.SessionEnd[0].hooks[0].command as string;
-  const run = async (home: string | null, args: string[]) => {
-    const t = testIo({ ...(home ? { home } : {}) });
-    mkdirSync(join(t.home, '.claude'), { recursive: true });
-    expect(await init.run(args, t.io)).toBe(0);
-    return { home: t.home, out: t.stdout(), hook: hookOf(t.home) };
-  };
-
-  it('writes the hook with --private by default, says so, and keeps it on a second run', async () => {
-    const first = await run(null, []);
-    expect(first.hook).toMatch(/ init hook claude-code --private$/);
-    expect(first.out).toContain(`${PRIVATE_LINE}\n`);
-    const again = await run(first.home, []);
-    expect(again.hook).toBe(first.hook);
-    expect(again.out).toContain(`${PRIVATE_LINE}\n`);
-    expect(again.out).not.toContain('Kept from before');
-  });
-
-  it('writes it without --private with --share-captures, keeps that without the flag, and --no-share-captures turns it off', async () => {
-    const shared = await run(null, ['--share-captures']);
-    expect(shared.hook).toMatch(/ init hook claude-code --share-captures$/);
-    expect(shared.hook).not.toContain('--private');
-    expect(shared.out).toContain(`${SHARED_LINE}\n`);
-    const again = await run(shared.home, []);
-    expect(again.hook).toBe(shared.hook);
-    expect(again.out).toContain(
-      `${SHARED_LINE} Kept from before; --no-share-captures turns it off.\n`,
-    );
-    const settings = text(shared.home, '.claude/settings.json');
-    expect(settings.match(/init hook claude-code/g)).toHaveLength(1);
-    const off = await run(shared.home, ['--no-share-captures']);
-    expect(off.hook).toMatch(/ init hook claude-code --private$/);
-    expect(off.out).toContain(`${PRIVATE_LINE}\n`);
-  });
-
-  it('turns a hook written before the choice into a private one', async () => {
-    const { home } = testIo();
-    clients['claude-code'].installHook(home, command('claude-code'));
-    const { hook, out } = await run(home, []);
-    expect(hook).toMatch(/ init hook claude-code --private$/);
-    expect(out).toContain(PRIVATE_LINE);
-  });
-
-  it('reads the hook each client installed', () => {
+describe('the hook a set-up installed', () => {
+  it('is read back for each client', () => {
     const { home } = testIo();
     for (const name of ['claude-code', 'codex', 'cursor', 'gemini'] as const) {
       expect(clients[name].installedHook(home)).toBeNull();
-      clients[name].installHook(home, `${command(name)} --share-captures`);
+      clients[name].installCaptureHooks(home, `${command(name)} --share-captures`);
       expect(clients[name].installedHook(home)).toBe(`${command(name)} --share-captures`);
     }
   });
 });
 
-describe('init', () => {
-  it('sets up only the clients it finds', async () => {
-    const t = testIo({ env: { ONEBRAIN_API_KEY: 'ob_x' } });
-    mkdirSync(join(t.home, '.claude'));
-    expect(await init.run([], t.io)).toBe(0);
-    expect(t.stdout()).toContain(
-      native(
-        'Claude Code: MCP server in ~/.claude.json, session-end hook in ~/.claude/settings.json',
-      ),
-    );
-    expect(t.stdout()).not.toContain('Codex');
-    expect(existsSync(join(t.home, '.codex'))).toBe(false);
-    expect(json(t.home, '.claude/settings.json').hooks.SessionEnd[0].hooks[0].command).toMatch(
-      hookShape('claude-code', 'init hook claude-code --private'),
-    );
-  });
+describe('onebrain init, which sets nothing up any more', () => {
+  const LINE =
+    'onebrain init is gone: use onebrain connect. It shares what your sessions teach with your team; with --no-share-captures they stay private, as with init.';
 
-  it('says so when no client is found', async () => {
-    const t = testIo();
-    expect(await init.run([], t.io)).toBe(0);
-    expect(t.stderr()).toContain('No supported AI client found. Pass --client <name>');
-    expect(t.stdout()).toBe('');
-  });
-
-  it('honours --client and --skip-hook, and takes --skip-skills from an old script', async () => {
-    for (const old of [[], ['--skip-skills']]) {
+  it('tells whoever types it in one line to use connect, and writes nothing', async () => {
+    for (const args of [
+      [],
+      ['--client', 'claude-code', '--share-captures'],
+      ['--scope', 'clients/acme'],
+      ['--skip-skills'],
+    ]) {
       const t = testIo();
-      expect(await init.run(['--client', 'gemini', '--skip-hook', ...old], t.io)).toBe(0);
-      expect(t.stdout()).toBe(native('Gemini CLI: MCP server in ~/.gemini/settings.json\n'));
-      expect(t.stderr()).toBe('');
-      expect(json(t.home, '.gemini/settings.json').hooks).toBeUndefined();
+      mkdirSync(join(t.home, '.claude'));
+      expect(await init.run(args, t.io)).toBe(2);
+      expect([t.stdout(), t.stderr()]).toEqual(['', `${LINE}\n`]);
+      expect(readdirSync(t.home)).toEqual(['.claude']);
+      expect(readdirSync(join(t.home, '.claude'))).toEqual([]);
     }
   });
 
-  it('writes no skill folder, asks the API for nothing, and leaves the skills it once wrote alone', async () => {
-    const { api, calls } = fakeApi({});
-    const fresh = testIo({ api });
-    signedIn(fresh.home);
-    expect(await init.run(['--client', 'claude-code'], fresh.io)).toBe(0);
-    for (const path of ['.agents', '.claude/skills', '.config/onebrain/skills.json']) {
-      expect(existsSync(join(fresh.home, path)), path).toBe(false);
-    }
-    // A home an earlier version synced: a skill in both folders, and the record of it.
-    const before = testIo({ api });
-    signedIn(before.home);
-    const record = JSON.stringify({
-      version: 1,
-      skills: { 'reply-pricing': { version: 1, roots: [join(before.home, '.agents/skills')] } },
-    });
-    const kept = {
-      '.agents/skills/reply-pricing/SKILL.md': 'old',
-      '.claude/skills/reply-pricing/SKILL.md': 'old',
-      '.config/onebrain/skills.json': record,
-    };
-    for (const [path, body] of Object.entries(kept)) {
-      mkdirSync(dirname(join(before.home, path)), { recursive: true });
-      writeFileSync(join(before.home, path), body);
-    }
-    expect(await init.run([], before.io)).toBe(0);
-    for (const [path, body] of Object.entries(kept)) expect(text(before.home, path)).toBe(body);
-    expect(calls).toEqual([]);
-  });
-
-  it('refuses a client name it does not know', async () => {
-    const t = testIo();
-    await expect(init.run(['--client', 'vim'], t.io)).rejects.toMatchObject({ exitCode: 2 });
-  });
-
-  it('reports a config file it cannot parse, carries on, and leaves it alone', async () => {
-    const t = testIo();
-    mkdirSync(join(t.home, '.cursor'));
-    writeFileSync(join(t.home, '.cursor/mcp.json'), '{ not json');
-    expect(await init.run(['--client', 'cursor', '--client', 'gemini'], t.io)).toBe(1);
-    expect(text(t.home, '.cursor/mcp.json')).toBe('{ not json');
-    expect(t.stderr()).toContain('not valid JSON');
-    expect(t.stdout()).toContain('Gemini CLI:');
+  it('is not listed with the commands, and says the same to --help', async () => {
+    const commands = await loadCommands();
+    const list = testIo();
+    expect(await main(['help'], list.io, commands)).toBe(0);
+    expect(list.stdout()).toContain('  connect');
+    expect(list.stdout()).not.toMatch(/^ {2}init /m);
+    const help = testIo();
+    expect(await main(['init', '--help'], help.io, commands)).toBe(0);
+    expect(help.stdout()).toBe(`${LINE}\n`);
   });
 });

@@ -83,9 +83,8 @@ type Skipped = { id: string; reason: string };
 type Answer = { moved?: number; merged?: number; archived?: number; skipped: Skipped[] };
 
 /**
- * One call, sent again after a 409 conflict (a memory changed while the server held the batch:
- * nothing was written) and after a 429, up to RETRIES times. A 503 busy is the client's to send
- * again. Any other refusal ends the run: the progress file keeps what is done.
+ * Retries a 409 (a memory changed while the batch was held, nothing written) and a 429, up to
+ * RETRIES times; 503 busy is the client's. Any other refusal ends the run.
  */
 async function sendBatch(call: () => Promise<{ data?: Answer; response: Response }>) {
   for (let retry = 0; ; retry++) {

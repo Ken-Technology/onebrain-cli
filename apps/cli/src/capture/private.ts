@@ -16,9 +16,8 @@ import { namedFolders, replaceFile, type SessionState, takeLock, updateSession }
 import { readTail } from './tail.ts';
 
 /**
- * Which folders of this machine are only for their person. `onebrain private` keeps its marks in
- * ~/.config/onebrain/private.json, by real path, and not in the folder: a file in a repository
- * would tell the others, and could be committed.
+ * Which folders are only for their person. `onebrain private` keeps marks by real path in
+ * ~/.config/onebrain/private.json, not in the folder, where a file could be committed.
  */
 
 /** private: what comes from there is only its person's. never: nothing from there is sent at all. */
@@ -27,9 +26,8 @@ export type Mark = 'private' | 'never';
 const MARKS: readonly unknown[] = ['private', 'never'] satisfies Mark[];
 
 /**
- * `opened`: when a folder's --never mark was last taken off. What was said there before stays on
- * this machine all the same. `ids`: what identifies each of these folders besides its path
- * (identityOf), so that one that was renamed or moved keeps its mark.
+ * `opened`: when a --never mark was last taken off (what was said before stays here). `ids`:
+ * identifies a folder besides its path, so a renamed one keeps its mark.
  */
 type Marks = {
   folders: Map<string, Mark>;
@@ -73,11 +71,9 @@ function identityOf(dir: string): string | null {
 }
 
 /**
- * Whether what identifies a folder (identityOf) is what `now` says of the one at `dir`. A number is
- * given again once its folder is deleted, often to the next one that is made, so the time it was made
- * has to be the same. Where a file system keeps no such time, device and number decide, and in doubt
- * it is the folder. A device may be counted anew when it is mounted again: with the time it does not
- * count.
+ * A folder number is reused after deletion, so the birth time must match too; where the file system
+ * keeps none, device and number decide. A remounted device may be renumbered: with a time it does
+ * not count.
  */
 function isSame(id: string, dir: string, now: BigIntStats): boolean {
   const [dev, ino, made] = id.split(':');
@@ -87,9 +83,8 @@ function isSame(id: string, dir: string, now: BigIntStats): boolean {
 }
 
 /**
- * Whether the file system of a folder keeps when each one was made. One that does not gives 0, or
- * the last change in its place, which are the same for a folder nobody touched since too: so any
- * folder above it on that device tells.
+ * A file system without birth times gives 0 or the change time, which match for an untouched
+ * folder: so any folder above on the device tells.
  */
 function keepsBirths(path: string, dev: bigint): boolean {
   for (let dir = path; ; dir = dirname(dir)) {
@@ -129,8 +124,7 @@ function identify({ ids }: Marks, dir: string): boolean {
 }
 
 /**
- * Notes what identifies the marked folders nobody looked at yet: marks from before that was kept, and
- * folders that were marked before they were made. Called by a hook: it never waits and never throws.
+ * Notes identities of marked folders not looked at yet. Called by a hook: never waits or throws.
  */
 export function identifyMarked(home: string): void {
   const unknown = (marks: Marks) =>
@@ -154,9 +148,8 @@ export function identifyMarked(home: string): void {
 }
 
 /**
- * Marks a folder, or with null takes its mark off, and answers the mark it had. --never is more
- * than private: only null takes it away, and that is noted. A mark it had under another path goes
- * too, but stays for another folder that has that path by now.
+ * Sets or (null) takes off a mark and answers the one before. Only null removes --never, and that
+ * is noted. A mark under another path goes too, but stays for another folder now at that path.
  */
 export function setMark(home: string, dir: string, mark: Mark | null): Mark | undefined {
   ensureConfigDir(home);
@@ -204,17 +197,15 @@ export function setMark(home: string, dir: string, mark: Mark | null): Mark | un
 export type Why = { mark: Mark | 'unreadable'; by: string };
 
 /**
- * A folder whose mark counts: `name` is the path it is marked by, and `dir` where it is. No name: the
- * `.git` file `dir` names a repository that does not know this worktree, so it may be any folder.
+ * `name`: the path it is marked by, `dir`: where it is. No name: the `.git` file `dir` names a
+ * repository that does not know this worktree, so it may be any folder.
  */
 type Place = { name: string | null; dir: string };
 
 /**
- * Every folder whose mark counts for a path. It and those above it, by both names of one behind a
- * link, and by the name one was marked by before it was renamed. In a git worktree also the folder
- * in the repository that this one is a copy of, and those above that, wherever the repository is,
- * but not through a link in it: a repository somebody else made could lead to any folder of this
- * machine with one, and the answer would tell whether that is marked.
+ * Every folder whose mark counts: the path, those above, by both names behind a link and by
+ * pre-rename names; in a git worktree also the repository's copy of the folder. Never through a
+ * link in the repository: a foreign one could lead anywhere and tell whether that is marked.
  */
 function* placesOf(path: string, marks: Marks): Generator<Place> {
   const seen = new Set<string>();
@@ -238,14 +229,10 @@ function* placesOf(path: string, marks: Marks): Generator<Place> {
 }
 
 /**
- * Why a folder is private, or null when it is not: it or a folder above is marked, or has a
- * .onebrain.json with `"private": true`. In doubt it is private: when nobody said which folder it
- * was, when its path cannot be resolved, and for a file that is there and cannot be read. A folder
- * that is gone says nothing itself: whether it was asked while it was there, only who asked knows.
- * Of a file: why the folder it is in is, and the one it links to. `noted`: it was asked while it was
- * there, by its real path too, so a link that leads nowhere by now leaves no doubt. A worktree that
- * may be of any repository (placesOf) counts as the strictest mark on this machine, whichever it
- * names.
+ * Why a folder is private, or null. In doubt it is: no folder named, unresolvable path, unreadable
+ * file. A gone folder says nothing itself. `noted`: it was asked while it was there, so a path that
+ * no longer resolves leaves no doubt. Of a file: why its folder is, and the one it links to. An
+ * unclear worktree (placesOf) counts as the strictest mark on the machine.
  */
 export function whyPrivate(
   path: string | null,
@@ -287,8 +274,7 @@ export function neverOf(whys: (Why | null)[]): Pick<SessionState, 'never' | 'unc
 }
 
 /**
- * The folders from which nothing written at `at` (ISO 8601) may leave this machine: those marked
- * --never, and those whose mark was taken off after that.
+ * Folders from which nothing written at `at` may leave: --never, or a mark taken off after that.
  */
 export const closedTo = ({ folders, opened }: Marks, at: string): string[] => [
   ...[...folders].filter(([, mark]) => mark === 'never').map(([dir]) => dir),
@@ -299,9 +285,6 @@ export const closedTo = ({ folders, opened }: Marks, at: string): string[] => [
 export const isUnder = (path: string, dirs: string[], marks: Marks): boolean =>
   dirs.length > 0 &&
   [...placesOf(path, marks)].some(({ name }) => name === null || dirs.includes(name));
-
-export const isPrivateFolder = (cwd: string | null, home: string): boolean =>
-  whyPrivate(cwd, home) !== null;
 
 /** Why nothing goes out from a folder, for a person or an agent. `what`: what did not happen for it. */
 export const refusal = ({ mark, by }: Why, what = 'Nothing was saved'): string =>
@@ -316,8 +299,8 @@ export const isOwnPath = (path: unknown): boolean =>
   typeof path === 'string' && /^me(\/|$)/.test(path.replace(/^[\s/]+|[\s/]+$/g, ''));
 
 /**
- * Why memories do not move from a marked folder to `to`, or null when they may. A move saves
- * nothing, but a memory of this person's own is everybody's in a shared folder.
+ * Why memories do not move from a marked folder to `to`: a person's own memory would be
+ * everybody's.
  */
 export const moveRefusal = ({ by }: Why, to: unknown): string | null =>
   isOwnPath(to)
@@ -337,11 +320,9 @@ type Rule = {
 );
 
 /**
- * What the marks say of a session, by the folders its hooks and its transcript name. Asked right
- * before each part goes: any of it may have been marked since the hook ran, and a session may have
- * been in a folder that no hook named. `transcript` is given when it is in no file. `noted`: the
- * session is one a hook registered, so its folders were asked while they were there. One that only
- * the transcript names, and that is gone, was not: it may have been private.
+ * What the marks say of a session, asked right before each part goes, by the folders its hooks and
+ * transcript name. `noted`: a hook registered it, so its folders were asked while there; one only
+ * the transcript names and that is gone was not.
  */
 export function ruleOf(
   home: string,
@@ -391,10 +372,7 @@ export function ruleOf(
   return { ...found, rule: isPrivate ? 'private' : null, since: since.at(-1) ?? null };
 }
 
-/**
- * Folders by the names they were given and by their real paths, which a link may not lead to later,
- * and the repositories of those that are in a git worktree, which may be deleted later.
- */
+/** Also by real paths and worktree repositories: links and worktrees may be gone later. */
 export function bothNames(dirs: string[]): string[] {
   const real = dirs.map(realOf).filter((dir) => dir !== null);
   return [...new Set([...dirs, ...real, ...real.flatMap(repositoryOf)])];
@@ -410,10 +388,8 @@ function repositoryOf(path: string): string[] {
 }
 
 /**
- * Notes the folders that a session's transcripts name while they are there, with what holds for
- * them. A subagent has a worktree of its own that no hook names, and that is deleted when it is done:
- * asked only when a part goes, it could not say any more whether it was private. `read` keeps how far
- * each file was read, so that a look costs what is new.
+ * Notes the folders the transcripts name while they are there: a subagent's worktree is deleted
+ * when it is done. `read`: how far each file was read.
  */
 export function noteFolders(
   home: string,
@@ -484,10 +460,7 @@ function foldersIn(transcript: Buffer): string[] {
   return [...found].filter((dir) => typeof dir === 'string').filter((dir) => isAbsolute(dir));
 }
 
-/**
- * A folder's real path. One that is gone goes by the nearest folder above that is there. Null: it
- * cannot be told, as for a link that leads nowhere.
- */
+/** Real path; a gone one goes by the nearest folder above. Null: cannot be told (dangling link). */
 export function realOf(path: string): string | null {
   const full = resolve(path);
   try {

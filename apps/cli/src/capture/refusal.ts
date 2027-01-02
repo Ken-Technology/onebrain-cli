@@ -7,16 +7,15 @@ import { chosenSignIn, givenSignIn, givenWorkspace } from '../sign-in.ts';
 import { targetOf } from './target.ts';
 
 /**
- * That the server of a target refused what it got, until it takes the sign-in again. No prompt and nothing
- * of a session goes out meanwhile: only the question whether it does, which holds no text, once a minute at
- * most.
+ * The server refused this target until it takes the sign-in again. Meanwhile no prompt or session
+ * goes out: only the question whether it does, at most once a minute.
  */
 export type Refusal = {
   /** The status code. */
   stopped: string;
   /**
-   * true: One Brain itself said so, the person is off its team. false: something that stands before it did,
-   * as a wifi login page or a proxy. None: no server was asked, as the sign-in here is good for nothing.
+   * true: One Brain itself refused (off the team). false: a proxy or wifi page. None: no server
+   * asked.
    */
   own?: boolean | undefined;
   askedAt?: number;
@@ -56,10 +55,7 @@ export const isOffTeam = (refusal: Refusal | null): boolean =>
 
 type Here = Pick<Io, 'env' | 'home' | 'workspace'>;
 
-/**
- * The refusal that is noted of this sign-in. None where this machine's random text cannot be read. `target`:
- * the id of the sign-in's target, from a caller that read it just now.
- */
+/** None where this machine's random text cannot be read. `target`: id a caller already read. */
 export function refusalOf(io: Here, target?: string): (Refusal & { target: string }) | null {
   try {
     const id = target ?? targetOf(io).id;
@@ -79,10 +75,7 @@ export function noteRefusal(io: Here, status: number, body: unknown): void {
   } catch {} // as above: the next prompt asks again
 }
 
-/**
- * What the server refused this sign-in with, as far as that is known here, or null when it takes it. It is
- * asked for that alone, and only after a refusal.
- */
+/** The code the server refuses with, or null; asked only after a refusal. */
 export async function refusedBy(
   io: Here,
   client: () => Promise<CliClient>,

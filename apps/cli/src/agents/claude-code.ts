@@ -1,23 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { MESSAGE_HOOK_TIMEOUT_S, messageHooks, TOUCHED_TOOLS } from '../messages/hooks.ts';
-import {
-  alignCaptureHooks,
-  child,
-  contextMarkers,
-  dropHooks,
-  findMcpUrl,
-  findNestedHook,
-  HOOK_TIMEOUT_S,
-  messageMark,
-  parseHookInput,
-  removeCaptureHooks,
-  removeEach,
-  removeOurs,
-  updateJson,
-  upsertNestedHook,
-} from './files.ts';
-import type { AgentClient, ContextHooks, Env } from './index.ts';
+import { child, contextMarkers, dropHooks, messageMark, upsertHook } from './files.ts';
+import { type Hooks, hookClient, jsonMcp, putContextHooks } from './hook-client.ts';
+import type { ContextHooks, Env } from './index.ts';
 
 // MCP: ~/.claude.json, top-level mcpServers; ${VAR} expands in headers (code.claude.com/docs/en/mcp).
 // Hooks: ~/.claude/settings.json, hooks.SessionEnd, SessionStart, UserPromptSubmit and Stop, and the
@@ -28,9 +14,8 @@ export const claudeFolder = (home: string, env: Env = {}) =>
 const mcpFile = (home: string, env?: Env) => join(env?.CLAUDE_CONFIG_DIR || home, '.claude.json');
 const settings = (home: string, env?: Env) => join(claudeFolder(home, env), 'settings.json');
 /**
- * A command in PowerShell's form (`& '<node>' '<cli>' ...`, what init writes on Windows) runs in
- * PowerShell. Claude Code's default there is Git Bash, or PowerShell when Git Bash is missing; the
- * hook's own `shell` makes it PowerShell either way.
+ * PowerShell commands (`& ...`, as on Windows) need the hook's `shell`: Claude Code
+ * defaults to Git Bash there.
  */
 const shellOf = (command: string) => (command.startsWith('& ') ? { shell: 'powershell' } : {});
 
@@ -61,15 +46,12 @@ const MATCHERS: Record<string, string> = {
   PlantedFailure: '.*',
 };
 /**
- * How long a message hook may take, in seconds, where it has no time of its own. It reads files of
- * this machine only: this frees a tool call on one that hangs.
+ * Seconds for a message hook without its own limit: it reads local files, so this only frees a hung
+ * call.
  */
 const MESSAGE_S = 10;
 
-/**
- * Puts these message hooks into a settings document, each in the place of the one it had there, and
- * takes out those of ours that are no more. installMessageHooks calls it with messageHooks(node, cli).
- */
+/** Puts these message hooks in place of ours and takes out ours that are no more. */
 export function putMessageHooks(
   doc: Doc,
   hooks: Record<string, string>,
@@ -96,7 +78,15 @@ export function putMessageHooks(
       // Git Bash there: they are sh.
       ...(platform === 'win32' ? { shell: 'bash' } : {}),
     };
-    upsertNestedHook(doc, event, command, isIt, extra, matcher === undefined ? {} : { matcher });
+    upsertHook(
+      doc,
+      'groups',
+      event,
+      command,
+      isIt,
+      extra,
+      matcher === undefined ? {} : { matcher },
+    );
     // A new one is the last of its event.
     const last = (doc.hooks as Record<string, { hooks: Doc[] }[]>)[event]?.at(-1);
     const now = own ?? last?.hooks[0];
@@ -105,30 +95,13 @@ export function putMessageHooks(
   dropHooks(doc, (hook) => isOurs(hook) && !written.has(hook));
 }
 
-/** Puts the brief's hook and the recall's into a settings document, each in the place of the one there. */
-function putContextHooks(doc: Doc, hooks: ContextHooks): void {
-  const marker = contextMarkers('claude-code');
-  upsertNestedHook(doc, 'SessionStart', hooks.start, marker.start, {
-    timeout: HOOK_TIMEOUT_S.start,
-    ...shellOf(hooks.start),
-  });
-  upsertNestedHook(doc, 'UserPromptSubmit', hooks.prompt, marker.prompt, {
-    timeout: HOOK_TIMEOUT_S.prompt,
-    ...shellOf(hooks.prompt),
-  });
-}
-
 /** `onebrain mcp` as Claude Code keeps a server that it starts itself, in .claude.json. */
 const stdioServer = (command: string, args: string[]) => ({ type: 'stdio', command, args });
 
 /**
- * What connect writes into Claude Code's settings for messages: the hooks as they stand in a
- * settings.json that had none, `onebrain mcp` as it stands in .claude.json, and the text by which
- * every one of these hooks is known. For a machine whose settings a sync of its own writes, which
- * reads it from `onebrain mail --settings claude-code` and so never keeps a copy that goes stale.
- *
- * With `context` (`--context` there) the brief's hook and the recall's are among the hooks. They hold
- * texts of their own, so `marks` names every text by which one of these hooks is known.
+ * What connect writes into Claude Code's settings for messages (hooks, MCP server, and the `marks`
+ * they are known by), for a machine whose own sync writes settings (`onebrain mail --settings
+ * claude-code`). With `context`, the brief and recall hooks too.
  */
 export function messageSettings(
   node: string,
@@ -139,7 +112,7 @@ export function messageSettings(
   const doc: Doc = {};
   const mark = messageMark('claude-code');
   // In connect's order: a sync that comes after it finds them as it would write them.
-  if (context) putContextHooks(doc, context);
+  if (context) putContextHooks(SPEC, doc, context);
   putMessageHooks(doc, messageHooks(node, cli, platform), platform);
   return {
     mark,
@@ -161,67 +134,26 @@ export function hasGitBash(env: Env): boolean {
   ].some((path) => path && existsSync(path));
 }
 
-export const claudeCode: AgentClient = {
+const SPEC: Hooks = {
   name: 'claude-code',
   label: 'Claude Code',
-  detect: (home, env) => existsSync(claudeFolder(home, env)),
-  mcpUrl: (home, env) => findMcpUrl(mcpFile(home, env)),
-  registerMcp(home, server, env) {
-    const file = mcpFile(home, env);
-    updateJson(file, (doc) => {
-      child(doc, 'mcpServers')[server.name] = {
-        type: 'http',
-        url: server.url,
-        ...(server.keyEnv ? { headers: { Authorization: `Bearer \${${server.keyEnv}}` } } : {}),
-      };
-    });
-    return file;
-  },
-  registerStdioMcp(home, { name, command, args }, env) {
-    const file = mcpFile(home, env);
-    updateJson(file, (doc) => {
-      child(doc, 'mcpServers')[name] = stdioServer(command, args);
-    });
-    return file;
-  },
-  installHook(home, command, env) {
-    const file = settings(home, env);
-    updateJson(file, (doc) => {
-      upsertNestedHook(doc, 'SessionEnd', command, ' init hook claude-code', shellOf(command));
-      alignCaptureHooks(doc, 'claude-code', command);
-    });
-    return file;
-  },
-  installCaptureHooks(home, command, env) {
-    const file = settings(home, env);
-    updateJson(file, (doc) => {
-      for (const event of ['Stop', 'SessionStart', 'SessionEnd']) {
-        upsertNestedHook(doc, event, command, ' init hook claude-code', {
-          timeout: HOOK_TIMEOUT_S.capture,
-          ...shellOf(command),
-        });
-      }
-    });
-    return file;
-  },
-  removeCaptureHooks: (home, env) => removeCaptureHooks(settings(home, env), 'claude-code'),
-  remove: (home, env) =>
-    removeEach(
-      [settings(home, env), mcpFile(home, env)].map(
-        (file) => () => removeOurs(file, 'claude-code'),
-      ),
-    ),
-  installContextHooks(home, hooks, env) {
-    const file = settings(home, env);
-    updateJson(file, (doc) => putContextHooks(doc, hooks));
-    return { file, prompt: true };
-  },
-  installMessageHooks(home, node, cli, env) {
-    const file = settings(home, env);
-    updateJson(file, (doc) => putMessageHooks(doc, messageHooks(node, cli)));
-    return file;
-  },
-  installedHook: (home, env) =>
-    findNestedHook(settings(home, env), 'SessionEnd', ' init hook claude-code'),
-  readHook: parseHookInput,
+  file: settings,
+  shape: 'groups',
+  events: { turn: 'Stop', start: 'SessionStart', end: 'SessionEnd', prompt: 'UserPromptSubmit' },
+  perSecond: 1,
+  handler: shellOf,
+  messages: (node, cli) => (doc) => putMessageHooks(doc, messageHooks(node, cli)),
 };
+
+export const claudeCode = hookClient(
+  SPEC,
+  jsonMcp(
+    mcpFile,
+    (url, keyEnv) => ({
+      type: 'http',
+      url,
+      ...(keyEnv ? { headers: { Authorization: `Bearer \${${keyEnv}}` } } : {}),
+    }),
+    stdioServer,
+  ),
+);

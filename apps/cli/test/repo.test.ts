@@ -65,12 +65,12 @@ function gitRepo(remotes: Record<string, string> = {}): string {
 describe('repoName', () => {
   it('is the last part of a remote, without .git, lowercase', () => {
     for (const [given, name] of [
-      ['git@github.com:Ken-Technology/ken-backend.git', 'ken-backend'],
-      ['https://github.com/Ken-Technology/Ken-Frontend', 'ken-frontend'],
-      ['https://origin.cursor.com/ken-so/onebrain-app.git/', 'onebrain-app'],
-      ['ssh://git@host:2222/team/dev-workstation.git', 'dev-workstation'],
+      ['git@github.com:acme/acme-backend.git', 'acme-backend'],
+      ['https://github.com/acme/Acme-Frontend', 'acme-frontend'],
+      ['https://git.example.com/acme/acme-app.git/', 'acme-app'],
+      ['ssh://git@host:2222/team/dev-tools.git', 'dev-tools'],
       ['C:\\work\\Construction', 'construction'],
-      ['  ken-mail  ', 'ken-mail'],
+      ['  acme-mail  ', 'acme-mail'],
     ] as const) {
       expect(repoName(given), given).toBe(name);
     }
@@ -86,11 +86,11 @@ describe('repoName', () => {
 describe('repoOwner', () => {
   it('is what stands before the name in a remote, however it is written, lowercase', () => {
     for (const [given, owner] of [
-      ['git@github.com:Ken-Technology/ken-backend.git', 'ken-technology'],
-      ['github:Ken-Technology/ken-backend', 'ken-technology'], // a host of ~/.ssh/config
-      ['https://github.com/Ken-Technology/Ken-Frontend', 'ken-technology'],
-      ['https://origin.cursor.com/ken-so/onebrain-app.git/', 'ken-so'],
-      ['ssh://git@host:2222/team/dev-workstation.git', 'team'],
+      ['git@github.com:Acme-Labs/acme-backend.git', 'acme-labs'],
+      ['github:Acme-Labs/acme-backend', 'acme-labs'], // a host of ~/.ssh/config
+      ['https://github.com/Acme-Labs/Acme-Frontend', 'acme-labs'],
+      ['https://git.example.com/acme-mirror/acme-app.git/', 'acme-mirror'],
+      ['ssh://git@host:2222/team/dev-tools.git', 'team'],
       ['https://gitlab.com/group/sub/api.git', 'sub'],
       // One repository at Azure, by its two URLs.
       ['https://dev.azure.com/org/project/_git/api', 'project'],
@@ -128,22 +128,22 @@ describe('repositoryOf', () => {
   });
 
   it('is the one on github.com where a remote is there, so a clone of its mirror is the same one', () => {
-    const mirror = 'https://origin.cursor.com/ken-so/onebrain-app.git';
-    const theirs = { name: 'onebrain-app', owner: 'ken-technology' };
+    const mirror = 'https://git.example.com/acme-mirror/acme-app.git';
+    const theirs = { name: 'acme-app', owner: 'globex-corp' };
     for (const url of [
-      'https://github.com/Ken-Technology/onebrain-app.git',
-      'https://bot:secret@github.com/Ken-Technology/onebrain-app',
-      'git@github.com:Ken-Technology/onebrain-app.git',
-      'ssh://git@github.com/Ken-Technology/onebrain-app.git',
-      'ssh://git@ssh.github.com:443/Ken-Technology/onebrain-app.git',
-      'https://www.GitHub.com/Ken-Technology/onebrain-app',
+      'https://github.com/Globex-Corp/acme-app.git',
+      'https://bot:secret@github.com/Globex-Corp/acme-app',
+      'git@github.com:Globex-Corp/acme-app.git',
+      'ssh://git@github.com/Globex-Corp/acme-app.git',
+      'ssh://git@ssh.github.com:443/Globex-Corp/acme-app.git',
+      'https://www.GitHub.com/Globex-Corp/acme-app',
     ]) {
       expect(repositoryOf(gitRepo({ origin: url })), url).toEqual(theirs);
       expect(repositoryOf(gitRepo({ origin: mirror, github: url })), url).toEqual(theirs);
     }
     // Of two there `origin` counts, else the first.
     const parent = 'https://github.com/other/parent.git';
-    const own = 'git@github.com:Ken-Technology/onebrain-app.git';
+    const own = 'git@github.com:Globex-Corp/acme-app.git';
     expect(repositoryOf(gitRepo({ upstream: parent, origin: own }))).toEqual(theirs);
     expect(repositoryOf(gitRepo({ origin: mirror, github: own, upstream: parent }))).toEqual(
       theirs,
@@ -151,7 +151,7 @@ describe('repositoryOf', () => {
   });
 
   it('is the one of `origin`, else of the first remote, where none is on github.com', () => {
-    const mirror = 'https://origin.cursor.com/ken-so/onebrain-app.git';
+    const mirror = 'https://git.example.com/acme-mirror/acme-app.git';
     for (const url of [
       'https://github.com.example.com/acme/api.git',
       'https://notgithub.com/acme/api.git',
@@ -162,8 +162,8 @@ describe('repositoryOf', () => {
       '/srv/github.com/acme/api.git',
     ]) {
       expect(repositoryOf(gitRepo({ backup: url, origin: mirror })), url).toEqual({
-        name: 'onebrain-app',
-        owner: 'ken-so',
+        name: 'acme-app',
+        owner: 'acme-mirror',
       });
     }
     expect(repositoryOf(gitRepo({ backup: 'https://example.com/acme/api.git' }))).toEqual({
@@ -186,27 +186,25 @@ describe('sessionRepo', () => {
   it("is the name of the repository's origin remote, from any folder in it", () => {
     const root = gitRepo({
       upstream: 'https://github.com/other/fork-parent.git',
-      origin: 'git@github.com:Ken-Technology/Ken-Backend.git',
+      origin: 'git@github.com:acme/Acme-Backend.git',
     });
-    expect(sessionRepo(root)).toBe('ken-backend');
-    expect(sessionRepo(join(root, 'src', 'deep'))).toBe('ken-backend');
+    expect(sessionRepo(root)).toBe('acme-backend');
+    expect(sessionRepo(join(root, 'src', 'deep'))).toBe('acme-backend');
   });
 
   it('never sends a token a remote carries: only the name', () => {
     const token = ['ghp', 'x'.repeat(30)].join('_');
-    const root = gitRepo({ origin: `https://bot:${token}@github.com/Ken-Technology/ken-mail.git` });
-    expect(sessionRepo(root)).toBe('ken-mail');
+    const root = gitRepo({ origin: `https://bot:${token}@github.com/acme/acme-mail.git` });
+    expect(sessionRepo(root)).toBe('acme-mail');
   });
 
   it('takes the first remote when there is no origin, and none when there is no remote', () => {
-    expect(sessionRepo(gitRepo({ github: 'https://github.com/Ken-Technology/demetraai' }))).toBe(
-      'demetraai',
-    );
+    expect(sessionRepo(gitRepo({ github: 'https://github.com/acme/acmesite' }))).toBe('acmesite');
     expect(sessionRepo(gitRepo())).toBeNull();
   });
 
   it('reads a worktree and a submodule, whose .git is a file that names the git folder', () => {
-    const main = gitRepo({ origin: 'git@github.com:Ken-Technology/onebrain-app.git' });
+    const main = gitRepo({ origin: 'git@github.com:Globex-Corp/acme-app.git' });
     // A worktree: .git names <main>/.git/worktrees/<name>, whose commondir names <main>/.git.
     const gitdir = join(main, '.git', 'worktrees', 'side');
     mkdirSync(gitdir, { recursive: true });
@@ -214,7 +212,7 @@ describe('sessionRepo', () => {
     const tree = mkdtempSync(join(tmpdir(), 'onebrain-tree-'));
     writeFileSync(join(tree, '.git'), `gitdir: ${gitdir}\n`);
     mkdirSync(join(tree, 'apps'));
-    expect(sessionRepo(join(tree, 'apps'))).toBe('onebrain-app');
+    expect(sessionRepo(join(tree, 'apps'))).toBe('acme-app');
     // A submodule: .git names a folder with a config of its own, by a relative path.
     const sub = join(main, 'vendor', 'lib');
     mkdirSync(join(main, '.git', 'modules', 'lib'), { recursive: true });
@@ -231,7 +229,7 @@ describe('sessionRepo', () => {
   });
 
   it('reads only small regular files where .git, gitdir: and commondir lead', () => {
-    const origin = 'git@github.com:Ken-Technology/onebrain-app.git';
+    const origin = 'git@github.com:Globex-Corp/acme-app.git';
     // A config, a commondir or a .onebrain.json that is a link to a device that never ends: the
     // hook neither hangs nor fills memory, and sends no repository (or falls to the remote).
     const linked = gitRepo({ origin });
@@ -248,10 +246,10 @@ describe('sessionRepo', () => {
     expect(sessionRepo(tree)).toBeNull();
     const scoped = gitRepo({ origin });
     symlinkSync('/dev/zero', join(scoped, SCOPE_FILE));
-    expect(sessionRepo(scoped)).toBe('onebrain-app');
+    expect(sessionRepo(scoped)).toBe('acme-app');
     // A .onebrain.json over the cap is not read either, and leaves the remote.
     writeFileSync(join(scoped, SCOPE_FILE), `{"repo":"other"}${' '.repeat(MAX_READ)}`);
-    expect(sessionRepo(scoped)).toBe('onebrain-app');
+    expect(sessionRepo(scoped)).toBe('acme-app');
     // A gitdir: that names a device: the same.
     writeFileSync(join(tree, '.git'), 'gitdir: /dev/zero\n');
     expect(sessionRepo(tree)).toBeNull();
@@ -311,10 +309,10 @@ describe('sessionRepo', () => {
       '\tremote = origin',
       '\turl = not-a-remote-url',
       '[remote "origin"]',
-      '\tURL = git@github.com:Ken-Technology/ken-backend.git',
-      '\tpushurl = git@github.com:Ken-Technology/elsewhere.git',
+      '\tURL = git@github.com:acme/acme-backend.git',
+      '\tpushurl = git@github.com:acme/elsewhere.git',
     ].join('\r\n');
-    expect(remoteUrl(config)).toBe('git@github.com:Ken-Technology/ken-backend.git');
+    expect(remoteUrl(config)).toBe('git@github.com:acme/acme-backend.git');
     expect(remoteUrl(config.replace('"origin"', '"github"'))).toBe(
       'https://github.com/other/parent.git',
     );
@@ -322,9 +320,9 @@ describe('sessionRepo', () => {
   });
 
   it('is what .onebrain.json says, before the remote', () => {
-    const root = gitRepo({ origin: 'git@github.com:Ken-Technology/some-fork.git' });
-    writeFileSync(join(root, SCOPE_FILE), JSON.stringify({ scope: ['x'], repo: 'Ken-Backend' }));
-    expect(sessionRepo(join(root, 'src'))).toBe('ken-backend');
+    const root = gitRepo({ origin: 'git@github.com:acme/some-fork.git' });
+    writeFileSync(join(root, SCOPE_FILE), JSON.stringify({ scope: ['x'], repo: 'Acme-Backend' }));
+    expect(sessionRepo(join(root, 'src'))).toBe('acme-backend');
     // A name that cannot be used is no repository: never the remote behind the file's back.
     writeFileSync(join(root, SCOPE_FILE), JSON.stringify({ repo: 'not a name' }));
     expect(sessionRepo(root)).toBeNull();
@@ -340,17 +338,17 @@ describe('sessionRepo', () => {
     expect(sessionRepo(plain)).toBeNull();
     expect(sessionRepo(join(plain, 'missing', 'folder'))).toBeNull();
     // Outside a repository the file still names one: a folder of notes can belong to a repository.
-    writeFileSync(join(plain, SCOPE_FILE), JSON.stringify({ repo: 'ken-plugins' }));
-    expect(sessionRepo(plain)).toBe('ken-plugins');
+    writeFileSync(join(plain, SCOPE_FILE), JSON.stringify({ repo: 'acme-plugins' }));
+    expect(sessionRepo(plain)).toBe('acme-plugins');
   });
 });
 
-// DEV-35730: git adds a section to the config for each branch, so ken-backend's was 844 KB, over the
+// DEV-35730: git adds a section to the config for each branch, so after thousands of them it is over the
 // 256 KB that was read of it. A session there had no repository, and no file it changed was told.
 describe('the repository of a big git config', () => {
   const MB = 1024 * 1024;
-  const mirror = '[remote "origin"]\n\turl = https://origin.cursor.com/ken-so/ken-backend.git\n';
-  const github = '[remote "github"]\n\turl = git@github.com:Ken-Technology/Ken-Backend.git\n';
+  const mirror = '[remote "origin"]\n\turl = https://git.example.com/acme/acme-backend.git\n';
+  const github = '[remote "github"]\n\turl = git@github.com:Acme-Org/Acme-Backend.git\n';
   /** The sections of so many branches that they fill `bytes`, as git writes them. */
   const branches = (bytes: number) => {
     const one = (i: number) =>
@@ -377,20 +375,23 @@ describe('the repository of a big git config', () => {
       [github, half, half, mirror],
     ]) {
       const root = withConfig(...parts);
-      expect(sessionRepo(join(root, 'src'))).toBe('ken-backend');
-      expect(repositoryOf(root)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
+      expect(sessionRepo(join(root, 'src'))).toBe('acme-backend');
+      expect(repositoryOf(root)).toEqual({ name: 'acme-backend', owner: 'acme-org' });
     }
     // No more is read than it takes, a piece of 64 KB at a time: one where the remotes stand first.
     const [first, last] = [withConfig(mirror, github, half, half), withConfig(half, half, mirror)];
     reads.length = 0;
-    expect([sessionRepo(first), repositoryOf(first)?.name]).toEqual(['ken-backend', 'ken-backend']);
+    expect([sessionRepo(first), repositoryOf(first)?.name]).toEqual([
+      'acme-backend',
+      'acme-backend',
+    ]);
     expect(reads).toEqual([65_536, 65_536]);
-    expect(sessionRepo(last)).toBe('ken-backend');
+    expect(sessionRepo(last)).toBe('acme-backend');
     expect(new Set(reads)).toEqual(new Set([65_536]));
     expect(reads.length).toBeGreaterThan((mb * MB) / 65_536);
     // The first remote where none is `origin`, and none where the config has no remote.
     expect(sessionRepo(withConfig(half, github, half, mirror.replace('origin', 'mirror')))).toBe(
-      'ken-backend',
+      'acme-backend',
     );
     expect(repositoryOf(withConfig(half, half))).toBeNull();
     expect(sessionRepo(withConfig(half, half))).toBeNull();
@@ -404,8 +405,8 @@ describe('the repository of a big git config', () => {
     writeFileSync(join(gitdir, 'HEAD'), 'ref: refs/heads/fix/side\n');
     const tree = mkdtempSync(join(tmpdir(), 'onebrain-tree-'));
     writeFileSync(join(tree, '.git'), `gitdir: ${gitdir}\n`);
-    expect(sessionRepo(tree)).toBe('ken-backend');
-    expect(repositoryOf(tree)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
+    expect(sessionRepo(tree)).toBe('acme-backend');
+    expect(repositoryOf(tree)).toEqual({ name: 'acme-backend', owner: 'acme-org' });
     expect(sessionBranch(tree)).toBe('fix/side');
     writeFileSync(join(root, SCOPE_FILE), '{"repo":"Backend"}');
     expect(repositoryOf(root)).toEqual({ name: 'backend', owner: null });
@@ -424,8 +425,8 @@ describe('the repository of a big git config', () => {
       expect(repositoryOf(root), String(at)).toEqual({ name: 'shop', owner: 'acme' });
     }
     const windows = withConfig(`${branches(MB)}${mirror}${github}`.replaceAll('\n', '\r\n'));
-    expect(repositoryOf(windows)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
-    expect(sessionRepo(windows)).toBe('ken-backend');
+    expect(repositoryOf(windows)).toEqual({ name: 'acme-backend', owner: 'acme-org' });
+    expect(sessionRepo(windows)).toBe('acme-backend');
     // A last line without its end, and one that ends inside a letter: that is no name.
     const url = '[remote "origin"]\n\turl = https://github.com/Acme/Shop';
     const cut = withConfig(branches(MB));
@@ -449,31 +450,31 @@ describe('the repository of a big git config', () => {
       `${'#'.repeat(start - 1)}\n\tname = ${'x'.repeat(length - 8)}\n${mirror}`;
     for (const start of [1, 40_000, 65_536]) {
       writeFileSync(config, line(start, MAX_READ));
-      expect(sessionRepo(endless), String(start)).toBe('ken-backend');
+      expect(sessionRepo(endless), String(start)).toBe('acme-backend');
       writeFileSync(config, line(start, MAX_READ + 1));
       expect(sessionRepo(endless), String(start)).toBeNull();
     }
     // Whole lines up to the most that is read, and the remote behind them: it is there, and not read.
     const lines = Buffer.alloc(CONFIG_MOST, '[core]\n\n');
     writeFileSync(config, Buffer.concat([lines, Buffer.from(mirror)]));
-    expect(remoteUrl(`${lines}${mirror}`)).toContain('ken-backend');
+    expect(remoteUrl(`${lines}${mirror}`)).toContain('acme-backend');
     expect(sessionRepo(endless)).toBeNull();
     // The remotes that stand first are found, whatever comes after them.
     writeFileSync(config, Buffer.concat([Buffer.from(mirror + github), lines]));
-    expect(sessionRepo(endless)).toBe('ken-backend');
-    expect(repositoryOf(endless)).toEqual({ name: 'ken-backend', owner: 'ken-technology' });
+    expect(sessionRepo(endless)).toBe('acme-backend');
+    expect(repositoryOf(endless)).toEqual({ name: 'acme-backend', owner: 'acme-org' });
   });
 
   it('follows a config that changes, and reads one that stays the same once', () => {
     const root = withConfig(branches(MB), mirror);
     const config = join(root, '.git', 'config');
-    const other = `[core]\n\tbare = false\n${branches(MB)}${mirror.replace('ken-backend', 'ken-mailbox')}`;
+    const other = `[core]\n\tbare = false\n${branches(MB)}${mirror.replace('acme-backend', 'acme-mailbox')}`;
     const clock = Date.now;
     try {
       // A file this new is read each time: one written again in the same moment looks the same.
-      expect(sessionRepo(root)).toBe('ken-backend');
+      expect(sessionRepo(root)).toBe('acme-backend');
       reads.length = 0;
-      expect(sessionRepo(root)).toBe('ken-backend');
+      expect(sessionRepo(root)).toBe('acme-backend');
       expect(reads.length).toBeGreaterThan(16);
       // An hour later it is read once for each of the two questions, and then no more:
       // `onebrain mcp` asks at every look.
@@ -481,22 +482,28 @@ describe('the repository of a big git config', () => {
       utimesSync(config, then, then);
       const { mtimeMs } = statSync(config);
       vi.spyOn(Date, 'now').mockImplementation(() => clock() + 3_600_000);
-      expect([sessionRepo(root), repositoryOf(root)?.name]).toEqual(['ken-backend', 'ken-backend']);
+      expect([sessionRepo(root), repositoryOf(root)?.name]).toEqual([
+        'acme-backend',
+        'acme-backend',
+      ]);
       reads.length = 0;
-      expect([sessionRepo(root), repositoryOf(root)?.name]).toEqual(['ken-backend', 'ken-backend']);
+      expect([sessionRepo(root), repositoryOf(root)?.name]).toEqual([
+        'acme-backend',
+        'acme-backend',
+      ]);
       expect(reads).toEqual([]);
       // Written again with as many bytes and given its old times, as a copy does: another file.
       writeFileSync(config, other);
       utimesSync(config, then, then);
       expect(statSync(config).mtimeMs).toBe(mtimeMs);
-      expect(sessionRepo(root)).toBe('ken-mailbox');
+      expect(sessionRepo(root)).toBe('acme-mailbox');
       // One with a time that is still to come is kept all the same.
       const ahead = new Date(clock() + 86_400_000);
       utimesSync(config, ahead, ahead);
       vi.spyOn(Date, 'now').mockImplementation(() => clock() + 7_200_000);
-      expect(sessionRepo(root)).toBe('ken-mailbox');
+      expect(sessionRepo(root)).toBe('acme-mailbox');
       reads.length = 0;
-      expect(sessionRepo(root)).toBe('ken-mailbox');
+      expect(sessionRepo(root)).toBe('acme-mailbox');
       expect(reads).toEqual([]);
     } finally {
       vi.restoreAllMocks();
@@ -516,7 +523,7 @@ describe('the repository of a big git config', () => {
     expect(worktreeOf(join(root, 'worktrees', 'lib'))).toBe('unclear');
     writeFileSync(join(named, 'config'), `${branches(MB)}${github}`);
     expect(worktreeOf(join(root, 'worktrees', 'lib'))).toBeNull();
-    expect(sessionRepo(join(root, 'worktrees', 'lib'))).toBe('ken-backend');
+    expect(sessionRepo(join(root, 'worktrees', 'lib'))).toBe('acme-backend');
     // One that cannot be read is none of its own, as before.
     chmodSync(join(named, 'config'), 0o000);
     if (process.getuid?.() !== 0 && process.platform !== 'win32') {
@@ -610,18 +617,18 @@ describe('capture and the repository', () => {
   it('sends the repository --repo names, as its name', async () => {
     const { api, calls } = stored();
     const t = testIo({ api, stdin: 'transcript' });
-    expect(
-      await capture.run(['-', '--repo', 'git@github.com:Ken-Technology/Ken-Backend.git'], t.io),
-    ).toBe(0);
-    expect(calls[0]?.form?.get('repo')).toBe('ken-backend');
+    expect(await capture.run(['-', '--repo', 'git@github.com:acme/Acme-Backend.git'], t.io)).toBe(
+      0,
+    );
+    expect(calls[0]?.form?.get('repo')).toBe('acme-backend');
   });
 
   it("sends the repository of --cwd's folder", async () => {
-    const root = gitRepo({ origin: 'https://github.com/Ken-Technology/onebrain-app.git' });
+    const root = gitRepo({ origin: 'https://github.com/Globex-Corp/acme-app.git' });
     const { api, calls } = stored();
     const t = testIo({ api, stdin: 'transcript' });
     expect(await capture.run(['-', '--cwd', join(root, 'src')], t.io)).toBe(0);
-    expect(calls[0]?.form?.get('repo')).toBe('onebrain-app');
+    expect(calls[0]?.form?.get('repo')).toBe('acme-app');
   });
 
   it('sends no repository without the flags, for a folder with none, or for a name that is not one', async () => {

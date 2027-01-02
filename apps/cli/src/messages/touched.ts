@@ -30,17 +30,9 @@ export const GIT_MS = 10_000;
 const GIT_KB = 256 * 1024;
 /** The longest answer of git that is held in memory, in bytes. */
 const GIT_MOST = 16 * 1024 * 1024;
-/**
- * The longest answer that git writes into a file (`into`), in bytes: the list of a commit's files,
- * which is 12.5 MB for 100,000 files with names of 70 bytes. It was held to GIT_MOST while it was in
- * memory, and over that no file a command changed was told, with no word of it (DEV-37803). A file
- * costs the disk and git's time alone, and each look one `lstat` for each name in it.
- */
+/** The longest answer git writes into a file (`into`): 100,000 files are 12.5 MB (DEV-37803). */
 export const INTO_MOST = 64 * 1024 * 1024;
-/**
- * After how many times in a row that git could not say, a folder is given up for the session: the
- * root of a repository, or one folder in it.
- */
+/** Times in a row git could not say before a root or folder is given up for the session. */
 const GIVE_UP = 3;
 /** The folder in a session's own where git finds an empty repository (gitIn). */
 const OWN_GIT = 'git';
@@ -54,34 +46,20 @@ const NOTED = 'files-noted';
 
 /** A change to tell: whose, '' for the session itself, which file, and on which branch. */
 type Change = { by: string; repo: string; owner?: string; path: string; branch?: string };
-/**
- * One that waits, with the root of its repository, and the line of the hook that says it. `ran`:
- * the command that changed it together with other files (ran.ts), which are told in one report.
- */
+/** `ran`: the command that changed it with others, which are told in one report. */
 type Found = { change: Change; root: string; line: string; ran?: string };
 
 /**
- * The files the agents of a session changed, as the hook wrote them down (DEV-33774). The server
- * hears of each once for each agent, again when it changes more than an hour later or on another
- * branch, and tells it when another agent changed the same one. Those that one command changed go
- * in one report, so that an agent that changed them too gets one notice and not one for each.
+ * The files a session's agents changed, as hooks noted them (DEV-33774). The server hears each once
+ * per agent (again after an hour or on another branch) and tells whoever changed the same one; one
+ * command's files go in one report. Hook lines stay in `touched.read` until told; `touched.seen`
+ * says how far it is, so a new process does not decide anew.
  *
- * What the hook wrote stays on the disk, in `touched.read`, until all of it is told. `touched.seen`
- * says how far this is: how many of its lines were looked at, and which of those still wait. A new
- * process goes on from there. So what was told, or is not to be told, is not decided anew by a
- * session that can be another kind of one by then: private, say.
- *
- * Git is asked only in the repository the session was started in, and in its worktrees: which files
- * it ignores there, as nobody else has those. Any other folder can be one that somebody sent, and
- * three rounds of closing ways into git found a fourth each time (DEV-33603). So there git does
- * not run at all: which repository a file belongs to and on which branch stands in two small files
- * (repo.ts), and the file is told. What is lost: a file that git ignores there is told like any
- * other. The server gets its path, keeps a keyed hash of it, and tells an agent that changed the
- * same path in the same repository: a notice about `.env` or a build's output that means little,
- * and no text of either. A session that works in a worktree of its own repository loses nothing.
- * A repository in which git could not say three times, as it ran out of its time or its memory, is
- * given up for the session: its files count as ignored from then on. Those of the others go out
- * all the while.
+ * Git is asked only in the session's own repository and its worktrees (which files it ignores):
+ * elsewhere a folder may be somebody's that sent it, and ways into git kept being found
+ * (DEV-33603), so the repository and branch are read from two small files (repo.ts). Cost: an
+ * ignored file there is told too, but only its path, hashed. A repository git fails in three times
+ * is given up: its files count as ignored.
  */
 export function changedFiles(options: {
   dir: () => string;
@@ -95,8 +73,8 @@ export function changedFiles(options: {
   /** Whether something waits to be told. Reads some of what the hook wrote since the last time. */
   waiting: () => boolean;
   /**
-   * Tells the server about up to 20 of them, those git ignores left out. `signIn` runs only when
-   * there is one. Throws when the server cannot be reached: they wait on.
+   * Tells the server of up to 20, git-ignored ones left out; `signIn` only when there is one.
+   * Throws when unreachable.
    */
   send: (
     signIn: () => Promise<{ api: OneBrainClient; workspace: string }>,
@@ -209,11 +187,9 @@ export function changedFiles(options: {
   }
 
   /**
-   * Sorts out what git ignores of all that was found, once for each repository. Where git could
-   * not say, the files of that one wait for the next time, and those of the others go on. From
-   * then on git is asked about each folder of its root alone, until it answers there: a folder
-   * that somebody sent can lie inside the session's own repository, and only the one that stops
-   * git is given up, not the repository with it.
+   * Sorts out ignored files, once per repository. Where git cannot say, those wait, and git is
+   * asked per folder until one answers: a foreign folder inside the session's repository must not
+   * give up the whole repository.
    */
   async function sift(): Promise<void> {
     const strikes = (place: string) => failed.get(place) ?? 0;
@@ -338,11 +314,7 @@ export function changedFiles(options: {
   };
 }
 
-/**
- * Those of these files that are nobody else's: git ignores them, so no other worktree has them. All
- * of them where there is no repository. Throws when git could not say: it is not there, or it ran
- * out of its time or its memory.
- */
+/** Those git ignores, so nobody else has them (all, outside a repository). Throws when git cannot say. */
 async function ignoredIn(
   dir: string,
   root: string,
@@ -390,23 +362,12 @@ async function ignoredIn(
 }
 
 /**
- * What git says of a repository, beside an agent that works there with git too. The folder can be
- * one that somebody sent, and its config, hooks, index and attributes can make git start any program,
- * fetch, write and wait (DEV-33603). So git is never asked in it: it runs in an empty repository in
- * the session's own folder, and gets of the other one only the objects, or the tree it is to work in
- * with its ignore patterns. It reads no config, hook, index or attribute file there, takes no lock,
- * writes nothing and fetches nothing, and no variable of git that this process has counts.
- *
- * What it does read can still be made to cost: `objects/info/alternates` as a link to /dev/zero
- * made it take 15 GB, and an ignore file of 127 bytes all of its time. So it gets GIT_KB of memory
- * of its own and GIT_MS, and is killed at either. The memory is the shell's `ulimit -d`, which
- * Linux holds a program to. macOS takes the number and holds nobody to it, and Windows has no sh
- * here: there the time alone bounds it. A pack that git maps from the disk does not count.
- *
- * `into`: an open file that gets the answer in place of the caller, for one of megabytes, and
- * nothing of it is held in memory here. No more of it than INTO_MOST: over that git is ended, by
- * the shell's `ulimit -f`, and the call fails as it does for an answer in memory that is over
- * GIT_MOST. On Windows the time alone bounds the file.
+ * Git on a folder someone may have sent, whose config, hooks, index and attributes could run
+ * programs (DEV-33603): git runs in an empty repository of the session's folder and gets only the
+ * other's objects or tree and ignore patterns. No config, hook, index or lock there; nothing
+ * written or fetched; no git variables of this process. As alternates or ignore files can still
+ * cost memory and time, it gets GIT_KB (`ulimit -d`, Linux only) and GIT_MS. `into`: a file takes a
+ * large answer, capped at INTO_MOST (`ulimit -f`; time only on Windows).
  */
 export async function gitIn(
   dir: string,

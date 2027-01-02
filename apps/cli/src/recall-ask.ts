@@ -15,6 +15,23 @@ const QUERY_MAX = 500; // the API's query limit
 const LOOKED_MAX = 8_000;
 /** A word, or as much of one as fills a query. */
 const WORD = new RegExp(`\\S{1,${QUERY_MAX}}`, 'g');
+/** A word that names the work of a brief, as a heading or a tag writes it. */
+const NAMED = String.raw`(?:(?:your|the)[ \t]+)?(?:task|goal|job|request|objective|assignment)`;
+/** A heading or a tag that says the task follows. At the start of its line, as pasted code seldom is. */
+const HEADING = new RegExp(
+  String.raw`^(?:#{1,6}[ \t]+|<)${NAMED}\b(?:[^\n:]{0,30}:|>?[ \t]*$)`,
+  'im',
+);
+/**
+ * "Task:" alone on its line or before the task. Only with a capital, and "job" and "request" only after
+ * "Your" or "The": a key of pasted code or YAML and a line of a log are written like that too.
+ */
+const LABEL =
+  /^(?:(?:Your|The) (?:task|goal|job|request|objective|assignment)|Task|Goal|Objective|Assignment)(?:[ \t]*\d+)?[ \t]*(?::|$)/m;
+/** A fenced block, whose lines name no task. One that is not closed goes on to the end. */
+const FENCED = /^[ \t]*```[^\n]*$[\s\S]*?(?:^[ \t]*```|(?![\s\S]))/gm;
+/** Where that part ends: at the next heading, or at a tag that closes. */
+const TASK_END = /^[ \t]*(?:#{1,6} |<\/[\w-]+>)/m;
 
 type Flags = { scope?: string[]; limit?: string; hook?: string; json?: boolean };
 export type RecallArgs = { values: Flags; words: string[]; limit: number };
@@ -60,26 +77,49 @@ export function queryOf(prompt: string): string {
   return query.slice(0, QUERY_MAX);
 }
 
-/** What finds secrets. Loaded only here: it takes a prompt 15 ms, and none where the sender has it (capture/hold.ts). */
-export const loadMasks = () => import('@useonebrain/sdk/redaction');
-
-/**
- * A question without its secrets, found as those of a session are, and nothing in their place: a search
- * for the word "redacted" would find what is about that. Names and mail addresses stay. '' when it was
- * nothing else.
- */
-export async function withoutSecrets(question: string): Promise<string> {
-  const { maskSecrets } = await loadMasks();
-  const { text, masked } = maskSecrets(question);
-  if (masked === 0) return question;
-  return text.replaceAll('[redacted:secret]', ' ').replace(/\s+/g, ' ').trim();
+/** The first line that names the task, outside a fenced block. */
+function taskLine(prompt: string): RegExpExecArray | undefined {
+  // Blanked to the same length, so the place found is the place in the prompt.
+  const plain = prompt.replace(FENCED, (block) => ' '.repeat(block.length));
+  const found = [HEADING.exec(plain), LABEL.exec(plain)].filter((one) => one !== null);
+  return found.sort((a, b) => a.index - b.index)[0];
 }
 
 /**
- * A scope as it may leave this machine, from --scope or a .onebrain.json, or why it may not. A path
- * names a folder, and many are named by an id (`notion/<32 hex>`), so only a key of a known shape is a
- * secret in one. With such a path the server is asked nothing, and one line says so: masked it names no
- * folder, and without it the answer would come from more than was meant.
+ * The query of a prompt: its start, or, of a longer one that has a line naming its task, what stands
+ * under that line. Agents' briefs open alike, so the start of one says little about its task, and the
+ * rules that follow it are near many memories the task is not about (scripts/eval/recall.ts --long).
+ * The start again when what stands there has no subject of its own.
+ */
+export function askedOf(prompt: string): string {
+  const task = prompt.length > QUERY_MAX ? taskLine(prompt) : undefined;
+  if (task) {
+    const after = prompt.slice(task.index + task[0].length).trimStart();
+    const query = queryOf(after.slice(0, TASK_END.exec(after)?.index));
+    if (!quietPrompt(query)) return query;
+  }
+  return queryOf(prompt);
+}
+
+/** What finds secrets. Loaded only here: it takes a prompt 15 ms, and none where the sender has it (capture/hold.ts). */
+export const loadMasks = () => import('@useonebrain/sdk/redaction');
+
+/** The question without secrets, leaving nothing in their place; names and mail addresses stay. */
+export async function withoutSecrets(question: string): Promise<string> {
+  const { text, masked } = await struckOut(question);
+  return masked === 0 ? question : text.replace(/\s+/g, ' ').trim();
+}
+
+/** The text with a space where each secret was, its lines kept. */
+async function struckOut(question: string): Promise<{ text: string; masked: number }> {
+  const { maskSecrets } = await loadMasks();
+  const { text, masked } = maskSecrets(question);
+  return { text: masked === 0 ? question : text.replaceAll('[redacted:secret]', ' '), masked };
+}
+
+/**
+ * A scope as it may leave the machine, or why not. Paths often hold ids, so only known key shapes
+ * are secrets; with one the server is asked nothing.
  */
 export async function sentScope(
   scope: string[],
@@ -99,15 +139,12 @@ export async function sentScope(
   return { bad: oneLine(`One Brain: nothing was asked, ${where}`) };
 }
 
-/**
- * The search of a recall as it leaves this machine: its query masked and only then cut, so that no half
- * of a secret is left. Null when what is left has no subject of its own, and the one line of a scope
- * that may not leave (sentScope).
- */
+/** Query masked, then cut, so no half secret remains. Null when nothing has a subject. */
 export async function maskedSearch<T extends { query: string; scope?: string[] }>(
   search: T,
 ): Promise<T | null | BadScope> {
-  const query = queryOf(await withoutSecrets(search.query));
+  // Its lines kept: askedOf reads them.
+  const query = askedOf((await struckOut(search.query)).text);
   if (quietPrompt(query)) return null;
   const scope = await sentScope(search.scope ?? []);
   return Array.isArray(scope) ? { ...search, query } : scope;

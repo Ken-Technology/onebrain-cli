@@ -1,4 +1,4 @@
-// DEV-32571: `onebrain init` gives a client one hook that sends sessions, and that runs at their end. So the
+// DEV-32571: `onebrain init` gave a client one hook that sends sessions, and that runs at their end. So the
 // hooks that print the brief and what One Brain knows note where a session starts, for a sign-in that has not
 // begun on this machine. Through the packed command and its entry: package.test.ts.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteEarly } from '../src/capture/early.ts';
 import { targetOf } from '../src/capture/target.ts';
-import init from '../src/commands/init.ts';
 import privateCommand from '../src/commands/private.ts';
 import { readDevice, saveDevice } from '../src/device.ts';
+import { oldInit } from './support/old-init.ts';
 import { CLIENTS, type Client, ID, machine, stopTeams, team } from './support/team-machine.ts';
 
 afterAll(stopTeams);
@@ -23,7 +23,7 @@ afterEach(() => {
 const setUp = async () => {
   const [a, m] = [await team(), machine()];
   m.env.ONEBRAIN_URL = a.url;
-  await m.run(init, '--share-captures');
+  await oldInit(m.io(), CLIENTS);
   a.good.set('ob_key', 'person-1');
   m.env.ONEBRAIN_API_KEY = 'ob_key';
   /** The hook that prints, at the start of a session, or at a prompt when it does not say how it starts. */
@@ -144,28 +144,5 @@ describe('nothing is noted', () => {
     expect(isNoted()).toBe(false);
     await m.tell('claude-code', '2', 'two');
     expect(a.all()).toEqual(['one', 'two']);
-  });
-});
-
-describe('onebrain init', () => {
-  const LINE = /^No key and no sign-in here yet: sessions are saved from the first one after .*$/gm;
-  const said = async (m: ReturnType<typeof machine>) => (await m.init()).out.match(LINE) ?? [];
-
-  it('says in one line from when on sessions are saved, when nobody is signed in', async () => {
-    const [a, m] = [await team(), machine()];
-    m.env.ONEBRAIN_URL = a.url;
-    expect(await said(m)).toHaveLength(1);
-    m.put(join(m.home, '.config/onebrain/capture.off'), '');
-    expect(await said(m)).toEqual([]); // it says that capture stays off
-  });
-
-  it('does not say it with a key, nor with a login that has no workspace yet', async () => {
-    const [a, keyed, login] = [await team(), machine(), machine()];
-    a.good.set('ob_key', 'person-1');
-    Object.assign(keyed.env, { ONEBRAIN_URL: a.url, ONEBRAIN_API_KEY: 'ob_key' });
-    expect(await said(keyed)).toEqual([]);
-    a.invite();
-    await login.login(a.url);
-    expect(await said(login)).toEqual([]);
   });
 });

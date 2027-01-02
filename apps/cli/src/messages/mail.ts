@@ -21,17 +21,17 @@ import { deviceInUse, type Io } from '../client.ts';
 import { configDir } from '../config.ts';
 
 /**
- * The mail of one session on this machine (DEV-33599): the process that holds the open line puts a
- * message in, and a hook after a tool call takes it out to show it. They know nothing of each other,
- * so every step here is one rename or one remove, which only one process can win.
+ * The mail of one session (DEV-33599): the line holder puts a message in, a hook takes it out.
+ * Every step is one rename or remove, which only one process can win.
  *
- *   ~/.config/onebrain/mail/<client>/<session>/
- *     in/<sentAt as digits>-<id>.json   the messages that wait
- *     <time>-<uuid>.taken               one that a hook took and has not shown yet
- *     new                               there while any message is: what a hook looks for first
- *     new-<agent>                       there while one for this agent is; new- is the session's
- *     card.json                         what the session and its sub-agents are called
- *     held                              the `onebrain mcp` that keeps its line, as `nameOf` says it
+ * In ~/.config/onebrain/mail/<client>/<session>/:
+ *
+ * - in/<sentAt digits>-<id>.json: waiting messages
+ * - <time>-<uuid>.taken: taken by a hook, not shown yet
+ * - new: there while any message is; what a hook looks for first
+ * - new-<agent>: while one for this agent is (new- is the session's)
+ * - card.json: what the session and sub-agents are called
+ * - held: the `onebrain mcp` that keeps its line (nameOf)
  */
 export type Mail = {
   id: string;
@@ -56,10 +56,7 @@ const TAKEN = '.taken';
 const PLAIN = /^[A-Za-z0-9_-]{1,200}$/;
 
 const mailRoot = (home: string) => join(configDir(home), 'mail');
-/**
- * Where the folders are while messages are off, with what was not shown yet: the server counts that as
- * delivered. No hook looks for a folder there, so nothing is shown and nothing more is started.
- */
+/** Where folders go while messages are off; the server counts what is in them as delivered. */
 export const asideRoot = (home: string): string => `${mailRoot(home)}-off`;
 /** The place of a session's folder there. */
 const asideOf = (dir: string): string => {
@@ -82,18 +79,15 @@ export function mailDir(home: string, client: ClientName, session: string): stri
 }
 
 /**
- * Makes the folder of all sessions of a client: messages are on here, and its hooks are in its
- * settings. While there is none, each hook ends at its first test, and no session gets a folder.
+ * Messages are on for a client where this folder is; without it every hook ends at its first test.
  */
 export function makeMail(home: string, client: ClientName): void {
   mkdirSync(join(mailRoot(home), client), { recursive: true, mode: 0o700 });
 }
 
 /**
- * Messages are off: puts what is left of them on this machine aside, but for a session whose line is
- * kept. That one hears it too, and the last to go takes the folders of all sessions along. With a key
- * from its environment a session can be in another workspace than the machine: then only `own` goes.
- * Each session brings its own back once they are on again (bringBack).
+ * Messages off: puts the folders aside, but not one whose line is kept. With an environment key the
+ * session may be in another workspace: then only `own`.
  */
 export function forgetMail(options: Pick<Io, 'env' | 'home'>, own: string | null = null): void {
   const root = mailRoot(options.home);
@@ -125,8 +119,8 @@ export function putAside(dir: string): void {
 }
 
 /**
- * Brings the folder of a session back from there, under the name `dir`. What its hooks made at that
- * name since then stays, and what waited is added. Answers whether there was one.
+ * Brings a session's folder back as `dir`, merged with what hooks made there since. False when none
+ * was aside.
  */
 export function bringBack(dir: string, before = dir): boolean {
   const from = asideOf(before);
@@ -162,8 +156,8 @@ function moveInto(from: string, to: string): void {
 }
 
 /**
- * Puts one message in, whole or not at all (a temporary file, then a rename), and then the flags. The
- * same id twice is one message. `isThere`: only while the folder is: one that went is not made again.
+ * Atomic (temporary file, rename), then the flags; the same id twice is one message. `isThere`:
+ * only while the folder exists.
  */
 export function putMail(dir: string, mail: Mail, isThere = false): void {
   if (!isPlain(mail.id)) throw new Error('A message id is a plain name');
@@ -182,10 +176,7 @@ export function putMail(dir: string, mail: Mail, isThere = false): void {
   if (!existsSync(join(dir, name))) settleBoth(dir, mail.agent);
 }
 
-/**
- * Leaves a flag exactly when something waits for it. It looks again after it set one: another call
- * can have taken that message meanwhile, and nobody else would take the flag away.
- */
+/** A flag exists exactly when something waits: looks again after setting one. */
 function settle(dir: string, name: string, waits: () => boolean): void {
   do {
     rmSync(join(dir, name), { force: true });
@@ -195,9 +186,8 @@ function settle(dir: string, name: string, waits: () => boolean): void {
 }
 
 /**
- * Takes the messages for `agent` ('' is the session itself) out, oldest first. Two calls at once
- * never both get one. With `held` their files stay, and are named there, for the caller to remove
- * once the messages are shown: what is killed before that loses none (mendMail).
+ * Takes the messages for `agent` ('' the session), oldest first; two callers never get the same.
+ * With `held`, files stay until the caller removes them once shown (mendMail).
  */
 export function takeMail(
   dir: string,
@@ -236,10 +226,7 @@ export function dropShown(files: string[] = []): void {
   }
 }
 
-/**
- * Puts back what a hook took `ms` ago and did not show, and the flags when nothing happened here for
- * as long and messages wait without them: that hook was killed.
- */
+/** Puts back what a killed hook took `ms` ago and did not show, and missing flags. */
 export function mendMail(dir: string, ms: number): void {
   const before = Date.now() - ms;
   for (const name of namesIn(dir).filter((one) => one.endsWith(TAKEN))) {
@@ -267,10 +254,7 @@ export const agentsWithMail = (dir: string): Set<string> =>
 /** Whether a message starts its session when that is idle, by the name of its file. */
 const starts = new Map<string, boolean>();
 
-/**
- * Whether a message is there that starts an idle agent. It reads each message once: `onebrain mcp`
- * asks with every one that comes, and 1,000 can wait.
- */
+/** Whether a waiting message wakes an idle agent; each is read only once, as 1,000 can wait. */
 export function wakes(dir: string): boolean {
   const files = waiting(dir);
   if (starts.size > 2 * files.length + 100) starts.clear(); // of messages that are gone
@@ -328,8 +312,7 @@ const ownName = () => (own ??= nameOf(process.pid));
 const said = new Map<number, { at: number; name: string }>();
 
 /**
- * A process as a file names it: its id and when it started. The system gives an id out again, after a
- * restart of the machine most of all, so the id alone can be somebody else's. On Windows it is alone.
+ * A process as a file names it: pid and start time, as pids are reused (on Windows the pid alone).
  */
 export function nameOf(pid: number): string {
   const start = startOf(pid)?.replace(/\s+/g, '_');
@@ -394,34 +377,21 @@ export const heldSince = (dir: string): number =>
   statSync(join(dir, HELD), { throwIfNoEntry: false })?.mtimeMs ?? Number.NaN;
 
 /**
- * Which folders are kept, without a look at each one of a week (DEV-35560): with 300 sessions an hour
- * a machine has 50,000, and every start and most commands looked at them all. Beside the clients:
+ * Which folders are kept, without looking at each (50,000 on a busy machine, DEV-35560):
  *
- *   .kept/<pid>.<client>.<session>  that folder has a `held` of this process. It holds what `held`
- *                                   does, and is there from before that file until after it
- *   .kept/.<uuid>                   a mark: an empty folder that looks as old as 1970
- *   .kept/all                       the mark of the last look at every folder, and when that was
- *   .kept/old                       when a start last removed what is old everywhere, and what gets
- *                                   old in the hour after that (sweepDue)
+ * - .kept/<pid>.<client>.<session>: that folder has a `held` of this process; there from before that
+ *   file until after it, and removed by the same hand
+ * - .kept/.<uuid>: a mark, an empty folder dated 1970
+ * - .kept/all: the mark of the last full look, and when
+ * - .kept/old: when a start last swept, and what gets old in the hour after
  *
- * An `onebrain mcp` from before this writes no note. But since there is a `held`, each one that took
- * hold of a folder removes right after it what is old in here (`settle` in line.ts), and so the mark.
- * While the mark that `all` names is there, the notes name every folder with a `held`. In any doubt
- * whoever asks looks at every folder, as all did before, and that makes the notes whole again: the
- * mark is gone or two hours old, a process that runs does not keep the folder of its note (an older
- * one gave it another name), somebody who can take hold could not write here, or a file cannot be read.
- * Another user than the one `mail` belongs to (`sudo claude`) always does: it sees other folders. And
- * once an hour a start does, a second after it took hold, when nobody waits for it (sweepDue).
- *
- * A note says what a file says, and never that its process runs: whoever asks may not see that
- * process, as from a container that shares the home. So it goes with its `held`, by the same hand.
- *
- * Nothing in here stops who asks: what goes wrong leaves it with a look at every folder.
- *
- * What stays open: nobody who goes by the notes sees an older one between its hold and the removal of
- * the mark, a second at 20,000 folders. A start in that second finds it at its next look (`giveUpId`
- * in line.ts). Nor one that takes hold again without that removal, as all of `mail` was removed under
- * it: the look of the next hour notes that one, or the next one at all after two.
+ * An older `onebrain mcp` writes no note but removes the mark right after taking hold (`settle` in
+ * line.ts). While the mark that `all` names exists, the notes
+ * name every held folder. In any doubt (mark gone or two
+ * hours old, a live process missing its folder, unwritable or unreadable, another user such as
+ * `sudo claude`, or once an hour) every folder is looked at and the notes are rebuilt. A note never
+ * says its process runs: a container may share the home. Gaps this leaves are caught by `giveUpId`
+ * (line.ts) or the next hour's look.
  */
 const KEPT = '.kept';
 const ALL = 'all';
@@ -543,8 +513,8 @@ function noted(root: string): string[] | null {
 }
 
 /**
- * Looks at every folder, and makes the notes whole. Answers those with a `held`: of `client` also where
- * the list of all clients cannot be read. `ms`: an older look than this one is done again.
+ * Full look, rebuilding the notes; `client` also where the client list is unreadable. `ms`: an
+ * older look than this is redone.
  */
 function lookAtAll(root: string, client = 'claude-code', ms?: number): string[] {
   let mark: string | null = null;
@@ -654,8 +624,8 @@ export const heldBeside = (dir: string): string[] =>
     : foldersBeside(dir).filter((other) => existsSync(join(other, HELD)));
 
 /**
- * Removes the session's folder. The FIFO in it goes first, and by unlink: after a stat of a FIFO, as
- * rmSync makes one, Node takes the next path it resolves for an import as it is, links and all.
+ * The FIFO is unlinked first: after a stat of a FIFO Node takes the next import path as is, links
+ * and all.
  */
 export function dropMail(dir: string): void {
   const pid = pidIn(dir);
@@ -667,10 +637,8 @@ export function dropMail(dir: string): void {
 }
 
 /**
- * Removes a folder that the hooks of an open session may still write to. A file that gets another
- * name while the folder is emptied is still there at its end, "ENOTEMPTY", as when a sub-agent ends
- * then. `maxRetries` tries only the folder itself again and never looks what came into it, so this
- * starts over (DEV-32571).
+ * Open sessions' hooks may still write: a rename into it ends in ENOTEMPTY, and `maxRetries` does
+ * not look again, so this starts over (DEV-32571).
  */
 export function removeFolder(dir: string): void {
   for (let tries = 0; tries < 3; tries += 1) {
@@ -708,17 +676,13 @@ const isUntouched = (dir: string, since: number) =>
   isOlder(dir, since) && isOlder(join(dir, 'state'), since);
 
 /**
- * Removes the folders nothing was written to for `days` days, but none whose line is kept: the clock
- * can be wrong.
+ * Removes folders untouched for `days`, but never one whose line is kept (the clock can be wrong).
  */
 export function sweepMail(home: string, days: number): void {
   sweep(mailRoot(home), days);
 }
 
-/**
- * The same, and answers what will be as old within the hour, as paths beside `mail`. The first folder
- * that cannot be removed ends it: whoever calls this hears that.
- */
+/** Also answers what will be old within the hour, relative to `mail`. The first failure ends it. */
 function sweep(root: string, days: number): string[] {
   const before = Date.now() - days * DAY_MS;
   const due: string[] = [];
@@ -742,10 +706,7 @@ function lookEachHour(root: string): void {
   } catch {} // then the next one who asks does
 }
 
-/**
- * What a start removes: all that sweepMail would after KEEP_DAYS. In the hour after one took that
- * away it goes by what that one said will get old, as nothing else can have.
- */
+/** What a start removes; within an hour of one it goes by that one's list. */
 export function sweepDue(home: string): void {
   const root = mailRoot(home);
   const now = Date.now();
@@ -767,9 +728,8 @@ export function sweepDue(home: string): void {
 }
 
 /**
- * Removes the messages that came more than `days` days ago and still wait: a window can be open and
- * idle for weeks, and sweepMail leaves its folder. Not the introduction, which counts as from 1970 to
- * be the first (moved.ts): without it the agent would not know its address.
+ * Removes messages older than `days` from open windows, but not the introduction (dated 1970,
+ * moved.ts).
  */
 export function dropOldMail(dir: string, days: number): void {
   const before = Date.now() - days * DAY_MS;

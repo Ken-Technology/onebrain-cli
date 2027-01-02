@@ -23,19 +23,18 @@ export type Saved = Omit<ServerSettings, 'backup' | 'model' | 'embeddings'> & {
   /** The first admin's id, once the team is made. */
   admin?: string;
   /**
-   * The monthly cap in cents, once it is set. `chosen`: by a person. Another one is worked out again
-   * from the number of people, each time this command runs with a model.
+   * Monthly cap in cents. Unless `chosen` by a person, recomputed from the head count on each run
+   * with a model.
    */
   cap?: { cents: number; chosen: boolean };
   /**
-   * When each restore began a line of its own in the stream of changes, in milliseconds, and when
-   * `restore --back` took one up again, or left one for the line before it. With it a restore finds
-   * the line that a moment is on: the backups do not say.
+   * When each restore began a line (ms), and when `--back` took one up or left it: finds a moment's
+   * line, which the backups do not say.
    */
   lines?: { line: number; since: number }[];
   /**
-   * The optional orchestration part. `owner`: the login on the tailnet it acts for. `at`: this
-   * machine's name there, once the part was put on it.
+   * Optional orchestration part. `owner`: tailnet login it acts for. `at`: this machine's name
+   * there once published.
    */
   orchestration?: { owner: string; image?: string; at?: string };
   /** A run came to its end: the admin has had their links. */
@@ -110,10 +109,9 @@ const cliVersion = () =>
 const usageError = (message: string) => new CliError(message, 2);
 
 /**
- * The models a name stands for. Prices are USD per million tokens, and the monthly cap counts by
- * them. melious and anthropic are the README's tested recipes. openai (read 2026-12-25) refuses
- * max_tokens, so it gets the most any call asks for; its input is priced as a cache write, which
- * is what OpenAI bills for a prompt it stores by itself.
+ * Models per name; prices in USD per million tokens feed the monthly cap. melious and anthropic are
+ * the recipes of docs/models.md. openai (read 2026-12-25) refuses max_tokens, so it gets the most
+ * any call asks for; input is priced as a cache write, which is billed for self-stored prompts.
  */
 const MODELS: Record<string, Endpoint> = {
   melious: {
@@ -149,9 +147,8 @@ const MODELS: Record<string, Endpoint> = {
 };
 
 /**
- * The models that check which access rules cover a memory, for a provider where one was measured to
- * keep them (README, "Access rules quality"; the entries are those of deploy/README.md, section 11).
- * For any other that check goes to the model above.
+ * Models that check which access rules cover a memory, where one was measured to keep them (README,
+ * "Access rules quality"; deploy/README.md section 11). Else the model above does.
  */
 const RULE_MODELS: Record<string, Endpoint[]> = {
   melious: [
@@ -180,7 +177,7 @@ const RULE_MODELS: Record<string, Endpoint[]> = {
   ],
 };
 
-/** Hosted models for search by meaning. melious is tested in the README; both answer 1,024 numbers. */
+/** Hosted models for search by meaning. melious is tested in docs/models.md; both answer 1,024 numbers. */
 const EMBEDDERS: Record<string, { url: string; model: string }> = {
   openai: { url: 'https://api.openai.com/v1', model: 'text-embedding-3-small' },
   melious: { url: 'https://api.melious.ai/v1', model: 'qwen3-embedding-8b' },
@@ -190,8 +187,8 @@ export const embedsElsewhere = (flags: Flags, old: Saved | null) =>
   flags.embeddings === undefined ? old?.embeddings !== undefined : flags.embeddings !== 'local';
 
 /**
- * The words the server refuses as a workspace's slug. A test holds them to the server's own list: a
- * name it refuses would stop the first run after everything was pulled and made.
+ * Slugs the server refuses; a test keeps them equal, or a first run would fail after making
+ * everything.
  */
 export const RESERVED_SLUGS = [
   'signin',
@@ -414,9 +411,8 @@ function readOrchestration(flags: Flags, old: Saved | null, email: string) {
 }
 
 /**
- * The settings of this run: what the folder `dir` holds, changed only by what a flag says. On the
- * first run a person at a terminal is asked for the rest (`ask`), and without one the defaults
- * are: this machine only, backups in a folder beside the server's files, and no model.
+ * This run's settings: the folder's, changed only by flags. A first run asks a person at a
+ * terminal, else defaults: this machine only, backups beside the files, no model.
  */
 export async function makePlan(
   dir: string,

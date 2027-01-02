@@ -5,13 +5,9 @@ import type { Saved } from './settings.ts';
 import type { BackupTarget } from './templates.ts';
 import type { Around } from './up.ts';
 
-// What pgBackRest holds: full copies of the database, and the stream of changes in pieces of 16 MB.
-//
-// Each restore begins a new line of the stream (a timeline) at the moment it went back to, and the
-// server goes on there. The lines before it stay in the backup. So a moment is on the line that was
-// written at that time, and not always on the newest, which may leave out what was saved by then. For
-// the same reason the newest state there is may be on an older line: of a server that somebody went
-// back to. The last change of each line tells, and what `restore --back` wrote down (Saved.lines).
+// pgBackRest holds full copies and the change stream in 16 MB pieces. Each restore starts a new
+// line (timeline). A moment is on the line written at that time, and the newest state may be on an
+// older one (a server somebody went back to); each line's last change and `Saved.lines` tell.
 
 export type Copy = {
   label: string;
@@ -26,8 +22,8 @@ export type Backup = {
   /** The oldest first. */
   copies: Copy[];
   /**
-   * The names of the stream's pieces, the last one last: 8 characters for the line, 16 for the place.
-   * The file that says where a line begins is here with the first 8 alone.
+   * Piece names, last one last: 8 characters for the line, 16 for the place. A line's history file
+   * has the first 8 alone.
    */
   pieces: string[];
   /** When this was looked up. */
@@ -88,15 +84,14 @@ export async function lookAt(
 }
 
 /**
- * A server sends its changes once a minute (archive_timeout), and one that nobody uses a sign of life
- * (deploy/selfhost/onebrain-backup). That one looks once a minute whether it is time, so just after
- * another piece it takes up to two: looks this far apart see a server that runs.
+ * A server sends changes each minute, and an idle one a sign of life that may take up to two
+ * (deploy/selfhost/onebrain-backup): looks this far apart see a running server.
  */
 const QUIET = 150_000;
 
 /**
- * Whether another server sends changes to a backup, by a second look. `seen` is the first one, from when
- * the server of this machine did not write there any more. Or it may, on the line `own`.
+ * Whether another server writes to the backup, by a second look; `seen` is the first, taken after
+ * this machine's server stopped writing. `own`: a line it may write.
  */
 export async function isShared(
   { at, pieces }: Backup,
@@ -121,9 +116,8 @@ export const shared = (place: Parameters<typeof placeOf>[0]) =>
   );
 
 /**
- * Before a server that is stopped starts again: throws when another one took its backups over and
- * writes there. Whoever restores from there begins a line after all others, so when there is none after
- * `newest`, the last one that this server knows of, nobody did, and there is nothing to wait for.
+ * Before a stopped server starts again: throws when another took its backups over. A restore there
+ * begins a line after all others, so with none after `newest` there is nothing to wait for.
  */
 export async function mustNotShare(
   place: Parameters<typeof placeOf>[0],
@@ -163,8 +157,8 @@ function usesOf(backup: Backup, lines: Saved['lines']) {
 }
 
 /**
- * The line that was written at a moment, and whether another was after that. A line is in the list
- * twice when a server went on with it after `restore --back`.
+ * The line written at a moment, and whether another came after. `restore --back` lists a line
+ * twice.
  */
 export function lineAt(moment: number, backup: Backup, lines: Saved['lines']) {
   const began = usesOf(backup, lines);
@@ -180,8 +174,8 @@ export type Line = {
   /** Where in the stream that change is. Two places compare as text. */
   place: string;
   /**
-   * Where this line left each one that it comes from, the first line first. `before`: when the first
-   * change was that it left out, which Postgres notes only for a restore to a moment.
+   * Where this line left each line it comes from, first first. `before`: the first change left out,
+   * noted only for a restore to a moment.
    */
   left: Map<number, { place: string; before: number | null }>;
 };
@@ -262,8 +256,8 @@ export function leftOut(line: number, found: Line[]): Line[] {
 }
 
 /**
- * Of those, the lines whose server still saved something after another line had come into use before
- * `moment`: two servers wrote into the backup at once, and `lineAt` takes the one that began later.
+ * Lines whose server still saved after another line came into use before `moment`: two wrote at
+ * once, and `lineAt` takes the later.
  */
 export function besides(
   taken: number,
@@ -311,8 +305,8 @@ const UNREADABLE =
   /LOG: +((?:invalid|incorrect|unexpected|out-of|record with|there is no) .*?\b(?:at|LSN) ([0-9A-F]+)\/([0-9A-F]+)\b.*)/g;
 
 /**
- * What its log says of a change that is damaged, up to the piece `end`. After that piece Postgres
- * may find old files of its own in the way and complain of them too: that is how a whole stream ends.
+ * What its log says of a damaged change, up to piece `end`; later Postgres complains of old files
+ * too, as at the end of any stream.
  */
 export function damageIn(log: string, end: string): string | null {
   for (const [, says = '', high = '', low = ''] of log.matchAll(UNREADABLE)) {
@@ -348,8 +342,8 @@ export const timeOf = ({ timestamp }: Copy) => inUtc(timestamp.stop * 1000);
 export const firstOf = ({ timestamp }: Copy) => (timestamp.stop + 1) * 1000;
 
 /**
- * What to restore a moment from (null: all there is) on this line: the copies that may lead there, the
- * best one first. pgBackRest refuses one of a line that this one does not come from.
+ * The copies that may lead to the moment (null: all there is) on this line, best first. pgBackRest
+ * refuses one of a line this one does not come from.
  */
 export function startFor(
   to: number | null,

@@ -9,25 +9,11 @@ const FIND_MOST = 200;
 const PATH_MOST = 1_024;
 
 /**
- * The words of a find, each that names a file of this machine written as the server finds the
- * agents that changed it (DEV-35730): in a clone of acme's `acme-app`, `src/billing.ts` and
- * `/home/alice/acme-app/src/billing.ts` both become `acme/acme-app:src/billing.ts`. The server has
- * of a changed file only a keyed hash of its repository and its whole path, so it has to be told
- * both, as touched.ts tells them of a change: the repository by its remote, the path from its root.
- *
- * A word is a file when it is a whole path, or leads to a file from `cwd` or from the root of the
- * repository there and reads as a path: with a folder or an ending in it, so `./Makefile` and not
- * `Makefile`, which stays the word it was for a task that says so. A whole path need not be there
- * any more, as long as its folder is. Any other word stays as it was typed, and so does one that
- * says its repository itself, a folder, a file outside a repository with a remote, one in `.git`,
- * and one that nobody can look at. From a folder that is marked (`onebrain private`), and of a
- * file in one, nothing is added to what was typed.
- *
- * The server compares the path from the root with an agent's fields too, where the word alone was
- * compared: from a folder below the root, `billing.ts` no longer finds a task that says just that.
- *
- * A server from before this takes the new word for any other: it finds nobody by it, also no agent
- * whose task names the path, which the path alone found.
+ * Writes each word of a find that names a file of this machine as the server finds who changed it:
+ * `acme/acme-app:src/billing.ts`, by remote and path from the root, as touched.ts tells it
+ * (DEV-35730). A word is a file when it is a whole path, or leads to one from `cwd` or the
+ * repository root and has a folder or an ending. Anything else stays as typed; in and of a marked
+ * folder nothing is added. A server older than this finds nobody by the new word.
  */
 export function withFiles(find: string, cwd: string | null, home: string): string {
   const words = find.split(/\s+/).filter(Boolean);

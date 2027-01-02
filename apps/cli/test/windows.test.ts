@@ -88,7 +88,7 @@ describe('the hook command', () => {
     ).toBe("& 'C:\\Zoë Ñúñez\\node.exe' 'C:\\Zoë O''Brien $env `x\\c.js' x");
   });
 
-  // The real PowerShell on the laptop: the command init writes starts the file it names, from a
+  // The real PowerShell, on a Windows machine: the command init writes starts the file it names, from a
   // folder with spaces, a straight and a curly quote, PowerShell's signs and letters beyond ASCII.
   it.runIf(process.platform === 'win32')(
     'starts the CLI it names in Windows PowerShell, whatever the path holds',
@@ -145,7 +145,7 @@ describe('the hook command', () => {
     mkdirSync(join(home, '.claude'));
     const ps = (words: string) => hookCommand('claude-code', words, 'win32', NODE, CLI);
     const client = clients['claude-code'];
-    client.installHook(home, ps('init hook claude-code --private'));
+    client.installCaptureHooks(home, ps('init hook claude-code --private'));
     client.installContextHooks?.(home, {
       start: ps('context --hook claude-code'),
       prompt: ps('recall --hook claude-code'),
@@ -161,7 +161,7 @@ describe('the hook command', () => {
 
     const other = testIo().home;
     mkdirSync(join(other, '.claude'));
-    client.installHook(
+    client.installCaptureHooks(
       other,
       '"/usr/bin/node" "/opt/cli/index.js" init hook claude-code --private',
     );
@@ -174,6 +174,7 @@ describe('the hook command', () => {
     expect(plain).toEqual({
       type: 'command',
       command: '"/usr/bin/node" "/opt/cli/index.js" init hook claude-code --private',
+      timeout: 3,
     });
   });
 });

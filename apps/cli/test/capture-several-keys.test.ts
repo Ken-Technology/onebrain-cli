@@ -9,10 +9,19 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { noteEarly } from '../src/capture/early.ts';
 import { readSession, saveSession } from '../src/capture/state.ts';
 import { targetOf } from '../src/capture/target.ts';
-import init from '../src/commands/init.ts';
 import status from '../src/commands/status.ts';
 import { readDevice, saveDevice } from '../src/device.ts';
-import { DOWN, ID, later, MINUTE, machine, stopTeams, team } from './support/team-machine.ts';
+import { oldInit } from './support/old-init.ts';
+import {
+  CLIENTS,
+  DOWN,
+  ID,
+  later,
+  MINUTE,
+  machine,
+  stopTeams,
+  team,
+} from './support/team-machine.ts';
 
 // The Python script of this machine is not asked.
 vi.mock('../src/capture/from-script.ts', async (original) => ({
@@ -391,7 +400,7 @@ describe('older text', () => {
     a.good.set('ob_a', 'person-1');
     Object.assign(m.env, { ONEBRAIN_URL: a.url, ONEBRAIN_API_KEY: 'ob_a' });
     m.say('claude-code', '1', 'before the team');
-    await m.run(init, '--share-captures');
+    await oldInit(m.io(), CLIENTS);
     await m.tell('claude-code', '1', 'on the team');
     const input = {
       hook_event_name: 'SessionStart',

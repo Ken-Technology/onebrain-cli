@@ -16,6 +16,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveStopped } from '../src/capture/refusal.ts';
 import {
   addSession,
   captureStatus,
@@ -24,7 +25,6 @@ import {
   registerSession,
   type SessionState,
   saveSession,
-  saveStopped,
   startOf,
   takeLock,
   updateSession,

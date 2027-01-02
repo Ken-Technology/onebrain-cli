@@ -7,13 +7,9 @@ import { configDir, readText } from './config.ts';
 import { takeMark } from './recall-late.ts';
 import { type GivenSignIn, givenWorkspace, sendingSignIn } from './sign-in.ts';
 
-// The line between a prompt's recall (recall-quick.ts) and the capture sender (capture/hold.ts), which
-// may have a connection to the server open: then the prompt waits for one round trip, not for three.
-// Where no sender has one, a keeper does (recall-keep.ts), which speaks as the sender here.
-// The line is a Unix socket. The sender says a line end when it takes a question, or hangs up. It gets
-// the body of the search, takes the secrets out of its query (recall-ask.ts), says the Answer, both as
-// JSON, and hangs up. It is told no key: the name of the socket says which one it asks with. This file is
-// read at every prompt, so it imports no SDK.
+// The Unix socket between a prompt's recall (recall-quick.ts) and the sender or keeper holding a
+// server connection. The holder says a line end when it takes a question; question and answer are
+// JSON. The socket name names the key. Read at every prompt: imports no SDK.
 
 /**
  * Part of the socket's name: a command and a sender that speak otherwise never meet. A sender of version 1
@@ -68,9 +64,8 @@ export function recallTo({ env, home, workspace = null }: From): RecallTo | null
 }
 
 /**
- * The socket for exactly this server, workspace and key, whose name is a hash keyed with this
- * machine's random text (capture/target.ts): the system shows a socket's name to every user. Null
- * where none can be: on Windows, and in a folder that is not this user's own or that others may enter.
+ * Socket for exactly this server, workspace and key (keyed hash, visible to every user). Null on
+ * Windows or in a folder others may enter.
  */
 export function linePath({ env, home }: From, { at, given }: RecallTo): string | null {
   try {

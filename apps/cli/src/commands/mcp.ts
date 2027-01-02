@@ -81,7 +81,7 @@ type Copy = { initialize?: Json; tools?: unknown[]; resources?: unknown[] };
 /**
  * The lists a client asks for as it starts, and where an answer and the copy hold them. Claude Code
  * (2.1.358) gives a headless run no first turn before it has both, and asks four times for one that fails:
- * while the server hung, the resources took 42 seconds (DEV-35560). The server lists one, the brief, and
+ * with a server that hangs, the resources took 42 seconds (DEV-35560). The server lists one, the brief, and
  * the same for everybody.
  */
 const LISTS = new Map<unknown, 'tools' | 'resources'>([

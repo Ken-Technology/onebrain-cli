@@ -19,7 +19,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { clients } from '../src/agents/index.ts';
-import { isPrivateFolder, setMark, whyPrivate } from '../src/capture/private.ts';
+import { setMark, whyPrivate } from '../src/capture/private.ts';
 import {
   captureStatus,
   readSessions,
@@ -38,6 +38,8 @@ import memories from '../src/commands/memories.ts';
 import privateCommand from '../src/commands/private.ts';
 import remember from '../src/commands/remember.ts';
 import { type FakeCall, fakeApi, homeVars, serveFake, signedIn, testIo } from './helpers.ts';
+
+const isPrivateFolder = (cwd: string, home: string): boolean => whyPrivate(cwd, home) !== null;
 
 const SOURCES = 'POST /v1/workspaces/kenso/sources';
 const ONE = '/v1/workspaces/kenso/memories';
@@ -329,11 +331,21 @@ describe('onebrain private', () => {
     mkdirSync(join(m.home, '.cursor'));
     writeFileSync(join(m.home, '.cursor', 'mcp.json'), JSON.stringify(bridged));
     expect((await m.private(m.app)).said).toMatch(/^[^\n]+\n$/);
-    const server = { name: 'onebrain', url: 'https://onebrain.test/mcp', keyEnv: null } as const;
+    // A direct connection, as a person or an earlier set-up wrote it.
+    const url = 'https://onebrain.test/mcp';
+    const json = (key: string) => JSON.stringify({ mcpServers: { onebrain: { [key]: url } } });
+    const direct = {
+      'claude-code': ['.claude.json', json('url')],
+      codex: ['.codex/config.toml', `[mcp_servers.onebrain]\nurl = "${url}"\n`],
+      cursor: ['.cursor/mcp.json', json('url')],
+      gemini: ['.gemini/settings.json', json('httpUrl')],
+    } as const;
     for (const client of Object.values(clients)) {
       expect(client.mcpUrl(m.home), client.name).toBe(null);
-      client.registerMcp(m.home, server);
-      expect(client.mcpUrl(m.home), client.name).toContain(server.url);
+      const [file, body] = direct[client.name];
+      mkdirSync(dirname(join(m.home, file)), { recursive: true });
+      writeFileSync(join(m.home, file), body);
+      expect(client.mcpUrl(m.home), client.name).toBe(url);
       const { said } = await m.private('--never', m.app);
       expect(said).toContain('Not connected through onebrain mcp');
       expect(said).toContain(client.label);

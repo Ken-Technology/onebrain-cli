@@ -14,7 +14,7 @@ import { isOff, setOff } from '../capture/switch.ts';
 import { targetOf } from '../capture/target.ts';
 import { settle } from '../capture/whose.ts';
 import { CliError, chosenSignIn, type Io, unwrap } from '../client.ts';
-import { hookCommand, isShared, PRIVATE, SHARED } from '../commands/init.ts';
+import { contextHooks, hookCommand, isShared, PRIVATE, SHARED } from '../commands/init.ts';
 import { captureLines } from '../commands/status.ts';
 import { installDir } from '../config.ts';
 import { CLI } from '../fail-open.ts';
@@ -47,6 +47,9 @@ const hookedFolders = ({ home, env }: Io) =>
 const hookOf = ({ home }: Io, { client, env }: HarnessFolder) =>
   clients[client].installedHook(home, env);
 
+/** Whether a client here sends its sessions by a hook of ours. */
+export const isHooked = (io: Io) => hookedFolders(io).some((folder) => hookOf(io, folder) !== null);
+
 /** `Claude Code (2 folders), Codex` */
 function namesOf(folders: HarnessFolder[]): string {
   const counts = new Map<string, number>();
@@ -63,7 +66,13 @@ const keepRecord = (home: string) => {
 };
 
 /** Does `step` for each folder. A file that cannot be changed is answered with why, and stops no other. */
-function forEach(home: string, folders: HarnessFolder[], step: (folder: HarnessFolder) => void) {
+function forEach(
+  home: string,
+  folders: HarnessFolder[],
+  step: (folder: HarnessFolder) => void,
+  /** Which of a folder's files the step writes: the one named when it cannot. */
+  what: 'hooks' | 'server' = 'hooks',
+) {
   const done: HarnessFolder[] = [];
   const failed: { path: string; why: string }[] = [];
   for (const folder of folders) {
@@ -72,7 +81,7 @@ function forEach(home: string, folders: HarnessFolder[], step: (folder: HarnessF
       done.push(folder);
     } catch (error) {
       if (!(error instanceof CliError) && !(error as NodeJS.ErrnoException).syscall) throw error;
-      failed.push({ path: filesOf(home, folder).hooks, why: explain(error) });
+      failed.push({ path: filesOf(home, folder)[what], why: explain(error) });
     }
   }
   return { done, failed };
@@ -94,9 +103,8 @@ export function takeHooksOut(home: string, folders: HarnessFolder[]) {
 type KeyLimits = { captureFolder: string | null; takesSessions?: boolean; onlyIn?: string | null };
 
 /**
- * Why the server refuses the sessions this key sends, the shared ones or the private ones, or null.
- * Where the team's folder lies outside the key's, it says the same as where the team has none.
- * `named`: the folder that ONEBRAIN_CAPTURE_FOLDER gives the shared ones in place of the team's, or ''.
+ * Why the server refuses this key's shared or private sessions, or null. `named`: the folder
+ * ONEBRAIN_CAPTURE_FOLDER gives instead of the team's.
  */
 function whyRefused(limits: KeyLimits, share: boolean, named = '') {
   const { captureFolder, takesSessions, onlyIn } = limits;
@@ -114,8 +122,25 @@ function whyRefused(limits: KeyLimits, share: boolean, named = '') {
     : `it is limited to ${onlyIn}, and private sessions have no place there`;
 }
 
-export async function captureOn(io: Io, said: boolean | undefined): Promise<number> {
+const WHICH_KEY =
+  'Taking the key in ONEBRAIN_API_KEY. What sessions teach is shared with your team, unless they were private here before or you pass --no-share-captures. To sign in as a person instead, in the browser: unset that variable, then run onebrain connect again.\n';
+
+/**
+ * `tools`: this is `onebrain connect` on a machine whose key is in the environment, so the One Brain
+ * tools, the brief and the recall go in too, and what is switched off stays off.
+ */
+export async function captureOn(
+  io: Io,
+  said: boolean | undefined,
+  tools = false,
+  update?: boolean,
+): Promise<number> {
   const { home, env } = io;
+  const again = `onebrain ${tools ? 'connect' : 'capture on'}`;
+  // Before the key is asked about, so that one that does not work leaves the way in here too.
+  if (tools) io.stdout(WHICH_KEY);
+  if (update)
+    io.stderr('--update does nothing here: by an environment key nothing updates itself.\n');
   // Asked before anything changes: with a key that does not work, nothing would ever go up.
   const { limits, workspace } = await (async () => {
     const { api, workspace } = await io.client();
@@ -129,7 +154,7 @@ export async function captureOn(io: Io, said: boolean | undefined): Promise<numb
 
   const orStop = (off: string | null) => {
     if (off === null) return;
-    throw new CliError(`Sessions are not captured yet. ${off} Then run onebrain capture on again.`);
+    throw new CliError(`Sessions are not captured yet. ${off} Then run ${again} again.`);
   };
   const leftOut = markLeftOut(home);
   orStop(leftOut.off ?? scriptAtWork());
@@ -143,23 +168,47 @@ export async function captureOn(io: Io, said: boolean | undefined): Promise<numb
   const folders = hookedFolders(io);
   const share = sharing(home, folders, said, scriptKeptPrivate(home));
   const isTeams = (one: HarnessFolder) => share.get(one) ?? false;
-  keepRecord(home);
+  // With the record, onebrain disconnect puts back all that connect wrote.
+  if (tools) useLedger(home);
+  else keepRecord(home);
+  // The key itself is in no file: each client reads the variable.
+  const server = { name: 'onebrain' as const, url: `${url}/mcp`, keyEnv: 'ONEBRAIN_API_KEY' };
+  const register = ({ client, env }: HarnessFolder) =>
+    clients[client].registerMcp(home, server, env);
+  const servers = forEach(home, tools ? findFolders(home, env) : [], register, 'server');
   const { done, failed: stuck } = forEach(home, folders, (one) => {
+    if (tools) {
+      const context = contextHooks(one.client, process.platform, node, cli);
+      clients[one.client].installContextHooks(home, context, one.env);
+    }
     const words = `init hook ${one.client} ${isTeams(one) ? SHARED : PRIVATE}`;
     const command = hookCommand(one.client, words, process.platform, node, cli);
     clients[one.client].installCaptureHooks(home, command, one.env);
   });
-  const failed = stuck.map(({ path, why }) => `${tilde(home, path)}: ${why}`);
+  // One file may hold both: named once.
+  const broken = [...servers.failed, ...stuck];
+  const failed = [...new Set(broken.map(({ path, why }) => `${tilde(home, path)}: ${why}`))];
   if (done.length === 0) {
     throw new CliError(
       failed.length > 0
         ? `No AI client could be set up. ${few(failed)}`
-        : 'No AI client is here yet. Install Claude Code, Codex, Cursor or Gemini CLI, then run onebrain capture on again.',
+        : `No AI client is here yet. Install Claude Code, Codex, Cursor or Gemini CLI, then run ${again} again.`,
     );
   }
-  setOff(home, false);
+  if (!tools) setOff(home, false);
 
-  const lines = [`Session capture is on: ${namesOf(done)}.`];
+  const lines = [
+    isOff(home)
+      ? 'Session capture stays off here, as you switched it off: onebrain capture on.'
+      : `Session capture is on: ${namesOf(done)}.`,
+  ];
+  if (tools) {
+    lines.unshift(
+      failed.length === 0
+        ? 'The One Brain tools, the brief and the recall are set up for each AI client here.'
+        : 'The One Brain tools, the brief and the recall could not be set up everywhere: see below.',
+    );
+  }
   const { captureFolder: folder } = limits;
   // As the server reads a path: without the slashes around it.
   const named = (env.ONEBRAIN_CAPTURE_FOLDER ?? '').replace(/^[\s/]+|[\s/]+$/g, '');
@@ -181,7 +230,7 @@ export async function captureOn(io: Io, said: boolean | undefined): Promise<numb
       : 'Sessions';
     lines.push(
       noPrivate
-        ? `${which} are kept private, and the server refuses those sent with this key: ${noPrivate}.`
+        ? `${which} are kept private, and the server refuses those sent with this key: ${noPrivate}.${noShared ? '' : ` To share them with your team: ${again} --share-captures`}`
         : `${which} stay private to you. To share them with your team: onebrain capture on --share-captures`,
     );
   }

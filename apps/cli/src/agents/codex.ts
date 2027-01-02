@@ -1,23 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clientHooks } from '../messages/client-hooks.ts';
-import {
-  alignCaptureHooks,
-  contextMarkers,
-  findNestedHook,
-  findTomlKey,
-  HOOK_TIMEOUT_S,
-  parseHookInput,
-  putClientHooks,
-  removeBlock,
-  removeCaptureHooks,
-  removeEach,
-  removeOurs,
-  replaceBlock,
-  updateJson,
-  upsertNestedHook,
-} from './files.ts';
-import type { AgentClient, Env } from './index.ts';
+import { findTomlKey, replaceBlock } from './files.ts';
+import { hookClient, type Mcp, shMessages } from './hook-client.ts';
+import type { Env } from './index.ts';
 
 // MCP: ~/.codex/config.toml, [mcp_servers.<name>] with url and bearer_token_env_var, or command and args.
 // Hooks: ~/.codex/hooks.json, hooks.SessionEnd, SessionStart, UserPromptSubmit, PostToolUse and Stop. Codex asks the person to trust a new hook with /hooks.
@@ -42,11 +27,7 @@ function writeServer(
   return file;
 }
 
-export const codex: AgentClient = {
-  name: 'codex',
-  label: 'Codex',
-  detect: (home, env) => existsSync(folder(home, env)),
-  hookNote: 'run /hooks in Codex once to trust the hook',
+const mcp: Mcp = {
   mcpUrl(home, env) {
     const file = join(folder(home, env), 'config.toml');
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
@@ -60,54 +41,20 @@ export const codex: AgentClient = {
   },
   registerStdioMcp(home, { name, command, args, instead }, env) {
     const lines = [`command = ${JSON.stringify(command)}`, `args = ${JSON.stringify(args)}`];
-    const url = codex.mcpUrl(home, env)?.replace(/\/+$/, '');
+    const url = mcp.mcpUrl(home, env)?.replace(/\/+$/, '');
     return writeServer(home, name, lines, env, url !== undefined && url === instead);
   },
-  installHook(home, command, env) {
-    const file = hooksFile(home, env);
-    updateJson(file, (doc) => {
-      upsertNestedHook(doc, 'SessionEnd', command, ' init hook codex');
-      alignCaptureHooks(doc, 'codex', command);
-    });
-    return file;
-  },
-  installCaptureHooks(home, command, env) {
-    const file = hooksFile(home, env);
-    updateJson(file, (doc) => {
-      for (const event of ['Stop', 'SessionStart', 'SessionEnd']) {
-        upsertNestedHook(doc, event, command, ' init hook codex', {
-          timeout: HOOK_TIMEOUT_S.capture,
-        });
-      }
-    });
-    return file;
-  },
-  installMessageHooks(home, node, cli, env) {
-    if (process.platform === 'win32') return null; // they are sh
-    const file = hooksFile(home, env);
-    updateJson(file, (doc) => putClientHooks(doc, 'codex', clientHooks('codex', node, cli)));
-    return file;
-  },
-  removeCaptureHooks: (home, env) => removeCaptureHooks(hooksFile(home, env), 'codex'),
-  remove: (home, env) =>
-    removeEach([
-      () => removeOurs(hooksFile(home, env), 'codex'),
-      () => removeBlock(configFile(home, env)),
-    ]),
-  installContextHooks(home, hooks, env) {
-    const file = hooksFile(home, env);
-    const marker = contextMarkers('codex');
-    updateJson(file, (doc) => {
-      upsertNestedHook(doc, 'SessionStart', hooks.start, marker.start, {
-        timeout: HOOK_TIMEOUT_S.start,
-      });
-      upsertNestedHook(doc, 'UserPromptSubmit', hooks.prompt, marker.prompt, {
-        timeout: HOOK_TIMEOUT_S.prompt,
-      });
-    });
-    return { file, prompt: true };
-  },
-  installedHook: (home, env) =>
-    findNestedHook(hooksFile(home, env), 'SessionEnd', ' init hook codex'),
-  readHook: parseHookInput,
 };
+
+export const codex = hookClient(
+  {
+    name: 'codex',
+    label: 'Codex',
+    file: hooksFile,
+    shape: 'groups',
+    events: { turn: 'Stop', start: 'SessionStart', end: 'SessionEnd', prompt: 'UserPromptSubmit' },
+    perSecond: 1,
+    messages: shMessages('codex', 'groups'),
+  },
+  mcp,
+);

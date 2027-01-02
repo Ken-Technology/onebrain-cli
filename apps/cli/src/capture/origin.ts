@@ -2,17 +2,13 @@ import { statSync } from 'node:fs';
 import { firstLineOf, readTail } from './tail.ts';
 
 /**
- * Whether a person drove a session or a script did, by what the client itself writes in its
- * transcript. Only what a client marks as automated is that: one that cannot be told counts as a
- * person's, since a session lost without a word is worse than one too many.
+ * Whether a person or a script drove a session, by what the client marks in its transcript.
+ * Unmarked counts as a person's: losing a session silently is worse than sending one too many.
  */
 
 /** Claude Code's `entrypoint` for a run without a person: `claude -p`, its SDKs, its GitHub action. */
 const AUTOMATED = /^(sdk-.*|claude-code-github-action)$/;
-/**
- * Of those, a program that uses the Agent SDK (`sdk-ts`, `sdk-py`). Scripts do, and so does an editor
- * like Zed, where a person may sit: the client does not tell the two apart, so they are counted apart.
- */
+/** Scripts use the Agent SDK, but so does an editor like Zed: counted apart. */
 const SDK = /^sdk-(?!cli$)/;
 const MARK = /"entrypoint"\s*:\s*"([^"\\]*)"/;
 /** Codex's `turn_trigger` of a turn that a person typed; one of `codex exec` has "exec". */
@@ -61,8 +57,7 @@ export function originOf(client: string, path: string, known?: Origin): Origin {
 }
 
 /**
- * Whether a record of Codex starts a turn that a person typed. A session that is resumed goes on in its
- * file, and its session_meta stays what it was. A Codex from before it noted this says nothing.
+ * Whether a Codex record starts a turn a person typed: a resumed session keeps its session_meta.
  */
 // biome-ignore lint/suspicious/noExplicitAny: a client's own record, in any shape
 const isTyped = (record: any): boolean =>

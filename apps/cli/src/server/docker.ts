@@ -8,8 +8,8 @@ export type Result = { code: number; stdout: string; stderr: string };
 export type Run = (...args: string[]) => Promise<Result>;
 
 /**
- * What of this shell Docker gets. Not ONEBRAIN_KEK: it would win over the key in the server's own
- * .env. Not COMPOSE_*: another project's name would start this server on new, empty volumes.
+ * The shell's environment for Docker, without ONEBRAIN_KEK (it would beat the server's .env) and
+ * COMPOSE_* (another project name would start on new, empty volumes).
  */
 const environment = (env: Record<string, string | undefined>) =>
   Object.fromEntries(
@@ -17,8 +17,8 @@ const environment = (env: Record<string, string | undefined>) =>
   );
 
 /**
- * The program to start, or null when it is not here. On Windows it is the docker.exe on PATH, by its
- * full path: a bare name is looked for first in the folder the command is started in.
+ * The program, or null. Windows: docker.exe on PATH by full path, as a bare name is looked up in
+ * the current folder first.
  */
 export function dockerFile(
   env: Record<string, string | undefined>,
@@ -38,11 +38,9 @@ const notHere = () =>
   );
 
 /**
- * Docker, without a shell in between. Everyone on the machine can read the arguments of a running
- * command, so none may be a secret: those go through the env files in the server's folder.
- *
- * With `alone`, Ctrl-C and a closed terminal do not reach the commands, so a run that hears them can
- * put things back. `stop` then ends the command that runs.
+ * Docker without a shell. Arguments are visible to everyone, so no secrets: those go in env files.
+ * With `alone`, Ctrl-C and a closed terminal do not reach the commands, so the run can put things
+ * back; `stop` ends the running one.
  */
 export const docker =
   (

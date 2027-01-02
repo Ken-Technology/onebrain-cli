@@ -1,10 +1,11 @@
 // AMEM-162: onebrain agents, what starts, steers and manages the coding agents. Against a fake server.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { splitGlobalFlags } from '../src/args.ts';
-import { NoAnswer } from '../src/client.ts';
+import { setMark } from '../src/capture/private.ts';
+import { type Io, NoAnswer } from '../src/client.ts';
 import { CHAT, CHILD, cut, ok, refused, run } from './agents-fake.ts';
 import type { FakeReply } from './helpers.ts';
 
@@ -30,7 +31,7 @@ afterEach(() => vi.useRealTimers());
 
 describe('start', () => {
   it('sends what its flags say, and prints the id alone on stdout', async () => {
-    const args = `start --server auto --allowed-servers box-a,box-c --repo onebrain-app --base main
+    const args = `start --server auto --allowed-servers box-a,box-c --repo acme-app --base main
       --harness claude --model opus --effort high --mode auto --account auto --linear AMEM-162
       --skill one:a:b --skill repo:x:y --max-children 3 --worktree new`.split(/\s+/);
     const result = await run([...args, 'Fix', 'it'], { create: started });
@@ -44,7 +45,7 @@ describe('start', () => {
           prompt: 'Fix it',
           box: 'auto',
           allowed_boxes: ['box-a', 'box-c'],
-          repo: 'onebrain-app',
+          repo: 'acme-app',
           base: 'main',
           harness: 'claude',
           model: 'opus',
@@ -278,6 +279,7 @@ describe('what steers a chat', () => {
   it('takes one of --steer and --step, and no waiting message without --do: nothing is sent', async () => {
     for (const [words, why] of [
       [['send', CHAT, 'x', '--steer', '--step'], 'Take one of --steer and --step.'],
+      [['skills', 'invoke', CHAT, 'x', '--steer', '--step'], 'Take one of --steer and --step.'],
       [['waiting', CHAT, 'm1'], 'Take --do now or --do remove.'],
     ] as const) {
       const { code, asked, err } = await run([...words], { send: {}, waiting: {} });
@@ -343,6 +345,7 @@ describe('what steers a chat', () => {
       [['keys', CHAT, '1', 'Enter'], 'keys', { id: CHAT, keys: ['1', 'Enter'] }, done, /^Pressed/],
       [['interrupt', CHAT], 'interrupt', { id: CHAT }, done, /^Interrupted/],
       [['interrupt', CHAT, '--tree'], 'interrupt', { id: CHAT, tree: true }, done, /^Interr/],
+      [['close', CHAT], 'close', { id: CHAT }, done, /^Closed/],
       [['stop', CHAT, '--only'], 'stop', { id: CHAT, only: true }, done, /^Stopped/],
       [['resume', CHAT], 'resume', { id: CHAT }, chat, /idle/],
       [
@@ -373,6 +376,13 @@ describe('what steers a chat', () => {
         ['skills', 'invoke', CHAT, 'x:y:z', '--steer'],
         'skill_invoke',
         { id: CHAT, skill: 'x:y:z', delivery: 'steer' },
+        done,
+        /./,
+      ],
+      [
+        ['skills', 'invoke', CHAT, 'x:y:z', 'pr', '--step', '--attachments', 'f1,f2'],
+        'skill_invoke',
+        { id: CHAT, skill: 'x:y:z', args: 'pr', delivery: 'step', files: ['f1', 'f2'] },
         done,
         /./,
       ],
@@ -477,6 +487,128 @@ describe('what steers a chat', () => {
     expect(err).toContain(notice);
     // It has the repository of its parent.
     expect((await run(['subagent', CHAT, 'Look', '--repo', 'x'], { subagent: {} })).code).toBe(2);
+  });
+
+  describe('--attachments', () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]);
+    const files = { 'shot.png': bytes, 'plan.md': 'Fix it\n' };
+    /** The server's upload: each new key is a new file. */
+    const uploads = () => {
+      const ids = new Map<unknown, string>();
+      return ({ idempotency_key: key, name }: Record<string, unknown>) => {
+        if (!ids.has(key)) ids.set(key, `261230-aaaaa${ids.size + 2}`);
+        return ok({ file: { id: ids.get(key), name } });
+      };
+    };
+    const added = (name: string, content: Buffer | string) => [
+      'file_add',
+      { name, content: Buffer.from(content).toString('base64') },
+    ];
+
+    it('uploads a path that is here and passes an id on, for every command that takes files', async () => {
+      const at = ['--attachments', './shot.png,261230-k3f9qb', '--attachments', 'plan.md'];
+      const commands: [string[], string][] = [
+        [['start', 'Do it'], 'create'],
+        [['subagent', CHAT, 'Do it'], 'subagent'],
+        [['fork', CHAT, 'Why?'], 'fork'],
+        [['send', CHAT, 'Look'], 'send'],
+        [['skills', 'invoke', CHAT, 'x:y:z'], 'skill_invoke'],
+      ];
+      for (const [args, op] of commands) {
+        const answers = { file_add: uploads(), [op]: started };
+        const result = await run([...args, ...at], answers, { files });
+        const [first, second, last] = sent(result);
+        expect([args, result.code, first, second]).toEqual([
+          args,
+          0,
+          added('shot.png', bytes),
+          added('plan.md', 'Fix it\n'),
+        ]);
+        expect(last).toMatchObject([
+          op,
+          { files: ['261230-aaaaa2', '261230-k3f9qb', '261230-aaaaa3'] },
+        ]);
+      }
+    });
+
+    it('goes on with the same uploads under the same key, and names that key when nobody can say', async () => {
+      const file_add = uploads();
+      const args = ['send', CHAT, 'Look', '--attachments', 'shot.png,plan.md'];
+      const again = [...args, '--idempotency-key', 'k-1'];
+      const [one, two] = [
+        await run(again, { file_add, send: {} }, { files }),
+        await run(again, { file_add, send: {} }, { files }),
+      ];
+      expect(two.asked).toEqual(one.asked); // or the message would be another one under that key
+      expect(new Set(keys(one)).size).toBe(3);
+      expect(keys(one).at(-1)).toBe('k-1');
+      vi.useFakeTimers();
+      const lost = run(again, { file_add: [none], send: {} }, { files });
+      await vi.runAllTimersAsync();
+      const { code, err, asked } = await lost;
+      expect([code, new Set(asked.map(([op]) => op))]).toEqual([1, new Set(['file_add'])]);
+      expect(err).toContain('--idempotency-key k-1 asks again');
+    });
+
+    it('sends nothing when one of them is no file here, is empty, or may not leave', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'onebrain-files-'));
+      const wrong: [string, RegExp, object?][] = [
+        ['plan.md,./gone.md', /no file \.\/gone\.md here/],
+        [`plan.md,${dir}`, /no file .* here/],
+        ['plan.md,empty.txt', /empty\.txt is empty/],
+        ['plan.md', /--never/, { never: true }],
+      ];
+      for (const [value, why, more] of wrong) {
+        const args = ['send', CHAT, 'Look', '--attachments', value];
+        const answers = { file_add: uploads(), send: {} };
+        const here = { files: { ...files, 'empty.txt': '' }, ...more };
+        const { code, asked, err } = await run(args, answers, here);
+        expect([value, code, asked]).toEqual([value, 1, []]);
+        expect(err).toMatch(why);
+      }
+    });
+
+    it('takes no file out of a folder marked --never, by its path or by a link, from anywhere', async () => {
+      const before = ({ cwd, home }: Io) => {
+        const secret = join(cwd, 'secret');
+        mkdirSync(secret);
+        writeFileSync(join(secret, 'notes.md'), 'Not for anybody');
+        symlinkSync(join(secret, 'notes.md'), join(cwd, 'link.md'));
+        setMark(home, secret, 'never');
+      };
+      for (const path of ['secret/notes.md', 'link.md']) {
+        for (const args of [
+          ['send', CHAT, 'Look', '--attachments', `plan.md,${path}`],
+          ['files', 'add', path],
+        ]) {
+          const answers = { file_add: uploads(), send: {} };
+          const { code, asked, err } = await run(args, answers, { files, before });
+          expect([args, code, asked]).toEqual([args, 1, []]);
+          expect(err).toContain('--never');
+        }
+      }
+    });
+
+    it('says why the server did not take a file, and does not send the message without it', async () => {
+      const file_add = [refused(400, 'invalid_request', 'plan.md is 900 KB')];
+      const args = ['send', CHAT, 'Look', '--attachments', 'plan.md'];
+      const { code, asked, err } = await run(args, { file_add, send: {} }, { files });
+      expect([code, asked.map(([op]) => op)]).toEqual([1, ['file_add']]);
+      expect(err).toContain('plan.md is 900 KB');
+    });
+  });
+
+  it('uploads a file alone with files add, under another name too, and prints its id', async () => {
+    const answers = { file_add: { file: { id: '261230-aaaaa2', name: 'a.txt', size: 6 } } };
+    const options = { files: { 'notes.txt': 'Six by' } };
+    const plain = await run(['files', 'add', 'notes.txt'], answers, options);
+    expect([plain.code, plain.out]).toEqual([0, '261230-aaaaa2\n']);
+    const content = Buffer.from('Six by').toString('base64');
+    expect(sent(plain)).toEqual([['file_add', { name: 'notes.txt', content }]]);
+    const named = await run(['files', 'add', 'notes.txt', '--name', 'a.txt'], answers, options);
+    expect(sent(named)).toEqual([['file_add', { name: 'a.txt', content }]]);
+    const gone = await run(['files', 'add', 'gone'], answers, options);
+    expect([gone.code, gone.asked]).toEqual([1, []]);
   });
 
   it('sends nothing from a folder that is marked --never, and may look there', async () => {

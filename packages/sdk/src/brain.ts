@@ -56,7 +56,7 @@ export type CaptureInput = {
   messages: readonly Message[];
   /** A label for the session, such as `<session id>#turn-<n>`. Stored as the source's externalRef. */
   ref?: string;
-  /** Who captured it, such as `eve`. With a ref, the ref is stored as `<client>:<ref>`, as the CLI's hooks name theirs. */
+  /** Who captured it, such as `my-app`. With a ref, the ref is stored as `<client>:<ref>`, as the CLI's hooks name theirs. */
   client?: string;
   /** The folder to store it in. Not with `private`. */
   folder?: string;
@@ -85,26 +85,11 @@ export type OneBrainOptions = {
   /** The fetch to send requests with. Default: the global fetch at the time of the request. */
   fetch?: typeof globalThis.fetch;
   /**
-   * How long a request of the client's own methods may get nothing from the API, in milliseconds.
-   * Default 60,000: the API ends a statement after 60 seconds, and Node's fetch alone waits 300
-   * for a server that never answers. The time runs from the send to the answer's headers, and
-   * anew after every piece of its body, so an answer that keeps coming on a slow line is not cut.
-   * The request that sends a file or a session (the PUT of `write`, each POST of `capture`) has
-   * no limit before its answer's headers: an upload cannot be seen moving, so no limit shorter
-   * than the fetch's own tells a slow line from an API that says nothing. Once its answer starts,
-   * the limit holds between the pieces as for any other. Each try of a request sent again has the
-   * time anew. Cut off, a call rejects with a `TimeoutError`, as AbortSignal.timeout gives.
-   *
-   * Any positive number is taken, fractions too; one over 2,147,483,647 (about 24.8 days, the
-   * longest a timer runs) counts as that. 0, a negative number, `Infinity` and `NaN` set no limit:
-   * the fetch's own holds.
-   *
-   * A `fetch` of your own is called with the request alone, as without a limit. The limit is the
-   * request's `signal`, beside your own call's: a signal your fetch sets still ends the request,
-   * and the client ends its own wait at the limit whatever your fetch does with the request's.
-   * An answer of your fetch whose body is no web stream (node-fetch gives Node's own) is handed on
-   * unread: the limit then ends with its headers.
-   * The limit does not hold for a request made through `api`: an export runs for minutes.
+   * How long, in milliseconds, a request of the client's own methods may get nothing from the API
+   * before it rejects with a `TimeoutError`. Default 60,000. The time starts anew with the answer's
+   * headers and each piece of its body. A request that sends a file or a session has no limit
+   * before its answer's headers: an upload cannot be seen moving. `api` requests have none. 0, a
+   * negative number, `Infinity` and `NaN` set no limit.
    */
   timeoutMs?: number;
 };
@@ -126,28 +111,15 @@ const cutOff = new WeakSet<object>();
 const out = new Set<Request>();
 
 /**
- * The answer to `request` from `send`, its body read, unless the API sends nothing for too long:
- * `firstMs` until the headers, `idleMs` before each piece of the body after them. Then it rejects
- * with a TimeoutError. It rejects with the reason of the request's own signal too, when that aborts.
+ * The answer to `request` from `send`, body read, or a TimeoutError after `firstMs` without headers
+ * or `idleMs` without a piece of the body.
  *
- * Without a `firstMs` there is no limit until the headers, so the fetch's own holds, as before
- * there was a limit here: that is for the request that sends a file or a session. An upload cannot
- * be seen moving, as an answer can: fetch hands the body to the system at once, which sends it on
- * for as long as the line takes, and Node's own 300 seconds start anew each time the system is
- * slow to take a piece of the body. So any time counted here, by the size or from the send, cut an
- * upload that was still moving: 8 MB at 40 KB a second took 200 seconds behind a proxy that
- * collects a body before it hands it on, as Cloudflare does, and 9 KB at 100 bytes a second took
- * 98 (DEV-35560). The same as `onebrain capture` does (apps/cli/src/client.ts, answering).
+ * No `firstMs` for an upload: fetch hands the body to the system at once, so any time counted here
+ * cuts uploads that are still moving (apps/cli/src/client.ts does the same).
  *
- * A body that is no web stream is handed on unread: a fetch of the caller's may answer with
- * Node's own stream (a wrapper around node-fetch), which has no getReader. And the answer read is
- * built from its bytes, not from a Blob: in a jsdom test the global Blob is not the one Node's
- * Response takes.
- *
- * `send` gets the request alone, with both in its signal, and not a signal beside it: a fetch of
- * the caller's that sets a signal of its own (`fetch(input, { signal: mine, ...init })`) would
- * lose one of the two. And the wait ends here, not only in fetch: a fetch that copies the request,
- * or Node's with `redirect: 'error'`, does not end a body that stalls when the signal aborts.
+ * A body that is no web stream (node-fetch) is handed on unread, and the answer is built from
+ * bytes, not a Blob (jsdom). `send` gets the request alone, both signals inside, so a fetch that
+ * sets its own signal keeps ours; and the wait ends here too, for a fetch that ignores the abort.
  */
 async function answerWithin(
   send: typeof globalThis.fetch,
@@ -427,16 +399,10 @@ export function createOneBrain(options: OneBrainOptions = {}) {
     return untilLimits(mine, limits);
   };
   /**
-   * The workspace slug: the one named, else the caller's own from GET /v1/me, asked once. An agent
-   * key is bound to one workspace; a person gets their current one, or their only one. A 503 busy
-   * is asked again up to 3 times, as uploadSession sends a post again: a caller that has no
-   * workspace sends nothing, and eve drops that turn's capture (DEV-17725). Every call made while
-   * a lookup is out shares it, so the lookup runs within the deadline of the call that started it
-   * only, and each call's own `limits` (a signal, a deadline) end only that call's wait. A call
-   * that would have waited past that deadline, and finds the lookup ended there, tries once more:
-   * it joins the lookup out then only if that one runs with no deadline or none earlier than its
-   * own, and else starts a lookup of its own that no other call joins, and that its signal
-   * aborting ends.
+   * The workspace slug: the one named, else the caller's own from GET /v1/me, asked once and shared
+   * by every call made meanwhile. A busy answer is retried as uploadSession retries, as a caller
+   * with no workspace sends nothing. Each call's `limits` end only its own wait; one that finds the
+   * shared lookup ended at an earlier caller's deadline starts again.
    */
   const workspace = (limits: BusyLimits = {}): Promise<string> =>
     named ? Promise.resolve(named) : lookUp(limits, false);
@@ -651,38 +617,23 @@ export function createOneBrain(options: OneBrainOptions = {}) {
       ),
 
     /**
-     * Stores a conversation as a session source, the way `onebrain capture` stores a transcript:
-     * toTranscript writes it as the plain transcript the learning loop reads. With no folder and
-     * no `private`, the server decides where it lands: the workspace's capture folder, else
-     * private to the person the caller acts for (a workspace agent has no private sources).
+     * Stores a conversation as a session source, as `onebrain capture` stores a transcript, for the
+     * learning loop. With no folder and no `private` the server decides where: the workspace's
+     * capture folder, else private to the person the caller acts for.
      *
-     * Sources are told apart by their content only; the ref is a label. So send only the messages
-     * not captured yet, each time with a ref of its own, such as `<session id>#turn-<n>`: uploading
-     * the whole conversation every turn stores every turn again, inside a longer source.
+     * Sources are told apart by content only, so send only the messages not captured yet, each time
+     * with a ref of its own, such as `<session id>#turn-<n>`. The same content in the same place
+     * answers `duplicate: true`.
      *
-     * A conversation over the largest source the server stores is sent in parts, cut between
-     * messages, with refs `<ref>#part-<n>`. Resolves with the stored sources, one per part. The
-     * same content stored before in the same place is a success too (`duplicate: true`). Throws a
-     * OneBrainError when the server refuses it, or a part of it (the first part refused). A part
-     * refused for another reason is thrown once the rest are sent, but a part still busy after 3
-     * retries, or a second 429, stops the capture there and the parts after it are not sent
-     * (uploadSession). Captured again, the parts stored before come back as duplicates.
+     * A conversation over the largest source is sent in parts cut between messages, with refs
+     * `<ref>#part-<n>`, one stored source each. A refused part is thrown as a OneBrainError once
+     * the rest are sent; a part still busy after 3 retries, or a second 429, stops there.
      *
-     * A conversation sent in parts is masked whole here first, as the server masks a source, and
-     * cut after that: the server masks each part by itself, and a part by itself can keep a secret
-     * that the whole conversation gives away (DEV-37367). That needs this package's redactor
-     * (`@useonebrain/sdk/redaction`), which reads its rules from a file and so runs in Node only,
-     * and a server that masks by the same rules: it names its own with every answer to a capture,
-     * and this package's are the same only while it is as new as the server (uploadSession).
-     * Where the redactor cannot be loaded (a Worker, an edge function, a bundle without
-     * `node_modules`), or the server's rules are others or it names none, the parts go as they are
-     * and the server masks each one alone, as before, and the first time either happens
-     * `console.warn` says so. The masking runs in this call, not in a thread of its
-     * own: it holds the event loop for about a second for every 2 MB, and its memory is many times
-     * the conversation's size, over 1 GB for 40 MB of JSON inside JSON. A server that answers
-     * requests captures such a conversation in a worker thread or a job. A part that only its masks
-     * make longer than the largest source goes as it is when the server alone masks it the same,
-     * and else is cut again between messages (uploadSession's partsOf).
+     * In parts it is masked whole here first, as the server masks, since a part alone can keep a
+     * secret the whole gives away. That needs `@useonebrain/sdk/redaction` (Node only) and a server
+     * with the same rules; else the server masks each part alone and `console.warn` says so once.
+     * Masking holds the event loop about a second per 2 MB and over 1 GB of memory for 40 MB of
+     * nested JSON, so a server captures large conversations in a worker thread or a job.
      */
     capture: async (input: CaptureInput): Promise<Schemas['Source'][]> => {
       if (input.private && input.folder !== undefined) {

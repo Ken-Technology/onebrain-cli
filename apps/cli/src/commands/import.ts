@@ -106,11 +106,8 @@ export default {
       );
     }
 
-    // Its requests send a 429 and a 5xx again themselves (import/upload.ts), and one that got no
-    // answer too, unless the API answers nothing at all. The files go out on a client of their
-    // own: a try waits for its answer's first word as long as Node's fetch does, because a slow
-    // line is still sending the files in flight. The folder setup, the looks and the memories
-    // upload no file, and wait a minute (DEV-35560).
+    // Requests retry 429, 5xx and no answer themselves (import/upload.ts). Files go on a client
+    // whose tries wait as long as Node's fetch, the rest wait a minute (DEV-35560).
     const client = await io.client({ retryBusy: false });
     const sender = await io.client({ retryBusy: false, uploads: true });
     for (const folder of new Set(from.length > 0 ? from.map(intoOf) : [into])) {

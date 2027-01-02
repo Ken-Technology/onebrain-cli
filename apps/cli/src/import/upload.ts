@@ -71,27 +71,10 @@ let lastAnswer = Number.NEGATIVE_INFINITY;
 let stopped = Number.NEGATIVE_INFINITY;
 
 /**
- * Sends one request. A network error, no answer in time (NoAnswer), a 429 and a 5xx are retried
- * after 1, 2, 4, 8 and 16 seconds (or the server's Retry-After). A 401 is what the client could
- * not fix by refreshing, so every later request would fail too: it stops the run. So does a
- * request whose try got no answer in its time, twice in a row, while no other request of the run
- * got one either (SilentApi): six tries of each request against an API that says nothing took an
- * import 22 minutes to give up on its first one (DEV-35560). The second try is what tells an API
- * that is back from one that is still silent: when answers were lost for a while, every request
- * in flight waits out its time and none is left to get an answer, so the first try alone stopped
- * a run two minutes after the API answered again. Once one request has stopped the run so, the
- * others in flight start no other try after one of their own without an answer. A request that
- * got no answer while others did is tried again as before. Other answers are returned for the
- * caller.
- *
- * Only the command's own limit counts as no answer here (NoAnswer). A file waits for its answer as
- * long as Node's fetch does (answering, `uploads`), and a try of it that ends at Node's limit says
- * nothing of the API: the file may be too large for the line. It is a network error as before, so
- * the file is tried six times, counted as failed, and the run goes on to the next. Stopping the
- * run there stopped every rerun at the same file.
- * Every request of an import goes through it, its folder setup included (import/folder.ts), on a
- * client that sends nothing again itself (retryBusy: false). With `until` (milliseconds since the
- * epoch) it never waits past that time, but throws OutOfTime at once.
+ * Sends one request, retrying network errors, no answer, 429 and 5xx (1-16 s or Retry-After). Stops
+ * the run on a 401, or when a request gets no answer twice while no other got one (SilentApi,
+ * DEV-35560). An upload ending at Node's own limit says nothing of the API: counted as failed, run
+ * goes on. `until`: throws OutOfTime instead of waiting past it. Other answers are returned.
  */
 export async function send<T extends { response: Response }>(
   call: () => Promise<T>,
@@ -242,12 +225,9 @@ function readProgress(file: string, header: string): { done: Set<number>; batch:
 }
 
 /**
- * POST memories with the ken-brain id as the source ref and the run's batch as `source.batch`.
- * The API returns the existing memory with 200 but still writes an audit row for it, so a rerun
- * skips the lines the progress file lists.
- * A line counts as done when its memory was created or was already there, and when the API
- * refused it for good: a file in the folder already says it (409 already_known, counted as already
- * there) or it reads as the state of a task or a guess (400 task_state or tentative, skipped).
+ * POST memories with ken-brain ids as source refs and the run's batch. Lines in the progress file
+ * are skipped, as a resend writes an audit row. Done: created, already there, or refused for good
+ * (409 already_known, 400 task_state/tentative).
  */
 export async function uploadMemories(
   client: CliClient,

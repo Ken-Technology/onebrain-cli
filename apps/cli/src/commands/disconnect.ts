@@ -460,10 +460,8 @@ async function endKey(io: Io): Promise<string> {
 const STUB = '// onebrain was disconnected from this machine.';
 
 /**
- * What stays where the hooks start the CLI. A session that is open keeps its hooks until it is
- * restarted, and Claude Code, Codex and Gemini CLI show the person an error when a hook's file is
- * gone (Cursor only logs it). So this takes the hook's input, says nothing and exits 0. It runs as
- * either kind of module: no package.json is beside it.
+ * The stub left where hooks start the CLI: open sessions keep their hooks, and a missing file
+ * errors. It reads the input and exits 0, as either module kind.
  */
 const stubOf = (home: string, file: string, ends: number) => {
   const dirs = [];
@@ -524,9 +522,8 @@ function startedFiles(home: string, folders: HarnessFolder[]): string[] {
 }
 
 /**
- * Puts the stub in the place of each file a hook starts, each in one step: a hook that starts just
- * now finds the one or the other. Then the rest of the copy goes. Until that is done the copy counts
- * as installed, so a run again finishes it. Answers whether a stub is there.
+ * Replaces each hook file with the stub atomically, then removes the copy; counts as installed
+ * until done, so a rerun finishes.
  */
 function removeCli(home: string, files: string[], ends: number): boolean {
   const dir = installDir(home);
@@ -564,10 +561,8 @@ function prune(dir: string, keep: Set<string>): boolean {
 }
 
 /**
- * What capture noted here goes, but a note of each session (keepNotes), and that capture was switched
- * off: a new connect does not switch it on. What `onebrain private` marked is in a file of its own, and
- * stays too, and so does that the sessions of the script onebrain-capture were taken over: once more, what
- * was said elsewhere since would count as the script's. Answers how many notes stay.
+ * Capture notes go but a note per session (keepNotes), and capture stays switched off. Private
+ * marks and the script takeover record stay. Returns the number of notes.
  */
 function noteSessions(home: string): number {
   const notes = keepNotes(home);
@@ -581,11 +576,7 @@ function noteSessions(home: string): number {
   return notes;
 }
 
-/**
- * Removes the mail folders of the sessions here (messages/mail.ts). A process that waits for an idle
- * session reads the FIFO in its folder, and is told to end before that goes. The hooks of a session
- * that is open end at their first test from then on.
- */
+/** A process waiting on a session's FIFO is told to end before the folder goes. */
 function removeMail(mail: string): void {
   if (!existsSync(mail)) return;
   for (const entry of readdirSync(mail, { recursive: true, withFileTypes: true })) {
@@ -595,9 +586,8 @@ function removeMail(mail: string): void {
 }
 
 /**
- * One disconnect at a time: a second one would end the first as if it were a sender. It waits for
- * the first, and then finds what is left. Null: there is no folder to hold the lock in, or none it
- * may write, and the steps say what is in the way. `cutOff`: an earlier one never got to its end.
+ * One disconnect at a time (a second would end the first as a sender). Null: no lock possible.
+ * `cutOff`: an earlier one did not finish.
  */
 async function takeTurn(home: string): Promise<{ lock: Lock | null; cutOff: boolean } | 'busy'> {
   const file = join(configDir(home), 'disconnect.lock');

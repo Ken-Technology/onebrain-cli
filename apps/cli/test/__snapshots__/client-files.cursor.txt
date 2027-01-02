@@ -1,0 +1,32 @@
+none + installCaptureHooks: "~/.cursor/hooks.json" | .cursor/hooks.json=75e4f8e06935
+none + installContextHooks: {"file":"~/.cursor/hooks.json","prompt":false} | .cursor/hooks.json=293e54286fab
+none + installMessageHooks: "~/.cursor/hooks.json" | .cursor/hooks.json=d2dca8892b0c
+none + removeCaptureHooks: []
+none + installedHook: null
+none + registerStdioMcp: "~/.cursor/mcp.json" | .cursor/mcp.json=3e8eed07be78
+none + mcpUrl: null
+none + everything: ["\"~/.cursor/hooks.json\"","{\"file\":\"~/.cursor/hooks.json\",\"prompt\":false}","\"~/.cursor/hooks.json\"","[\"~/.cursor/hooks.json\"]","null","\"~/.cursor/mcp.json\"","null"] | .cursor/hooks.json=3dcb86b0db01 | .cursor/mcp.json=3e8eed07be78
+theirs + installCaptureHooks: "~/.cursor/hooks.json" | .cursor/hooks.json=52f600742ace | .cursor/hooks.json.onebrain-backup=4a6604ee9a67
+theirs + installContextHooks: {"file":"~/.cursor/hooks.json","prompt":false} | .cursor/hooks.json=635dc3bb3ecc | .cursor/hooks.json.onebrain-backup=4a6604ee9a67
+theirs + installMessageHooks: "~/.cursor/hooks.json" | .cursor/hooks.json=f70266d289b6 | .cursor/hooks.json.onebrain-backup=4a6604ee9a67
+theirs + removeCaptureHooks: []
+theirs + installedHook: null
+theirs + registerStdioMcp: "~/.cursor/mcp.json" | .cursor/mcp.json=59c00c705bb8 | .cursor/mcp.json.onebrain-backup=ab1bc01b54d1
+theirs + mcpUrl: "https://one.example/mcp"
+theirs + everything: ["\"~/.cursor/hooks.json\"","{\"file\":\"~/.cursor/hooks.json\",\"prompt\":false}","\"~/.cursor/hooks.json\"","[\"~/.cursor/hooks.json\"]","null","\"~/.cursor/mcp.json\"","null"] | .cursor/hooks.json=370b95b7dc0d | .cursor/hooks.json.onebrain-backup=4a6604ee9a67 | .cursor/mcp.json=59c00c705bb8 | .cursor/mcp.json.onebrain-backup=ab1bc01b54d1
+older + installCaptureHooks: "~/.cursor/hooks.json" | .cursor/hooks.json=5ff78fa61823 | .cursor/hooks.json.onebrain-backup=7a4784d0f27b
+older + installContextHooks: {"file":"~/.cursor/hooks.json","prompt":false} | .cursor/hooks.json=1abc49bb9050 | .cursor/hooks.json.onebrain-backup=7a4784d0f27b
+older + installMessageHooks: "~/.cursor/hooks.json" | .cursor/hooks.json.onebrain-backup=7a4784d0f27b
+older + removeCaptureHooks: ["~/.cursor/hooks.json"] | .cursor/hooks.json=cfbc152b2736 | .cursor/hooks.json.onebrain-backup=7a4784d0f27b
+older + installedHook: "'/old/node' '/old/cli.js' init hook cursor"
+older + registerStdioMcp: "~/.cursor/mcp.json" | .cursor/mcp.json=59c00c705bb8 | .cursor/mcp.json.onebrain-backup=ab1bc01b54d1
+older + mcpUrl: "https://one.example/mcp"
+older + everything: ["\"~/.cursor/hooks.json\"","{\"file\":\"~/.cursor/hooks.json\",\"prompt\":false}","\"~/.cursor/hooks.json\"","[\"~/.cursor/hooks.json\"]","null","\"~/.cursor/mcp.json\"","null"] | .cursor/hooks.json=370b95b7dc0d | .cursor/hooks.json.onebrain-backup=7a4784d0f27b | .cursor/mcp.json=59c00c705bb8 | .cursor/mcp.json.onebrain-backup=ab1bc01b54d1
+odd + installCaptureHooks: "~/.cursor/hooks.json" | .cursor/hooks.json=60c0113a73b7 | .cursor/hooks.json.onebrain-backup=6f77832ec4e9
+odd + installContextHooks: {"file":"~/.cursor/hooks.json","prompt":false} | .cursor/hooks.json=f7e5183d79b4 | .cursor/hooks.json.onebrain-backup=6f77832ec4e9
+odd + installMessageHooks: "~/.cursor/hooks.json" | .cursor/hooks.json=d99778a438de | .cursor/hooks.json.onebrain-backup=6f77832ec4e9
+odd + removeCaptureHooks: []
+odd + installedHook: null
+odd + registerStdioMcp: "~/.cursor/mcp.json" | .cursor/mcp.json=8aa3b29eaea7 | .cursor/mcp.json.onebrain-backup=6f77832ec4e9
+odd + mcpUrl: null
+odd + everything: ["\"~/.cursor/hooks.json\"","{\"file\":\"~/.cursor/hooks.json\",\"prompt\":false}","\"~/.cursor/hooks.json\"","[\"~/.cursor/hooks.json\"]","null","\"~/.cursor/mcp.json\"","null"] | .cursor/hooks.json=f7dbc09da581 | .cursor/hooks.json.onebrain-backup=6f77832ec4e9 | .cursor/mcp.json=8aa3b29eaea7 | .cursor/mcp.json.onebrain-backup=6f77832ec4e9

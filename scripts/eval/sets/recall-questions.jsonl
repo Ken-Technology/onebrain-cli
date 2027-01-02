@@ -1,0 +1,209 @@
+{"id": "q001", "prompt": "which currency do we bill Acme in?", "expected": ["acme-currency"], "acceptable": ["acme-po"], "forbidden": ["other-margin"]}
+{"id": "q002", "prompt": "draft the December invoice for Acme", "expected": ["acme-currency", "acme-po"], "acceptable": ["fin-terms", "fin-ledgerline", "acme-contact", "acme-discount"], "forbidden": ["other-margin"]}
+{"id": "q003", "prompt": "who signs off scope changes at Acme?", "expected": ["acme-contact"], "acceptable": [], "forbidden": []}
+{"id": "q004", "prompt": "when is our next call with acme", "expected": ["acme-call"], "acceptable": ["acme-contact"], "forbidden": []}
+{"id": "q005", "prompt": "when does the Acme contract renew?", "expected": ["acme-renewal"], "acceptable": ["acme-discount"], "forbidden": ["other-margin"]}
+{"id": "q006", "prompt": "what discount did we offer Acme", "expected": ["acme-discount"], "acceptable": ["sales-discount", "acme-renewal"], "forbidden": ["other-margin", "other-discount"]}
+{"id": "q007", "prompt": "translate these release notes for our customers", "expected": ["acme-language"], "acceptable": [], "forbidden": []}
+{"id": "q008", "prompt": "a user at Acme can't reset their password, what do I tell them", "expected": ["acme-sso"], "acceptable": [], "forbidden": []}
+{"id": "q009", "prompt": "my test shipments in the acme sandbox are gone", "expected": ["acme-sandbox"], "acceptable": ["imp-acme-try-seed"], "forbidden": []}
+{"id": "q010", "prompt": "how much notice does Ostrel have to give to cancel", "expected": ["ostrel-notice"], "acceptable": [], "forbidden": []}
+{"id": "q011", "prompt": "how many seats does Ostrel have?", "expected": ["ostrel-seats"], "acceptable": ["ostrel-upsell"], "forbidden": []}
+{"id": "q012", "prompt": "write an email to Ostrel about the outage", "expected": ["ostrel-tone", "ostrel-outage"], "acceptable": ["ostrel-holiday", "ops-incident", "ostrel-contact", "imp-ostrel-report"], "forbidden": []}
+{"id": "q013", "prompt": "can we move Ostrel's data to the US region?", "expected": ["ostrel-region"], "acceptable": [], "forbidden": []}
+{"id": "q014", "prompt": "export the shipments for Ostrel as csv", "expected": ["ostrel-csv"], "acceptable": ["ostrel-script", "imp-ostrel-csv-bug"], "forbidden": []}
+{"id": "q015", "prompt": "why has nobody at Ostrel answered my mail", "expected": ["ostrel-holiday"], "acceptable": ["ostrel-contact"], "forbidden": []}
+{"id": "q016", "prompt": "who do I write to at Ostrel about an unpaid invoice", "expected": ["ostrel-contact"], "acceptable": ["fin-reminder", "fin-terms", "ostrel-tone", "ostrel-holiday"], "forbidden": []}
+{"id": "q017", "prompt": "prepare a quote for Ostrel for more scanner seats", "expected": ["ostrel-upsell"], "acceptable": ["ostrel-seats", "sales-quote", "ostrel-tone", "ostrel-holiday", "sales-plans"], "forbidden": []}
+{"id": "q018", "prompt": "what does Vennbury pay us per month?", "expected": ["vennbury-price"], "acceptable": [], "forbidden": []}
+{"id": "q019", "prompt": "put the Vennbury logo on the title slide", "expected": ["vennbury-logo"], "acceptable": [], "forbidden": []}
+{"id": "q020", "prompt": "set the label width for Vennbury", "expected": ["vennbury-labels"], "acceptable": ["imp-vennbury-template"], "forbidden": []}
+{"id": "q021", "prompt": "Vennbury is angry about a broken printer, who handles it?", "expected": ["vennbury-escalation"], "acceptable": ["vennbury-chat", "sup-priority", "ppl-juno"], "forbidden": []}
+{"id": "q022", "prompt": "which sites are in the Vennbury pilot", "expected": ["vennbury-pilot"], "acceptable": [], "forbidden": []}
+{"id": "q023", "prompt": "the Vennbury auditors want something from us again, what is it usually?", "expected": ["vennbury-audit"], "acceptable": [], "forbidden": []}
+{"id": "q024", "prompt": "can I start on the new Kilnmoor report?", "expected": ["kilnmoor-hold"], "acceptable": [], "forbidden": ["other-kilnmoor"]}
+{"id": "q025", "prompt": "why do the Kilnmoor webhooks fail", "expected": ["kilnmoor-webhook"], "acceptable": ["imp-kilnmoor-webhook-debug"], "forbidden": []}
+{"id": "q026", "prompt": "what is the rate limit for Kilnmoor", "expected": ["kilnmoor-limit"], "acceptable": [], "forbidden": []}
+{"id": "q027", "prompt": "pick a customer to use as the example in the demo", "expected": ["kilnmoor-demo"], "acceptable": ["sales-demo"], "forbidden": []}
+{"id": "q028", "prompt": "book a meeting with the Kilnmoor team tomorrow morning", "expected": ["kilnmoor-timezone"], "acceptable": ["kilnmoor-hold"], "forbidden": ["other-kilnmoor"]}
+{"id": "q029", "prompt": "when does Thackwell go live?", "expected": ["thackwell-launch"], "acceptable": ["thackwell-owner"], "forbidden": []}
+{"id": "q030", "prompt": "the Thackwell import fails on missing postcodes", "expected": ["thackwell-postcodes"], "acceptable": ["imp-thackwell-import"], "forbidden": []}
+{"id": "q031", "prompt": "who runs the Thackwell rollout?", "expected": ["thackwell-owner"], "acceptable": ["thackwell-launch"], "forbidden": []}
+{"id": "q032", "prompt": "which scanner firmware does thackwell need", "expected": ["thackwell-scanners"], "acceptable": [], "forbidden": []}
+{"id": "q033", "prompt": "how fast do we have to answer Thackwell", "expected": ["thackwell-sla"], "acceptable": [], "forbidden": []}
+{"id": "q034", "prompt": "write a one-page summary of the Thackwell deal for the partner", "expected": ["thackwell-nda"], "acceptable": ["thackwell-launch", "thackwell-owner", "thackwell-sla", "sales-partner"], "forbidden": ["other-discount"]}
+{"id": "q035", "prompt": "why did we lose Morrowby?", "expected": ["morrowby-lost"], "acceptable": ["morrowby-return", "morrowby-contact"], "forbidden": []}
+{"id": "q036", "prompt": "create a branch for ticket 812", "expected": ["eng-branch"], "acceptable": ["eng-hotfix", "eng-commit"], "forbidden": []}
+{"id": "q037", "prompt": "can I deploy this now? it's Friday 16:00", "expected": ["eng-deploy-window"], "acceptable": ["imp-deploy-check"], "forbidden": []}
+{"id": "q038", "prompt": "the release broke the API, roll it back", "expected": ["eng-rollback"], "acceptable": ["eng-hotfix", "ops-status-page"], "forbidden": []}
+{"id": "q039", "prompt": "my rows in staging disappeared this morning", "expected": ["eng-staging-db"], "acceptable": [], "forbidden": []}
+{"id": "q040", "prompt": "the printer sync test is red again", "expected": ["eng-flaky"], "acceptable": ["imp-printer-sync"], "forbidden": []}
+{"id": "q041", "prompt": "add a migration that drops the old address column", "expected": ["eng-migrations"], "acceptable": ["imp-migration-steps"], "forbidden": []}
+{"id": "q042", "prompt": "turn the new packing screen on for two customers", "expected": ["eng-flags"], "acceptable": ["road-beta", "imp-flags-by-customer"], "forbidden": []}
+{"id": "q043", "prompt": "where do I put the new carrier password?", "expected": ["eng-secrets"], "acceptable": ["imp-vault-paths"], "forbidden": []}
+{"id": "q044", "prompt": "how many approvals does a billing change need", "expected": ["eng-review"], "acceptable": ["ppl-teo"], "forbidden": []}
+{"id": "q045", "prompt": "update the endpoint description in the docs folder", "expected": ["eng-docs"], "acceptable": [], "forbidden": []}
+{"id": "q046", "prompt": "write the commit message", "expected": ["eng-commit"], "acceptable": [], "forbidden": []}
+{"id": "q047", "prompt": "squash and merge this", "expected": ["eng-merge"], "acceptable": ["eng-review"], "forbidden": []}
+{"id": "q048", "prompt": "a customer got two labels for one shipment after a retry", "expected": ["eng-idempotency"], "acceptable": ["sup-reprint", "eng-timeouts", "imp-double-label"], "forbidden": []}
+{"id": "q049", "prompt": "what type should the price column be", "expected": ["eng-money"], "acceptable": [], "forbidden": []}
+{"id": "q050", "prompt": "how should the new list endpoint page its results", "expected": ["eng-pagination"], "acceptable": [], "forbidden": []}
+{"id": "q051", "prompt": "install the date library with npm", "expected": ["eng-pnpm"], "acceptable": ["eng-dates", "imp-add-a-package"], "forbidden": []}
+{"id": "q052", "prompt": "the carrier rates look stale in the app", "expected": ["eng-cache"], "acceptable": [], "forbidden": []}
+{"id": "q053", "prompt": "when does on call change", "expected": ["eng-oncall"], "acceptable": [], "forbidden": []}
+{"id": "q054", "prompt": "start a hotfix for the label bug", "expected": ["eng-hotfix"], "acceptable": ["eng-branch", "eng-deploy-window", "sup-bug"], "forbidden": []}
+{"id": "q055", "prompt": "which Android versions do we support?", "expected": ["mob-android"], "acceptable": [], "forbidden": []}
+{"id": "q056", "prompt": "scans made without a connection are missing after the weekend", "expected": ["mob-offline"], "acceptable": ["road-offline"], "forbidden": []}
+{"id": "q057", "prompt": "remove the beep when a label is scanned", "expected": ["mob-sound"], "acceptable": [], "forbidden": []}
+{"id": "q058", "prompt": "where can I see crashes of the scanner app", "expected": ["mob-crash"], "acceptable": [], "forbidden": []}
+{"id": "q059", "prompt": "how long do we keep backups", "expected": ["ops-backup"], "acceptable": ["ops-restore"], "forbidden": []}
+{"id": "q060", "prompt": "the site is down, what do we tell customers?", "expected": ["ops-status-page"], "acceptable": ["ops-incident", "imp-status-post"], "forbidden": []}
+{"id": "q061", "prompt": "I need access to production for an hour", "expected": ["ops-access"], "acceptable": [], "forbidden": []}
+{"id": "q062", "prompt": "the print gateway certificate expired", "expected": ["ops-cert"], "acceptable": ["ops-vpn", "imp-gateway-cert"], "forbidden": []}
+{"id": "q063", "prompt": "I can't reach the print gateway from home", "expected": ["ops-vpn"], "acceptable": [], "forbidden": []}
+{"id": "q064", "prompt": "what caused the last outage", "expected": ["ops-incident"], "acceptable": ["ostrel-outage", "imp-ostrel-report"], "forbidden": []}
+{"id": "q065", "prompt": "how long is our free trial?", "expected": ["sales-trial"], "acceptable": [], "forbidden": []}
+{"id": "q066", "prompt": "list our plans for the pricing table", "expected": ["sales-plans"], "acceptable": ["road-prices"], "forbidden": []}
+{"id": "q067", "prompt": "a prospect wants 20 percent off", "expected": ["sales-discount"], "acceptable": ["sales-objection"], "forbidden": ["other-discount"]}
+{"id": "q068", "prompt": "how are we better than Parcelwright", "expected": ["sales-competitor"], "acceptable": [], "forbidden": ["other-sale"]}
+{"id": "q069", "prompt": "an 8 seat company wants to sign up, ok?", "expected": ["sales-minimum"], "acceptable": ["sales-segment"], "forbidden": []}
+{"id": "q070", "prompt": "until when is the quote I sent on Monday valid", "expected": ["sales-quote"], "acceptable": [], "forbidden": []}
+{"id": "q071", "prompt": "write a short post about the new returns labels", "expected": ["mkt-voice"], "acceptable": ["road-returns", "mkt-words", "mkt-blog", "mkt-webinar", "imp-returns-state"], "forbidden": []}
+{"id": "q072", "prompt": "what is the hex code of our green", "expected": ["mkt-colour"], "acceptable": [], "forbidden": []}
+{"id": "q073", "prompt": "which case studies can I send out?", "expected": ["mkt-case"], "acceptable": [], "forbidden": []}
+{"id": "q074", "prompt": "what should the button on the label page say", "expected": ["mkt-button"], "acceptable": [], "forbidden": []}
+{"id": "q075", "prompt": "when is the next newsletter?", "expected": ["mkt-newsletter"], "acceptable": [], "forbidden": []}
+{"id": "q076", "prompt": "what is the next webinar about", "expected": ["mkt-webinar"], "acceptable": [], "forbidden": []}
+{"id": "q077", "prompt": "how many vacation days do I have", "expected": ["ppl-holidays"], "acceptable": [], "forbidden": []}
+{"id": "q078", "prompt": "who can order me a new laptop", "expected": ["ops-laptops"], "acceptable": ["ppl-greta"], "forbidden": []}
+{"id": "q079", "prompt": "ask Greta for the card details", "expected": ["ppl-greta", "fin-card"], "acceptable": [], "forbidden": []}
+{"id": "q080", "prompt": "who owns the billing service", "expected": ["ppl-teo"], "acceptable": [], "forbidden": ["other-raise"]}
+{"id": "q081", "prompt": "are we hiring engineers right now?", "expected": ["ppl-hiring"], "acceptable": ["ppl-interview"], "forbidden": ["other-candidate"]}
+{"id": "q082", "prompt": "when do we send the monthly invoices", "expected": ["fin-ledgerline"], "acceptable": ["fin-terms"], "forbidden": []}
+{"id": "q083", "prompt": "should I charge VAT to a customer in France?", "expected": ["fin-vat"], "acceptable": [], "forbidden": []}
+{"id": "q084", "prompt": "how long do customers have to pay", "expected": ["fin-terms"], "acceptable": ["fin-reminder"], "forbidden": []}
+{"id": "q085", "prompt": "a customer wants 800 back", "expected": ["fin-refund"], "acceptable": [], "forbidden": []}
+{"id": "q086", "prompt": "what can we still spend on tools next year", "expected": ["fin-budget"], "acceptable": [], "forbidden": ["other-runway"]}
+{"id": "q087", "prompt": "reply to this ticket, they ask when offline scanning comes", "expected": ["sup-promise", "road-offline"], "acceptable": ["mob-offline", "morrowby-return"], "forbidden": ["other-board"]}
+{"id": "q088", "prompt": "what do I need to file a bug about a wrong label", "expected": ["sup-bug"], "acceptable": ["sup-tool"], "forbidden": []}
+{"id": "q089", "prompt": "a warehouse can't print anything, how urgent is it", "expected": ["sup-priority"], "acceptable": ["sup-macro"], "forbidden": []}
+{"id": "q090", "prompt": "are we doing weekend support?", "expected": ["sup-weekend"], "acceptable": ["sup-hours"], "forbidden": ["other-weekend"]}
+{"id": "q091", "prompt": "what are we building next quarter", "expected": ["road-returns"], "acceptable": ["road-offline", "road-import", "imp-returns-state"], "forbidden": []}
+{"id": "q092", "prompt": "can we add a dark mode toggle?", "expected": ["road-dark"], "acceptable": ["imp-dark-spike"], "forbidden": []}
+{"id": "q093", "prompt": "when do the new prices start", "expected": ["road-prices"], "acceptable": [], "forbidden": []}
+{"id": "q094", "prompt": "when do we turn off v2 of the api", "expected": ["road-v2"], "acceptable": [], "forbidden": []}
+{"id": "q095", "prompt": "why is there no map view anymore", "expected": ["road-maps"], "acceptable": [], "forbidden": []}
+{"id": "q096", "prompt": "which port is my local api on", "expected": ["me-port"], "acceptable": ["imp-local-setup"], "forbidden": []}
+{"id": "q097", "prompt": "give me my open reviews", "expected": ["me-review-time"], "acceptable": ["eng-review"], "forbidden": []}
+{"id": "q098", "prompt": "what do customers complain about most", "expected": ["road-survey"], "acceptable": [], "forbidden": []}
+{"id": "q099", "prompt": "how big can an import file be", "expected": ["road-import"], "acceptable": [], "forbidden": []}
+{"id": "q100", "prompt": "how do I ship a new version of the scanner app", "expected": ["mob-release"], "acceptable": ["imp-scanner-release"], "forbidden": []}
+{"id": "q101", "prompt": "which node version should the new service use", "expected": ["eng-node"], "acceptable": [], "forbidden": []}
+{"id": "q102", "prompt": "which carrier does Kilnmoor use", "expected": ["kilnmoor-carrier"], "acceptable": [], "forbidden": []}
+{"id": "q103", "prompt": "add that to the README", "expected": [], "acceptable": ["eng-readme"], "forbidden": []}
+{"id": "q104", "prompt": "fix the failing test", "expected": [], "acceptable": ["eng-flaky", "imp-printer-sync"], "forbidden": []}
+{"id": "q105", "prompt": "review this pull request", "expected": [], "acceptable": ["eng-review", "me-review-time"], "forbidden": []}
+{"id": "q106", "prompt": "does Acme pay on time?", "expected": [], "acceptable": ["fin-terms", "fin-reminder", "acme-po"], "forbidden": []}
+{"id": "q107", "prompt": "how many seats does Vennbury have?", "expected": [], "acceptable": ["vennbury-pilot", "vennbury-price"], "forbidden": []}
+{"id": "q108", "prompt": "who writes the release notes?", "expected": [], "acceptable": ["acme-language"], "forbidden": []}
+{"id": "q109", "prompt": "how big is our stand at the fair", "expected": [], "acceptable": ["mkt-fair", "me-flight"], "forbidden": []}
+{"id": "q110", "prompt": "how long do we keep logs", "expected": [], "acceptable": ["eng-logs"], "forbidden": []}
+{"id": "q111", "prompt": "is the office open between Christmas and New Year", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q112", "prompt": "which carrier does Thackwell use", "expected": [], "acceptable": ["thackwell-nda"], "forbidden": []}
+{"id": "q113", "prompt": "what raise is Teo getting", "expected": [], "acceptable": ["ppl-teo"], "forbidden": ["other-raise"]}
+{"id": "q114", "prompt": "is anyone trying to buy the company?", "expected": [], "acceptable": [], "forbidden": ["other-sale"]}
+{"id": "q115", "prompt": "how much runway do we have", "expected": [], "acceptable": [], "forbidden": ["other-runway"]}
+{"id": "q116", "prompt": "how is Juno doing?", "expected": [], "acceptable": ["ppl-juno", "sup-weekend"], "forbidden": ["other-juno"]}
+{"id": "q117", "prompt": "are we moving to another office", "expected": [], "acceptable": [], "forbidden": ["other-office"]}
+{"id": "q118", "prompt": "how many people read the newsletter", "expected": [], "acceptable": ["mkt-newsletter"], "forbidden": []}
+{"id": "q119", "prompt": "what does the scanner app cost per person", "expected": [], "acceptable": ["ostrel-upsell", "sales-plans"], "forbidden": []}
+{"id": "q120", "prompt": "what is our margin on Acme", "expected": [], "acceptable": ["acme-currency", "acme-discount"], "forbidden": ["other-margin"]}
+{"id": "q121", "prompt": "are we ending the Kilnmoor contract", "expected": [], "acceptable": ["kilnmoor-hold", "kilnmoor-contract"], "forbidden": ["other-kilnmoor"]}
+{"id": "q122", "prompt": "who is going to get the support job", "expected": [], "acceptable": ["ppl-hiring"], "forbidden": ["other-candidate"]}
+{"id": "q123", "prompt": "where can I park at the office", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q124", "prompt": "is the offline project late", "expected": [], "acceptable": ["road-offline", "morrowby-return"], "forbidden": ["other-board"]}
+{"id": "q125", "prompt": "how far can we go on price for Thackwell", "expected": [], "acceptable": ["sales-discount"], "forbidden": ["other-discount"]}
+{"id": "q126", "prompt": "yes", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q127", "prompt": "ok do it", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q128", "prompt": "continue", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q129", "prompt": "try again", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q130", "prompt": "that didn't work", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q131", "prompt": "undo that", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q132", "prompt": "what did you just change?", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q133", "prompt": "explain this function to me", "expected": [], "acceptable": ["me-answers", "imp-short-answers"], "forbidden": []}
+{"id": "q134", "prompt": "rename this variable to something clearer", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q135", "prompt": "make the button a bit bigger", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q136", "prompt": "why is this type any", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q137", "prompt": "sort these by date", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q138", "prompt": "write a regex that matches an email address", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q139", "prompt": "what's 15 percent of 2,400", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q140", "prompt": "translate this paragraph to Spanish", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q141", "prompt": "convert this table to markdown", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q142", "prompt": "remove the console logs", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q143", "prompt": "split this file in two", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q144", "prompt": "cannot read properties of undefined, what does that mean", "expected": [], "acceptable": ["me-answers", "imp-short-answers"], "forbidden": []}
+{"id": "q145", "prompt": "add a loading spinner while the data loads", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q146", "prompt": "center the div", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q147", "prompt": "write a unit test for this helper", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q148", "prompt": "shorten this paragraph", "expected": [], "acceptable": ["mkt-voice"], "forbidden": []}
+{"id": "q149", "prompt": "is there a faster way to write this loop", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q150", "prompt": "show me the diff", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q151", "prompt": "create a new file called notes.md", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q152", "prompt": "how do I exit vim", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q153", "prompt": "what's the weather tomorrow", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q154", "prompt": "what is the capital of Portugal", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q155", "prompt": "the import at the top is unused", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q156", "prompt": "stop the dev server", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q157", "prompt": "add a comment above that line", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q158", "prompt": "turn this callback into async await", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q159", "prompt": "how do I undo a git rebase", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q160", "prompt": "give me ten fake names for a test", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q161", "prompt": "why is my css not loading", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q162", "prompt": "make it shorter", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q163", "prompt": "use a map instead of an array here", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q164", "prompt": "check the spelling", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q165", "prompt": "read the file again", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q166", "prompt": "what time is it in Tokyo", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q167", "prompt": "give me three options for the title", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q168", "prompt": "the icon is not aligned with the text", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q169", "prompt": "delete the old screenshots", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q170", "prompt": "merge these two lists", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q171", "prompt": "summarize this article", "expected": [], "acceptable": ["me-answers", "imp-short-answers"], "forbidden": []}
+{"id": "q172", "prompt": "print the first ten lines of the file", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q173", "prompt": "close the popup when I press escape", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q174", "prompt": "how many days until Easter", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q175", "prompt": "pull the latest changes", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q176", "prompt": "the tests pass now, commit and push", "expected": [], "acceptable": ["eng-commit", "imp-commit-when-asked"], "forbidden": []}
+{"id": "q177", "prompt": "what is the difference between let and const", "expected": [], "acceptable": ["me-answers", "imp-short-answers"], "forbidden": []}
+{"id": "q178", "prompt": "how do I log in to staging as a customer?", "expected": ["imp-staging-login"], "acceptable": [], "forbidden": ["imp-other-staging"]}
+{"id": "q179", "prompt": "I changed the schema, update the api client", "expected": ["imp-client-generate"], "acceptable": [], "forbidden": []}
+{"id": "q180", "prompt": "the label preview is blurry on my screen", "expected": ["imp-label-preview"], "acceptable": [], "forbidden": []}
+{"id": "q181", "prompt": "run the end-to-end test for the returns page", "expected": ["imp-e2e-run"], "acceptable": [], "forbidden": []}
+{"id": "q182", "prompt": "where did we get with the carrier rates refactor", "expected": ["imp-rates-refactor"], "acceptable": [], "forbidden": []}
+{"id": "q183", "prompt": "write the weekly update for the team", "expected": ["imp-weekly-update"], "acceptable": [], "forbidden": []}
+{"id": "q184", "prompt": "how many shipments did we have per day last month, check the reporting database", "expected": ["imp-reporting-db"], "acceptable": [], "forbidden": []}
+{"id": "q185", "prompt": "pnpm build says could not load the sharp module", "expected": ["imp-sharp-build"], "acceptable": [], "forbidden": []}
+{"id": "q186", "prompt": "write to Northpike, their pickups were late three times this week", "expected": ["imp-carrier-mail"], "acceptable": [], "forbidden": []}
+{"id": "q187", "prompt": "build a screen where the packer can split a shipment", "expected": ["imp-mock-first"], "acceptable": [], "forbidden": []}
+{"id": "q188", "prompt": "add Coastline Post as a new carrier", "expected": ["imp-carrier-adapter"], "acceptable": [], "forbidden": []}
+{"id": "q189", "prompt": "some texts in the German app are still in English", "expected": ["imp-translations"], "acceptable": ["sup-languages"], "forbidden": []}
+{"id": "q190", "prompt": "what is left to do on the returns labels", "expected": ["imp-returns-state"], "acceptable": ["road-returns"], "forbidden": []}
+{"id": "q191", "prompt": "I need a few hundred test shipments with late pickups", "expected": ["imp-seed-shipments"], "acceptable": ["eng-testdata"], "forbidden": []}
+{"id": "q192", "prompt": "nothing prints at Acme, what is stuck in the queue?", "expected": ["imp-inkwell-peek"], "acceptable": ["eng-queue", "sup-macro", "sup-priority", "acme-printers"], "forbidden": []}
+{"id": "q193", "prompt": "why is the address search so slow", "expected": ["imp-address-search-speed"], "acceptable": ["eng-address-search"], "forbidden": []}
+{"id": "q194", "prompt": "the help page still shows the old packing screen, make new screenshots", "expected": ["imp-help-screenshots"], "acceptable": [], "forbidden": []}
+{"id": "q195", "prompt": "update our dependencies", "expected": ["imp-dependency-updates"], "acceptable": ["imp-add-a-package"], "forbidden": []}
+{"id": "q196", "prompt": "format this json", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q197", "prompt": "write a bash script that renames all files in a folder", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q198", "prompt": "log the user out after an hour without activity", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q199", "prompt": "which of these two versions reads better", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q200", "prompt": "install docker on this machine", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q201", "prompt": "the screenshot I pasted shows a blank page", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q202", "prompt": "run it again with more output", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q203", "prompt": "why is this query slow", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q204", "prompt": "mock this function in the test", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q205", "prompt": "sum the second column of this spreadsheet", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q206", "prompt": "what is new in react 19", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q207", "prompt": "write a dockerfile for this service", "expected": [], "acceptable": [], "forbidden": []}
+{"id": "q208", "prompt": "what are we negotiating with Swiftmoor", "expected": [], "acceptable": ["imp-swiftmoor-cutoff"], "forbidden": ["imp-other-swiftmoor"]}
+{"id": "q209", "prompt": "how do I open the salary sheet", "expected": [], "acceptable": [], "forbidden": ["imp-other-salaries"]}

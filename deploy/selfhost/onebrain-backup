@@ -1,0 +1,447 @@
+#!/usr/bin/env bash
+# Backs up a self-hosted One Brain: the `backup` service of `onebrain server up` runs it, in the
+# Postgres image, with the database's files mounted read-only and its socket shared.
+#
+#   onebrain-backup              the service: runs until it is stopped
+#   onebrain-backup --full-now   takes a full copy now
+#   onebrain-backup --test-now   restores the newest copy into a scratch database and checks it now
+#   onebrain-backup --check-now  checks now that Postgres's stream reaches the backup
+#   onebrain-backup --index-now  builds or renews the index search walks now, if it is time (ONEBRAIN_INDEX_NOW)
+#   onebrain-backup --load-now   loads that index into Postgres's memory now
+#
+# Postgres itself streams every change (archive_command). This takes a full copy each night a few
+# minutes after 02:00 UTC and keeps 14, runs `pgbackrest check` every hour, and on Sunday restores
+# the new copy and checks it. A failure is tried again after 5, 15 and 60 minutes, then at its next
+# turn. Where the backup goes is in /etc/pgbackrest/pgbackrest.conf. pgBackRest and psql read their
+# secrets from the environment and files, so no command line shows one.
+#
+# /var/lib/onebrain-status/backup.json says how it goes, at most a minute old. Null means never.
+#   lastFullAt, lastFullOk   the newest full copy, and whether the last try worked
+#   lastWalAt                the last piece of the stream that reached the backup
+#   lastTestAt, lastTestOk   the last restore test that passed, and whether the last try did
+#   lastTestSeconds          how long it took
+#   failing, since           what is wrong and since when, the most urgent first:
+#     wal_behind             changes have waited over 15 minutes for the backup, and fill the disk
+#     full_failed            the full copy failed
+#     check_failed           the backup cannot be reached, or the stream does not arrive there
+#     database_unreachable   the restore test cannot read the live database to compare with
+#     test_no_disk           the restore test needs free disk of the database's size plus 10%
+#     test_restore_failed    the newest copy cannot be restored
+#     test_not_consistent    Postgres does not start on the restored copy
+#     test_data_missing      the restored copy lacks a table, memories or the newest audit events
+#     test_index_broken      an index of the restored copy does not match its table
+#     test_failed            the restore test was cut off
+#   searchIndex              what the index search walks lacks, in a sentence, and null when nothing
+#
+# It has the admin's connection and sees the database's disk, so it also runs onebrain-search-index:
+# at its start, so at `server up` and after an update, and each day at 05:00 UTC. It starts none from
+# 01:00 to 05:00: a build of 2 million vectors may take half an hour, and the full copy is due at 02:00.
+# At its start, as Postgres may just have restarted, and after each full copy it loads that index into
+# Postgres's memory.
+#
+# No `set -e`: the service must outlive every failure, so each one is handled where it happens.
+set -uo pipefail
+umask 022
+export TZ=UTC
+
+status=${ONEBRAIN_STATUS_DIR:-/var/lib/onebrain-status}
+scratch=${ONEBRAIN_SCRATCH_DIR:-/var/lib/onebrain-scratch}
+state=$status/.backup
+copy=$scratch/copy
+stanza=onebrain
+HOUR=3600
+DAY=86400
+NIGHT=$((2 * HOUR))
+RETRIES=(300 900 3600)
+
+say() { echo "onebrain-backup: $*" >&2; }
+clock() { date +%s; }
+
+# One value per file, each replaced whole: the service and an operator's run write side by side.
+put() { printf '%s\n' "$2" >"$state/$1.$$" && mv -f "$state/$1.$$" "$state/$1"; }
+get() {
+  local value=0
+  if [[ -s $state/$1 ]]; then read -r value <"$state/$1"; fi
+  echo "$value"
+}
+
+json_time() { if (($1 > 0)); then printf '"%(%Y-%m-%dT%H:%M:%SZ)T"\n' "$1"; else echo null; fi; }
+json_ok() {
+  if [[ -e $state/$1.failed ]]; then echo false; elif (($(get "$1.at") > 0)); then echo true; else echo null; fi
+}
+
+render() {
+  local job seconds code=null since=null
+  seconds=$(get test.seconds)
+  for job in wal full check test; do
+    if [[ ! -s $state/$job.failed ]]; then continue; fi
+    read -r code since <"$state/$job.failed"
+    code="\"$code\""
+    since=$(json_time "$since")
+    break
+  done
+  {
+    echo '{'
+    echo "  \"lastFullAt\": $(json_time "$(get full.at)"),"
+    echo "  \"lastFullOk\": $(json_ok full),"
+    echo "  \"lastWalAt\": $(json_time "$(get wal.at)"),"
+    echo "  \"lastTestAt\": $(json_time "$(get test.at)"),"
+    echo "  \"lastTestOk\": $(json_ok test),"
+    echo "  \"lastTestSeconds\": $(if (($(get test.at) > 0)); then echo "$seconds"; else echo null; fi),"
+    echo "  \"failing\": $code,"
+    echo "  \"since\": $since,"
+    echo "  \"searchIndex\": $(if [[ -s $state/index.says ]]; then cat "$state/index.says"; else echo null; fi)"
+    echo '}'
+  } >"$state/json.$$" && mv -f "$state/json.$$" "$status/backup.json"
+}
+
+# failed <job> <code>, passed <job>: `since` stays the first failure's until the job passes.
+failed() {
+  local code='' since=''
+  if [[ -s $state/$1.failed ]]; then read -r code since <"$state/$1.failed"; fi
+  put "$1.failed" "$2 ${since:-$(clock)}"
+  if [[ $code != "$2" ]]; then say "failing: $2"; fi
+}
+passed() {
+  if [[ -e $state/$1.failed ]]; then say "$1 works again"; fi
+  rm -f "$state/$1.failed"
+}
+
+# Row security would hide rows from a role it applies to, and the counts would look right: with it
+# off, Postgres refuses instead.
+live() {
+  PGCONNECT_TIMEOUT=10 PGOPTIONS="-c row_security=off -c statement_timeout=${2:-0}" \
+    psql -XAtqw -F ' ' -v ON_ERROR_STOP=1 -d "${PGDATABASE:-onebrain}" -c "$1"
+}
+restored() {
+  psql -XAtqw -F ' ' -v ON_ERROR_STOP=1 -h "$copy/socket" -p 5432 -U postgres \
+    -d "${PGDATABASE:-onebrain}" -c "$1"
+}
+
+# Nothing drops the changes the backup cannot take: Postgres keeps them, and they fill its disk.
+watch_stream() {
+  local row at late
+  # A database that does not answer writes nothing, and the hourly check reports it.
+  row=$(live "select coalesce(extract(epoch from last_archived_time)::bigint, 0),
+    (select count(*) from pg_ls_archive_statusdir()
+      where name like '%.ready' and modification < now() - interval '15 minutes')
+    from pg_stat_archiver" 5000) || return
+  read -r at late <<<"$row"
+  if ((at > 0)); then put wal.at "$at"; fi
+  if ((late > 0)); then
+    failed wal wal_behind
+    return
+  fi
+  passed wal
+  # A sign of life: Postgres sends nothing while nothing changes, and `server restore` and `server up`
+  # look for 150 seconds whether another server still writes into a backup (QUIET in
+  # apps/cli/src/server/copies.ts). So a server that nobody uses commits an empty transaction a minute and
+  # sends that piece, under 1 KB. A piece that came just before a turn of this service puts that off to
+  # the next, so two are up to two minutes apart. Not while pieces wait: it would only fill the disk faster.
+  if (($(clock) - at >= 55)); then
+    live 'select pg_current_xact_id()' 5000 >/dev/null && live 'select pg_switch_wal()' 5000 >/dev/null
+  fi
+}
+
+# Asks the backup itself for its newest full copy: it may be a new place, or one an earlier server
+# filled. With none there, makes the stanza, which leaves one that exists as it is.
+find_copy() {
+  local info newest
+  info=$(pgbackrest --stanza="$stanza" --output=json info) || return
+  # A place it cannot reach or read is code 99 in an answer that exits 0 and lists no copy. Taken for
+  # an empty place, it would start a full copy in the middle of the day.
+  if [[ $info == *'"code":99,'* ]]; then
+    info=${info#*'"code":99,"message":"'}
+    say "the backup cannot be read: ${info%%[\"\\]*}"
+    return 1
+  fi
+  newest=$(grep -oE '"timestamp":\{"start":[0-9]+,"stop":[0-9]+\},"type":"full"' <<<"$info" |
+    tail -n 1 | sed -E 's/.*"stop":([0-9]+).*/\1/')
+  if [[ -z $newest ]]; then pgbackrest --stanza="$stanza" stanza-create || return; fi
+  put full.at "${newest:-0}"
+}
+
+check() {
+  if ! find_copy || ! pgbackrest --stanza="$stanza" check; then
+    failed check check_failed
+    return 1
+  fi
+  passed check
+}
+
+full() {
+  # 14 here and not only in the config: without a number pgBackRest keeps every copy for ever.
+  if ! find_copy ||
+    ! pgbackrest --stanza="$stanza" --type=full --repo1-retention-full=14 backup; then
+    failed full full_failed
+    return 1
+  fi
+  put full.at "$(clock)"
+  passed full
+}
+
+server=''
+restore_test() {
+  local start row size memories audit free tables found newest
+  start=$(clock)
+  if ! row=$(live "select (select sum(pg_database_size(oid))::bigint from pg_database),
+    (select count(*) from public.memories),
+    (select coalesce(extract(epoch from max(created_at))::bigint, 0) from public.audit_events)"); then
+    failed test database_unreachable
+    return 1
+  fi
+  read -r size memories audit <<<"$row"
+
+  free=$(df --output=avail -B1 "$scratch" | tail -n 1)
+  if ((free < size * 11 / 10)); then
+    say "the restore test needs $((size * 11 / 10)) bytes free and has $((free))"
+    failed test test_no_disk
+    return 1
+  fi
+
+  # Waits until everything counted above is in the backup. Without it a few memories saved in the
+  # last minute would fail the test of a small server.
+  if ! pgbackrest --stanza="$stanza" check; then
+    failed test check_failed
+    return 1
+  fi
+
+  mkdir -m 700 "$copy" "$copy/data" "$copy/socket"
+  if ! pgbackrest --stanza="$stanza" --pg1-path="$copy/data" --type=default --archive-mode=off \
+    --tablespace-map-all="$copy/tablespaces" restore; then
+    failed test test_restore_failed
+    return 1
+  fi
+
+  # The last line for a setting wins, so these stand over what the running server had set. A copy
+  # that archived would write into the backup of the running server. It answers only once it has read the
+  # whole stream (hot_standby), and it is thrown away, so nothing has to reach the disk (fsync).
+  echo 'local all all trust' >"$copy/pg_hba.conf"
+  cat >>"$copy/data/postgresql.auto.conf" <<EOF
+archive_mode = 'off'
+listen_addresses = ''
+unix_socket_directories = '$copy/socket'
+port = 5432
+hba_file = '$copy/pg_hba.conf'
+ssl = 'off'
+hot_standby = 'off'
+fsync = 'off'
+autovacuum = 'off'
+jit = 'off'
+shared_preload_libraries = ''
+shared_buffers = '32MB'
+max_parallel_workers_per_gather = 0
+log_min_messages = 'fatal'
+EOF
+  postgres -D "$copy/data" &
+  server=$!
+  until pg_isready -q -h "$copy/socket" -p 5432; do
+    if ! kill -0 "$server" 2>/dev/null; then
+      failed test test_not_consistent
+      return 1
+    fi
+    sleep 1
+  done
+
+  tables=$(restored "select count(to_regclass('public.' || name))
+    from unnest(array['memories', 'audit_events', 'workspace_keys', 'nodes']) as name")
+  if [[ $tables != 4 ]] || ! row=$(restored "select (select count(*) from public.memories),
+    (select coalesce(extract(epoch from max(created_at))::bigint, 0) from public.audit_events)"); then
+    failed test test_data_missing
+    return 1
+  fi
+  read -r found newest <<<"$row"
+  if ((found * 100 < memories * 99 || audit - newest >= 26 * HOUR)); then
+    failed test test_data_missing
+    return 1
+  fi
+
+  # With `true` it also looks for every row of the table in the index.
+  if ! restored 'create extension if not exists amcheck' ||
+    [[ $(restored "select count(bt_index_check(indexrelid, true)::text) from pg_index
+      where indisprimary and indrelid in ('public.memories'::regclass, 'public.nodes'::regclass)") != 2 ]]; then
+    failed test test_index_broken
+    return 1
+  fi
+
+  put test.at "$(clock)"
+  put test.seconds "$(($(clock) - start))"
+  passed test
+}
+
+# Builds or renews the index search walks, when it is time. It ends with one sentence for a person,
+# which the status shows only while something is missing.
+index() {
+  local said
+  if said=$(onebrain-search-index); then
+    say "$said"
+    rm -f "$state/index.says"
+    passed index
+    return
+  fi
+  say "$said"
+  put index.says "\"${said//[\"\\]/}\""
+  failed index index_failed
+  return 1
+}
+
+# Only loads that index into Postgres's memory. It fails only while Postgres does not answer, as it may not
+# yet after a reboot, and is then tried again. The status does not show it.
+load() {
+  if ! live 'select 1' 5000 >/dev/null; then
+    failed load database_unreachable
+    return 1
+  fi
+  say "$(onebrain-search-index load)"
+  passed load
+}
+
+end_job() {
+  # At once: the copy is deleted next.
+  if [[ -n $server ]]; then
+    kill -QUIT "$server" 2>/dev/null
+    wait "$server" 2>/dev/null
+  fi
+  rm -rf "$copy"
+}
+
+# One job at a time, the service's or an operator's.
+run_job() {
+  exec 9>"$state/lock"
+  if ! flock -n 9; then
+    say 'another job is running, this one waits for it'
+    flock 9
+  fi
+  # Only with the lock: the copy may be another job's until then.
+  trap end_job EXIT
+  trap 'exit 143' TERM INT
+  # What a machine that lost power in the middle of a test left.
+  rm -rf "$copy"
+  "$1"
+  local code=$?
+  render
+  return "$code"
+}
+
+declare -A tries=([check]=0 [full]=0 [test]=0 [index]=0 [load]=0)
+declare -A not_before=([check]=0 [full]=0 [test]=0 [index]=0 [load]=0)
+job=''
+running=''
+sleeper=''
+# Servers that share a bucket or a disk do not all start at 02:00 sharp.
+late=$((RANDOM % 600))
+
+# The last 02:00 and the last Sunday 02:00, both UTC. Day 0 was a Thursday.
+last_night() { echo $(($1 - ($1 - NIGHT) % DAY)); }
+last_sunday() {
+  local night
+  night=$(last_night "$1")
+  echo $((night - (night / DAY + 4) % 7 * DAY))
+}
+
+# The job whose turn it is, if any. A turn missed while the server was off is still due.
+due() {
+  local now night sunday copied tested
+  now=$(clock)
+  night=$(last_night "$now")
+  sunday=$(last_sunday "$now")
+  copied=$(get full.at)
+  tested=$(get test.at)
+  if ((tested == 0)); then tested=$(get installed.at); fi
+  if ((now >= not_before[check])); then
+    echo check
+  elif ((copied < night && now >= not_before[full] && (copied == 0 || now >= night + late))); then
+    echo full
+  elif ((now >= not_before[load])); then
+    echo load
+  elif ((tested < sunday && copied >= sunday && now >= not_before[test])); then
+    echo test
+  elif ((now >= not_before[index] && (now % DAY < NIGHT - HOUR || now % DAY >= 5 * HOUR))); then
+    echo index
+  fi
+}
+
+# settle <exit code>: when the job that just ended may run again.
+settle() {
+  local now try=${tries[$job]}
+  now=$(clock)
+  # A load after each copy, also one that failed.
+  if [[ $job == full ]]; then not_before[load]=0; fi
+  if (($1 != 0)); then
+    # One that was killed could not say so itself.
+    if [[ ! -s $state/$job.failed ]]; then failed "$job" "${job}_failed"; fi
+    if ((try < ${#RETRIES[@]})); then
+      tries[$job]=$((try + 1))
+      not_before[$job]=$((now + RETRIES[try]))
+      return
+    fi
+  fi
+  tries[$job]=0
+  case $job in
+    check) not_before[check]=$((now + HOUR)) ;;
+    full) not_before[full]=$(($(last_night "$now") + DAY)) ;;
+    test) not_before[test]=$(($(last_sunday "$now") + 7 * DAY)) ;;
+    # At 05:00, when a renewal may start (onebrain-search-index).
+    index) not_before[index]=$(($(last_night "$now") + DAY + 3 * HOUR)) ;;
+    # Not again before the next copy, above.
+    load) not_before[load]=9999999999 ;;
+  esac
+}
+
+stop() {
+  say 'stopping'
+  kill "$sleeper" 2>/dev/null
+  if [[ -n $running ]]; then
+    # The whole group: pgBackRest gets the signal itself and ends the copy cleanly.
+    kill -TERM -- "-$running" 2>/dev/null || kill -TERM "$running" 2>/dev/null
+    wait "$running" 2>/dev/null
+  fi
+  exit 0
+}
+
+service() {
+  local ended code
+  trap stop TERM INT
+  if (($(get installed.at) == 0)); then put installed.at "$(clock)"; fi
+  while :; do
+    # Beside a running job, not after it: a copy can take hours, and the disk can fill meanwhile.
+    watch_stream
+    render
+    if [[ -z $running ]]; then
+      job=$(due)
+      if [[ -n $job ]]; then
+        setsid bash "$0" "--$job-now" &
+        running=$!
+      fi
+    fi
+    sleep 60 &
+    sleeper=$!
+    ended=''
+    wait -n -p ended "$sleeper" ${running:+"$running"}
+    code=$?
+    if [[ -n $running && ${ended:-} == "$running" ]]; then
+      running=''
+      settle "$code"
+    fi
+    kill "$sleeper" 2>/dev/null
+    wait "$sleeper" 2>/dev/null
+  done
+}
+
+if ((EUID == 0)); then
+  say 'run this as postgres, not as root: docker exec -u postgres ...'
+  exit 2
+fi
+mkdir -p "$state" || exit 1
+case ${1-} in
+  '') service ;;
+  --full-now) run_job full ;;
+  --test-now) run_job restore_test ;;
+  --check-now) run_job check ;;
+  --index-now) run_job index ;;
+  --load-now) run_job load ;;
+  *)
+    echo 'Usage: onebrain-backup [--full-now | --test-now | --check-now | --index-now | --load-now]' >&2
+    exit 2
+    ;;
+esac

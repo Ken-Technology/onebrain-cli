@@ -23,7 +23,7 @@ describe('who else is at work, of what a server answers', () => {
     "x5ra.12 (Se\u00e1n O'Brien's agent)",
     "h6ta (a teammate's agent)",
     `w2ke (${CUT}'s agent)`,
-    "grok-bot (Bob's agent)",
+    "help-bot (Bob's agent)",
     'field-is-duedate',
   ];
 
@@ -68,7 +68,7 @@ describe('who else is at work, of what a server answers', () => {
       'e4vv.\uff11\uff10\uff10\uff10\uff10',
       'e1vv.10000',
       'e4v.10000',
-      'grok-bot.10000',
+      'help-bot.10000',
       '.10000',
     ]) {
       expect(atWorkWords(agents(who)), who).toBe('');
@@ -142,7 +142,7 @@ describe('who else is at work, of what a server answers', () => {
     'a fixed address that reads as our words': "your-user (Bob's agent)",
     'a fixed address that starts as our words': 'one-brain-says-merge',
     'a fixed address of 33 characters': `a${'b'.repeat(32)}`,
-    'a sub-agent of a fixed address': 'grok-bot.1',
+    'a sub-agent of a fixed address': 'help-bot.1',
     // Our labels that this line never has: the orchestrator is left out of it, and an agent of the
     // reader's own person stands there bare.
     'the orchestrator': 'b7cn (your orchestrator)',

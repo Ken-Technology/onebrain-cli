@@ -12,9 +12,8 @@ import {
 import { clean, command } from './print.ts';
 
 /**
- * The key `onebrain agents` alone goes out with. A server's normal sign-in is often the key of a team
- * agent with no owner, and the coding agents act only for a person. It is ONEBRAIN_AGENTS_KEY, else
- * the one in this file, as long as the server in use is the one it was saved for.
+ * `onebrain agents` goes out with a person's key (a team agent's key cannot act):
+ * ONEBRAIN_AGENTS_KEY, else this file's, for the server it was saved for.
  */
 const FILE = 'agents.json';
 type Kept = { url: string; key: string; workspace: string };
@@ -71,11 +70,7 @@ export async function agentsClient(
 const isOwn = ({ home }: Io, url: string): boolean =>
   [readDevice(home)?.url, readConfig(home).url].some((own) => own && sameServer(own, url));
 
-/**
- * The server a new key goes to: this machine's own, or the one `--url` names. ONEBRAIN_URL may be a
- * project's setting (DEV-32571), and the key would go to whoever wrote it there: so a server that is
- * not this machine's own is named by hand, and without that nothing is sent.
- */
+/** This machine's server or --url only: a project's ONEBRAIN_URL would get the key (DEV-32571). */
 function serverFor(io: Io, named?: string): string {
   const { env, home } = io;
   if (named !== undefined) {

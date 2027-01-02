@@ -600,7 +600,7 @@ describe.skipIf(process.platform === 'win32')('recall over the sender’s connec
     expect(line.holds()).toBe(true);
     for (time of [40_000, 80_000]) expect(line.holds()).toBe(true);
     expect(server.health).toHaveLength(1);
-    // After the minutes that Cloudflare gives it, another is opened at once.
+    // After the minutes that a proxy in front of the server gives it, another is opened at once.
     sockets[0]?.destroy();
     await until(() => server.health.length === 2);
     await pause(50);

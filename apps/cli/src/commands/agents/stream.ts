@@ -10,11 +10,7 @@ type Told = { event: string; id: string; data: Obj };
 /** A stream says something every 25 seconds. One that says nothing for this long is dead. */
 export const SILENT_MS = 70_000;
 
-/**
- * Opens streams with one sign-in: the thread of a chat as it happens, from a cursor on. Null where there
- * is none: a server from before it had one, or one behind something that lets nothing through. A stream
- * ends when its connection does, however that ended: whoever reads it goes on from the last cursor.
- */
+/** Streams of a chat from a cursor; null where the server or a proxy has none. */
 export function streams(io: Io, silentMs = SILENT_MS) {
   let signedIn: ReturnType<typeof agentsClient> | undefined;
   // The fetch of every other call waits for the end of an answer, and a stream has none.

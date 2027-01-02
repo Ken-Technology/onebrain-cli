@@ -16,8 +16,7 @@ import {
 } from '../recall-line.ts';
 
 /**
- * How often it looks whether its connection is still there, and the system asks the server the same.
- * One that a server ends sooner is not worth holding.
+ * How often it checks its connection is still there; one a server ends sooner is not worth holding.
  */
 const EVERY_MS = 60_000;
 /** How long the server may take to open one. */
@@ -30,10 +29,7 @@ export type Line = {
   path: string | null;
   /** Ends it. A recall it took is still answered then. */
   end: () => void;
-  /**
-   * Whether there is a connection to stay for, here or with another that has the line: false once the
-   * server cannot be reached or ends it soon.
-   */
+  /** False once the server cannot be reached or ends it soon. */
   holds: () => boolean;
   /** Whether prompts reach this one: it listens, and the socket at that path is its own. */
   isReached: () => boolean;
@@ -42,13 +38,9 @@ export type Line = {
 };
 
 /**
- * Keeps one connection to the server open while the sender runs, and answers a prompt's recall over it
- * (recall-line.ts). One recall at a time: any other is told no at once and asks by itself, as it does
- * whenever this fails.
- *
- * A keeper (recall-keep.ts) does the same where no sender runs. Whoever of the two has the line keeps it, and
- * the other one takes it once that one is gone: a sender that took it over and left after its 30 minutes
- * would leave the next prompt none.
+ * Keeps one connection to the server open and answers a prompt's recall over it (recall-line.ts),
+ * one at a time; any other asks by itself. A keeper (recall-keep.ts) does the same where no sender
+ * runs: whoever has the line keeps it, as a sender taking it over and leaving would drop it.
  */
 export function holdLine(
   io: Pick<Io, 'env' | 'home' | 'workspace'>,
@@ -124,8 +116,8 @@ export function holdLine(
       });
   };
   /**
-   * Many a server ends a connection that rested for some minutes. One that was ended here, as with a
-   * search nobody waits for any more, says so late: by then the next one may be the one at rest.
+   * A server may end a rested connection, and one ended here says so late: by then the next one may
+   * be at rest.
    */
   function closed(this: Socket) {
     if (rests?.socket !== this) return;

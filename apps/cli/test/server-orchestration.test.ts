@@ -3,6 +3,7 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -88,6 +89,20 @@ const KEYS = 'brain-keys.json';
 const setups = () => calls().flatMap((call) => call.match(/orchestration-setup\.ts.*/) ?? []);
 const WHO = '--workspace=acme-inc --principal=admin-id';
 const HAVE = '--have=llllllllllll,pppppppppppp';
+/**
+ * From here on the image has a board that signs people in itself: its files come with the one that
+ * `server up` looks for. The `docker` of these tests copies nothing out of an image.
+ */
+function signsIn() {
+  const theirs = join(bin, 'docker-of-these-tests');
+  renameSync(join(bin, 'docker'), theirs);
+  // By their whole paths: these tests have no other program in reach.
+  const copies = `#!/bin/sh
+if [ "$1" = cp ]; then /bin/mkdir "$3/pulse" && : > "$3/pulse/signin.py" || exit 1; fi
+exec '${theirs}' "$@"
+`;
+  writeFileSync(join(bin, 'docker'), copies, { mode: 0o755 });
+}
 
 describe.skipIf(process.platform === 'win32')('the orchestration part', () => {
   beforeEach(() => {
@@ -129,7 +144,7 @@ describe.skipIf(process.platform === 'win32')('the orchestration part', () => {
       `PULSE_BRAIN_DIR=${part('brain')}`,
       `PULSE_BRAIN_URL=https://${BOX}`,
       `PULSE_SETTINGS=${part('settings.toml')}`,
-      'PULSE_SIGN_IN=tailscale',
+      'PULSE_SIGN_IN=tailscale', // this image's files have no sign-in of the board's own
       'PULSE_LOGINS=boss@acme.test',
       'PULSE_TAILNET_LOGINS=boss@acme.test',
       `PULSE_ORIGINS=https://${BOX}:8446`,
@@ -157,6 +172,9 @@ describe.skipIf(process.platform === 'win32')('the orchestration part', () => {
     expect(text(part('settings.toml'))).toContain(
       `\n[addresses]\ntailnet = "https://${BOX}:8446"\n`,
     );
+    // And the first run's file has no client: the tailnet is the only way in, also for a board that
+    // goes by that file.
+    expect(text(part('settings.toml'))).not.toMatch(/sign_in|client/);
     expect(settings().orchestration).toEqual({ owner: 'boss@acme.test', at: BOX });
     expect(out).toContain(`The orchestration part is at https://${BOX}:8446, for boss@acme.test`);
   });
@@ -206,6 +224,80 @@ describe.skipIf(process.platform === 'win32')('the orchestration part', () => {
     expect(hostCalls(bin)).toEqual([]);
     expect(await command('up', '--without', 'orchestration'), err).toBe(0);
     expect(setups()).toEqual([]); // nothing of it is left to end
+  });
+
+  it('names no way in for a board that signs people in itself, and the tailnet for one before it', async () => {
+    const ways = () =>
+      text(unit())
+        .split('\n')
+        .filter((line) => line.startsWith('Environment="PULSE_'));
+    onNet(bin, {}, { keeps: true });
+    expect(await command('up', ...WITH), err).toBe(0);
+    // A board from before would read no word as the tailnet and Cloudflare Access, and then give
+    // the pages of the agents out on the tailnet no more.
+    const before = ways();
+    expect(before).toContain('Environment="PULSE_SIGN_IN=tailscale"');
+    signsIn();
+    onHost(bin, ['python3', PYTHON({ taken: [8766, 8765] })]); // it has its ports itself
+    expect(await command('up'), err).toBe(0);
+    const [code = ''] = readdirSync(part('code'));
+    expect(existsSync(part('code', code, 'pulse/signin.py'))).toBe(true);
+    // Nothing else of the unit changes with it: the owner alone acts, and a change comes from a page
+    // of the tailnet's address alone.
+    expect(ways()).toEqual(before.filter((line) => !line.includes('PULSE_SIGN_IN')));
+    for (const line of [
+      'PULSE_LOGINS=boss@acme.test',
+      'PULSE_TAILNET_LOGINS=boss@acme.test',
+      `PULSE_ORIGINS=https://${BOX}:8446`,
+    ]) {
+      expect(ways(), line).toContain(`Environment="${line}"`);
+    }
+    for (const name of readdirSync(join(unit(), '..'))) {
+      expect(text(unit(name)), name).not.toContain('PULSE_SIGN_IN');
+    }
+    // And the settings file, where the owner opens another way in, has none from any run.
+    expect(text(part('settings.toml'))).not.toMatch(/sign_in|client/);
+  });
+
+  it("leaves the owner's own lines of the unit, and a sign-in in their settings, as they are", async () => {
+    onNet(bin, {}, { keeps: true });
+    signsIn();
+    expect(await command('up', ...WITH), err).toBe(0);
+    // Lines of their own, where `systemctl --user edit` puts them: the public address beside the
+    // tailnet's, and the tailnet as the only way in for good. `server up` takes out the line it
+    // wrote itself for a board from before, and never this one: with it nothing of the settings
+    // file below opens (orchestration/tests/test_self_hosting_page.py).
+    const own = join(`${unit()}.d`, 'override.conf');
+    const lines = `[Service]\nEnvironment=PULSE_ORIGINS=https://${BOX}:8446,https://board.acme.test\nEnvironment=PULSE_SIGN_IN=tailscale\n`;
+    mkdirSync(join(own, '..'));
+    writeFileSync(own, lines);
+    // And a way in with GitHub, in the file that is theirs: its first table goes on with `apps`.
+    const mine = `${text(part('settings.toml'))}apps = ["https://board.acme.test"]
+
+[sign_in]
+approved = true
+
+[sign_in.github]
+client_id = "Ov23acme"
+secret_file = "~/.config/one-brain/github-sign-in"
+`;
+    expect(mine).toContain(`tailnet = "https://${BOX}:8446"\nshare = `);
+    writeFileSync(part('settings.toml'), mine);
+    onHost(bin, ['python3', PYTHON({ taken: [8766, 8765] })]); // it has its ports itself
+    expect(await command('up'), err).toBe(0);
+    expect(text(own)).toBe(lines);
+    expect(text(part('settings.toml'))).toBe(mine);
+    expect(out).not.toContain('settings.toml');
+    // The unit is written again as for the tailnet alone: what opens the other way in is theirs.
+    expect(text(unit())).toContain(`Environment="PULSE_ORIGINS=https://${BOX}:8446"\n`);
+    expect(text(unit())).toContain('Environment="PULSE_LOGINS=boss@acme.test"\n');
+    expect(text(unit())).toContain('Environment="PULSE_TAILNET_LOGINS=boss@acme.test"\n');
+    expect(text(unit())).not.toMatch(/PULSE_SIGN_IN|board\.acme\.test/);
+    // Taken off, the unit goes, and both stay for the day it comes back.
+    expect(await command('up', '--without', 'orchestration'), err).toBe(0);
+    expect(existsSync(unit())).toBe(false);
+    expect(text(own)).toBe(lines);
+    expect(text(part('settings.toml'))).toBe(mine);
   });
 
   it('gets its own place in the memory, and keeps the keys as long as they work', async () => {
@@ -971,8 +1063,18 @@ describe.skipIf(process.platform === 'win32')('the orchestration part', () => {
     const changed = () =>
       calls().filter((call) => /^(up|down|stop|restart|run|exec|create|cp|rm) /.test(call));
     for (const [says, why] of [
-      ['manifest unknown', `There are no images of version ${VERSION}.`], // a server from before it
-      ['no route to host', 'no route to host'], // the registry does not answer
+      [
+        'manifest unknown', // a server from before it
+        `There are no images of version ${VERSION}. \`npm view @useonebrain/cli versions\` lists the versions there are. The images of a new one follow it within the hour.`,
+      ],
+      [
+        'no route to host', // the registry does not answer
+        'no route to host\nThe images did not arrive. This machine has to reach ghcr.io and pkg-containers.githubusercontent.com over HTTPS: check its network, its DNS and any proxy, then run this again.',
+      ],
+      [
+        'denied', // its image is private, unlike the server's
+        'The image of the board is private, and GitHub refused it. Sign in with a GitHub user who may read it and a token with read:packages, then run this again:\n  docker login ghcr.io --username <github user> --password-stdin < token.txt',
+      ],
     ]) {
       answers(none, ['^pull .*orchestration', { code: 1, err: `${says}\n` }]);
       calls();

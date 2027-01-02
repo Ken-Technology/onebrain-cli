@@ -22,7 +22,7 @@ const STOP_SCRIPT =
     ? 'for job in onebrain-capture onebrain-capture-backfill; do launchctl bootout gui/$(id -u)/so.ken.$job; done'
     : 'systemctl --user disable --now onebrain-capture.timer; systemctl --user stop onebrain-capture.service onebrain-capture-backfill.service';
 
-/** How many of one kind the report names: a machine may have 150 folders. */
+/** How many of one kind the report names: a machine may have many folders. */
 export const NAMED = 3;
 export const few = (all: string[]) =>
   all.length > NAMED
@@ -35,9 +35,8 @@ export const tilde = (home: string, path: string) =>
   path.startsWith(home + sep) ? `~${path.slice(home.length)}` : path;
 
 /**
- * Marks the folders the Python script was told to leave out, before any capture could see them, and
- * answers all of them: a run that failed may have marked them and never said so.
- * `off`: why there can be no capture, when nobody can tell which folders those are.
+ * Marks the folders the script left out before capture can see them, and returns them. `off`: why
+ * there can be no capture.
  */
 export function markLeftOut(home: string): { dirs: string[]; off: string | null } {
   const dirs: string[] = [];
@@ -115,9 +114,8 @@ export function saidWaiting(begun: Begun | null, { taken }: TakenOver): string[]
 }
 
 /**
- * Which folders' sessions go to the team: what the person says now, else what the folder's own hook
- * says. One without a hook follows the others and the Python script: a machine that kept its sessions
- * private goes on so.
+ * Team or private: what the person says, else the folder's hook, else what others and the script
+ * did.
  */
 export function sharing(
   home: string,
@@ -138,8 +136,6 @@ export function sharing(
 export const KEEP_TO_YOURSELF = 'To keep a folder to yourself, run onebrain private in it.';
 
 /**
- * Said in place of "shared with your team" when the server names no folder for this person's
- * sessions. It answers the same whether there is none or they may not write it, and so does this.
- * Anyone who may make that folder, or let them write in it, ends it: it promises only today.
+ * Says "stay your own for now": the server answers the same whether there is no folder or no right.
  */
 export const NO_FOLDER = `Your sessions stay your own for now. Once there is a folder for them that you may write in, they are shared with your team. ${KEEP_TO_YOURSELF}`;

@@ -1,13 +1,7 @@
-// The memories a harness kept on this machine, brought into One Brain once. Then the harness's own
-// memory goes off, where it has a setting for that: two memories would drift apart.
-//
-// Where each one keeps them, and its setting:
-// - Claude Code: code.claude.com/docs/en/memory, settings-reference (autoMemoryDirectory,
-//   autoMemoryEnabled) and sub-agents: the same setting silences the memory of subagents too, which
-//   is in the config folder and in each project.
-// - Codex: learn.chatgpt.com/docs/customization/memories.
-// - Gemini CLI: memoryTool.ts in google-gemini/gemini-cli. No setting.
-// - Cursor documents no place.
+// A harness's own memories, brought into One Brain once; its memory then goes off where it has a
+// setting, as two would drift. Where each keeps them: Claude Code (memory, autoMemoryDirectory,
+// autoMemoryEnabled, subagents), Codex (customization/memories), Gemini CLI (memoryTool.ts, no
+// setting); Cursor documents none.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
@@ -72,11 +66,9 @@ const GEMINI_FILE = 'GEMINI.md';
 const GEMINI_SECTION = '## Gemini Added Memories';
 
 /**
- * Every memory this folder's harness holds. A place that is not there holds none, but one that
- * cannot be read throws: a memory passed over in silence would be lost to the person once
- * switchOff follows. Folders may share files by symlink: give the calls for one machine the same
- * `seen` to read each real file once, and then switch off only when all of them are in (bringIn).
- * What is about a folder marked --never is left out, and `held` is told how often.
+ * Every memory of the folder's harness. A missing place holds none; an unreadable one throws, as
+ * switchOff would lose it. `seen`: share it across calls so linked files are read once. What is
+ * about a --never folder is left out (`held` counts it).
  */
 export function readHarnessMemories(
   folder: HarnessFolder,
@@ -125,7 +117,7 @@ export function readHarnessMemories(
 function closedFiles({ client, dir, env }: HarnessFolder, home: string) {
   const marks = readMarks(home);
   if (!marks) throw new CliError(refusal(whyPrivate(home, home, marks) as Why));
-  /** The projects Claude Code knows, by what it calls their folder: there may be 22,000. */
+  /** The projects Claude Code knows, by what it calls their folder: there may be tens of thousands. */
   let known: Map<string, string[]> | null = null;
   /** Where a file was learned, by the folder the harness keeps it in. Null: nobody can tell. */
   const learnedIn = (path: string, closed: string[]): boolean | null => {
@@ -211,7 +203,7 @@ const FILES: Record<ClientName, (folder: HarnessFolder, home: string) => string[
 
 /**
  * Every project Claude Code was opened in, from its state file. The transcripts name them too, but
- * one of each has to be opened for it: a minute on a machine with 22,000 projects.
+ * one of each has to be opened for it: a minute on a machine with tens of thousands of projects.
  */
 function projects(stateDir: string): string[] {
   const known = readJson(join(stateDir, '.claude.json'))?.projects;
@@ -324,10 +316,7 @@ const UNDER_HEAD = /^\s*\|[\s:|-]*-[\s:|-]*$/;
 /** A line without its list mark, to find the same words elsewhere. */
 const wordsOf = (line: string) => line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').trim();
 
-/**
- * What Claude Code's MEMORY.md says itself: its lines but those that only point to one of the files beside
- * it or stand there word for word, and the headings and heads of tables that then have nothing under them.
- */
+/** MEMORY.md's own lines: not pointers to files beside it, not copies, not emptied headings. */
 function factsOf(index: string, beside: { path: string; text: string }[]): string {
   const files = new Set(beside.map(({ path }) => nameOf(path)));
   const there = new Set(beside.flatMap(({ text }) => text.split('\n').map(wordsOf)));
@@ -521,7 +510,7 @@ export const MEMORIES_LIMIT_MS = 30_000;
 const SWITCHES: Partial<Record<ClientName, { file: string; set: (path: string) => void }>> = {
   'claude-code': {
     file: 'settings.json',
-    set: (path) => setJsonKey(path, ['autoMemoryEnabled'], false),
+    set: (path) => setJsonKey(path, 'autoMemoryEnabled', false),
   },
   codex: {
     file: 'config.toml',
@@ -578,17 +567,9 @@ function addToRecord(home: string, place: string, news: Taken): void {
 }
 
 /**
- * Brings in what is new in every folder of one harness, then switches its own memory off when the
- * server has all of it. One failure leaves all its folders on, as folders may share their files.
- * connect calls it for each harness, and the sender for the ones that stay on: a harness with no
- * setting is read at most once a day, not counting a run that did not get all of it in.
- *
- * What the server took is remembered here, so it is never sent twice: a memory the person moved,
- * changed or retired since would come back as a new one. So a run that stops at `limitMs`
- * (milliseconds) loses nothing, and the next one goes on from there.
- *
- * `keepOn`: the folders (dir) One Brain could not be set up in. Their memories come in too, but
- * their own memory stays on, as nothing would take its place.
+ * Brings in what is new for one harness, then turns its memory off once all is on the server; one
+ * failure leaves all folders on (shared files). What was taken is remembered, so nothing is sent
+ * twice; a run stopped at `limitMs` resumes. `keepOn`: folders whose own memory stays on.
  */
 export async function bringIn(
   to: { api: OneBrainClient; workspace: string; server: string },
@@ -663,7 +644,7 @@ export async function bringIn(
     if (keepOn.has(folder.dir)) continue;
     const path = join(folder.dir, SWITCHES[client]?.file ?? '');
     const file = realOf(path) ?? path;
-    if (tried.has(file)) continue; // 150 folders may link to one
+    if (tried.has(file)) continue; // many folders may link to one
     tried.add(file);
     // One file nobody can edit must not keep the other folders on, nor lose the counts.
     try {

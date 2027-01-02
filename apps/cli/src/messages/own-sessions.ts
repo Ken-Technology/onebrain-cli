@@ -10,14 +10,11 @@ import { STATE, stateOf, wordsIn } from './wake.ts';
 const BEFORE_MS = 60_000;
 /** How long a folder of another process is not read again, unless something says that it changed. */
 const OTHERS_MS = 60_000;
-/**
- * How long a new chat of Codex is left to the process that Codex started for it, by one that has a
- * chat already: that one has to start first when the prompt came with the command.
- */
+/** How long a process that has a chat leaves a new Codex chat to the one Codex started for it. */
 const LEAVE_MS = 3_000;
 /**
- * Between two looks whether the process that keeps a session of ours is gone. Then as long again: a
- * client ends it before it says that the session ended, and what ended nobody takes up.
+ * Between two looks whether a keeper of our session is gone; then as long again, as a client ends
+ * it before saying the session ended.
  */
 const GONE_MS = 2_000;
 
@@ -39,25 +36,12 @@ const timeOf = (dir: string, name: string): number =>
   statSync(join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
 /**
- * The sessions of the client that started this process, each with its line (DEV-33728). Codex,
- * Cursor and Gemini CLI do not tell an MCP server which session it is for. Their hooks note in a
- * session's mail folder which process it belongs to (client-hooks.ts), and ours are the ones that
- * name our own parent. Never throws.
- *
- * `of` answers whose a call is: null for nobody's, and `several` where it can be one of several and
- * the client does not say which. Only Codex names the session, in _meta. What the model wrote as the
- * sender is no proof, and neither is that all others rest.
- *
- * Codex starts one of us for each chat, all below one background server, and nothing says which is
- * whose. The one that keeps a chat tells the server that it ended when the client ends the process:
- * so each keeps the one it was started for, else a terminal would lose its line with another one.
- *
- * What a session of Claude Code has beside this, and one of these does not:
- * - Addresses for its sub-agents. Theirs write with the address of the session, and see no messages.
- * - An address that goes along with /clear (moved.ts). Here the new chat is an agent of its own, and
- *   the one before has ended until somebody opens it again. So no folder gets another name, and no
- *   pointer is needed: `owner` says which process a session is in.
- * What a person writes on the message board reaches both the same way.
+ * The sessions of the client that started this process, each with its line (DEV-33728): the folders
+ * whose `owner` names our parent. `of` says whose a call is (null: nobody's; `several`: unknown;
+ * only Codex names it in _meta, and what the model writes is no proof). Codex starts one of us per
+ * chat and ends it with the chat, so each keeps the one it started for, else a
+ * terminal would lose its line with another one. Unlike Claude Code: no
+ * sub-agent addresses, and no address that moves with /clear. Never throws.
  */
 export function keepSessions(options: {
   client: OtherClient;
@@ -86,10 +70,7 @@ export function keepSessions(options: {
   /** Aborted once messages are off. */
   const off = new AbortController();
   let folders: string[] = [];
-  /**
-   * The folders of other processes, and until when each is not read again. A machine keeps those of a
-   * week, and every `onebrain mcp` looks when any session starts.
-   */
+  /** Folders of other processes and until when each is not read again (every start looks). */
   const others = new Map<string, number>();
   /** The chats left to another process, and since when. */
   const left = new Map<string, number>();
@@ -121,9 +102,8 @@ export function keepSessions(options: {
     return new Map(ours.map((one) => [one.session, one]));
   }
   /**
-   * Who a session answers to. Started by an agent of Claude Code, that agent: what ONEBRAIN_PARENT
-   * names is then the orchestrator of the agent. A sub-agent of it counts as the session it runs in,
-   * for nothing in the environment tells the two apart.
+   * Started by a Claude Code agent, that agent (ONEBRAIN_PARENT is its orchestrator); its
+   * sub-agents count as it.
    */
   function parentOf([, above, outer]: string[]): string | undefined {
     if (!outer) return above;
@@ -152,8 +132,7 @@ export function keepSessions(options: {
   }
 
   /**
-   * Whether another process keeps a session. One that had it before it went on in our client is made
-   * to let go at the second look, if it did not itself.
+   * Whether another process keeps it; one that had it before is made to let go at the second look.
    */
   function isElsewhere({ session, dir }: Found): boolean {
     const holder = heldBy(dir);

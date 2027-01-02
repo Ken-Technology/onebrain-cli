@@ -82,9 +82,8 @@ function whyNot(error: unknown, keyed: boolean): string {
 }
 
 /**
- * That device.json names a workspace this machine's key is not for, as after a mistake by hand or by a setup
- * script: the server knows the key and refuses the workspace. What is said meanwhile is said to no team, so
- * it never goes, also once the name is right: the person has to know that now. Null: it is not that.
+ * device.json names a workspace the key is not for: what is said meanwhile never goes, so say it
+ * now. Null: it is not that.
  */
 async function wrongWorkspace(io: Io, named: string): Promise<string | null> {
   try {
@@ -166,9 +165,8 @@ export function captureLines(capture: CaptureStatus): string[] {
 }
 
 /**
- * The folders of AI clients here that came after onebrain connect: what is done there is not sent.
- * None of a client the desktop app captures: the hooks step aside for it, so connect changes nothing.
- * None at all while the onebrain-capture script sends them: connect puts no capture hook in until it stops.
+ * AI client folders added after connect, which send nothing. None for desktop-captured clients or
+ * while the script sends.
  */
 function notSetUp({ home, env }: Io): string[] {
   const missing = findFolders(home, env).filter((folder) => {
@@ -207,6 +205,54 @@ function machineLines(machines: Machine[], thisOne: string | null): string[] {
   return [header, ...lines, '', `New: joined in the last 14 days. ${end}`];
 }
 
+/** What the server said when it was asked how it is. */
+type Answer =
+  | { kind: 'status'; workspace: string; server: Status }
+  /** The server took the key, in this workspace, and does not tell it how the server is. */
+  | { kind: 'may-not-read'; workspace: string }
+  | { kind: 'signed-out'; why: string }
+  | { kind: 'failed'; why: string };
+
+/** What it means that asking ended in `error`, with `workspace` when the server got that far. */
+async function noStatus(
+  io: Io,
+  key: ReturnType<typeof readDevice>,
+  workspace: string | null,
+  error: unknown,
+): Promise<Answer> {
+  if (workspace !== null && error instanceof ApiError && error.code === 'insufficient_scope') {
+    return { kind: 'may-not-read', workspace };
+  }
+  if (error instanceof SignedOut) return { kind: 'signed-out', why: error.message };
+  const isRefused =
+    key && error instanceof ApiError && error.status === 404 && isOwn(404, { error });
+  const wrong = isRefused ? await wrongWorkspace(io, key.workspace) : null;
+  return { kind: 'failed', why: oneLine(wrong ?? whyNot(error, key !== null)) };
+}
+
+/** Asks the server, with `key` when the CLI sends this machine's own. `refused`: connect may need a new link. */
+async function ask(
+  io: Io,
+  key: ReturnType<typeof readDevice>,
+): Promise<{ answer: Answer; refused: boolean }> {
+  let workspace: string | null = null;
+  try {
+    const client = await io.client({ fetch: bounded });
+    workspace = client.workspace;
+    const server = await getStatus(client.api, workspace);
+    return { answer: { kind: 'status', workspace, server }, refused: false };
+  } catch (error) {
+    // The command was called wrong, such as with another workspace's --workspace: its own exit 2.
+    if (error instanceof CliError && error.exitCode === 2) throw error;
+    const answer = await noStatus(io, key, workspace, error);
+    // Its word on the key now, or the last one the sender met.
+    const refused =
+      (error instanceof ApiError && error.status === 401 && isOwn(401, { error })) ||
+      refusalOf(io)?.own === true;
+    return { answer, refused };
+  }
+}
+
 export default {
   name: 'status',
   describe: `Show whether One Brain works here: what this machine is connected to, its last capture and what waits to be sent, what on the server needs a person, and the machines that act for you, new ones marked. Exit 0 when all is fine, 1 when something needs a person, or when the key may not read and nobody can tell.\n\n${USAGE}`,
@@ -228,46 +274,21 @@ export default {
       !io.env.ONEBRAIN_TOKEN &&
       sameServer(device.url, url);
 
-    let workspace: string | null = null;
-    let server: Status | null = null;
-    let failure: string | null = null;
-    let refused = false;
-    /** The server took the key, in this workspace, and does not tell it how the server is. */
-    let mayNotRead = false;
-    let signedOut = '';
-    try {
-      const client = await io.client({ fetch: bounded });
-      workspace = client.workspace;
-      server = await getStatus(client.api, client.workspace);
-    } catch (error) {
-      // The command was called wrong, such as with another workspace's --workspace: its own exit 2.
-      if (error instanceof CliError && error.exitCode === 2) throw error;
-      mayNotRead =
-        workspace !== null && error instanceof ApiError && error.code === 'insufficient_scope';
-      if (error instanceof SignedOut) signedOut = error.message;
-      else if (!mayNotRead) {
-        const isRefused =
-          keyed && error instanceof ApiError && error.status === 404 && isOwn(404, { error });
-        const wrong = isRefused ? await wrongWorkspace(io, device.workspace) : null;
-        failure = oneLine(wrong ?? whyNot(error, keyed));
-      }
-      // Its word on the key now, or the last one the sender met: connect may need a new link then.
-      refused =
-        (error instanceof ApiError && error.status === 401 && isOwn(401, { error })) ||
-        refusalOf(io)?.own === true;
-    }
+    const { answer, refused } = await ask(io, keyed ? device : null);
+    const server = answer.kind === 'status' ? answer.server : null;
     const missing = keyed && !capture.off && !refused ? notSetUp(io) : [];
     const name = (keyed && server?.machines.find((one) => one.id === device.agentId)?.name) || null;
     // Connected is what the server said just now, not what this machine has saved.
     const connected =
-      workspace === null || (server === null && !mayNotRead)
-        ? null
-        : { url, workspace, machine: keyed ? name : null, key: keyed };
-    const ok = connected !== null && capture.stopped === null && server?.ok === true;
+      answer.kind === 'status' || answer.kind === 'may-not-read'
+        ? { url, workspace: answer.workspace, machine: keyed ? name : null, key: keyed }
+        : null;
+    const ok = capture.stopped === null && server?.ok === true;
 
     if (json) {
-      const notConnected = failure === null ? {} : { notConnected: { url, why: failure } };
-      const notShown = mayNotRead ? { serverNotShown: NEEDS_READ } : {};
+      const notConnected =
+        answer.kind === 'failed' ? { notConnected: { url, why: answer.why } } : {};
+      const notShown = answer.kind === 'may-not-read' ? { serverNotShown: NEEDS_READ } : {};
       const captured = missing.length === 0 ? capture : { ...capture, notSetUp: missing };
       io.stdout(
         `${printedJson({ ok, connected, ...notConnected, capture: captured, server, ...notShown })}\n`,
@@ -275,15 +296,15 @@ export default {
       return ok ? 0 : 1;
     }
     const lines: string[] = [];
-    if (failure !== null) lines.push(`Not connected to ${url}: ${failure}`);
-    else if (connected === null) lines.push(signedOut);
+    if (answer.kind === 'failed') lines.push(`Not connected to ${url}: ${answer.why}`);
+    else if (answer.kind === 'signed-out') lines.push(answer.why);
     else if (keyed) {
       lines.push(
-        `Connected to ${url} as ${name ?? 'this machine'} (workspace ${connected.workspace}).`,
+        `Connected to ${url} as ${name ?? 'this machine'} (workspace ${answer.workspace}).`,
       );
     } else {
       lines.push(
-        `Signed in to ${url} (workspace ${connected.workspace}), but this machine has no key of its own.`,
+        `Signed in to ${url} (workspace ${answer.workspace}), but this machine has no key of its own.`,
       );
     }
     lines.push(...captureLines(capture));
@@ -299,7 +320,7 @@ export default {
     if (why && why.mark !== 'private') {
       lines.push(oneLine(refusal(why, 'In this folder the hooks ask One Brain nothing')));
     }
-    if (mayNotRead) lines.push(NEEDS_READ);
+    if (answer.kind === 'may-not-read') lines.push(NEEDS_READ);
     if (server?.ok) lines.push('The server: all is fine.');
     else if (server) {
       lines.push(

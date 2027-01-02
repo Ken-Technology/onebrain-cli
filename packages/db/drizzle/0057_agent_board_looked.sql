@@ -1,0 +1,1 @@
+ALTER TABLE "agent_board_visits" ADD COLUMN "looked" boolean DEFAULT true NOT NULL;

@@ -22,7 +22,7 @@ import { getClient, type Io } from '../src/client.ts';
 import recall from '../src/commands/recall.ts';
 import { saveDevice } from '../src/device.ts';
 import { clock } from '../src/hook.ts';
-import { queryOf } from '../src/recall-ask.ts';
+import { askedOf, queryOf } from '../src/recall-ask.ts';
 import { quickRecall } from '../src/recall-quick.ts';
 import { keyId, rememberKeyWorkspace } from '../src/sign-in.ts';
 import { homeVars, testIo } from './helpers.ts';
@@ -177,7 +177,7 @@ describe('the short way of recall', () => {
     expect(seen).toEqual([]);
   });
 
-  // DEV-33138, the check against a live server: with a TLS setting Node cannot use, its own connection
+  // DEV-33138, seen against a real server: with a TLS setting Node cannot use, its own connection
   // threw before anything caught it, and a typed recall ended in a stack trace.
   it('prints nothing when its own connection cannot begin', async () => {
     const { home, env } = (SIGNED_IN[0] as (typeof SIGNED_IN)[number])[1]();
@@ -233,6 +233,70 @@ describe('the short way of recall', () => {
       `${'x'.repeat(2_000)} y`,
     ]) {
       expect(queryOf(prompt)).toBe(prompt.replace(/\s+/g, ' ').trim().slice(0, 500));
+    }
+  });
+
+  it('asks a long brief with what stands under the line that names its task', () => {
+    const opening = 'You are one of several agents, and this opening is the same for all. '.repeat(
+      9,
+    );
+    const rules = '\n## House rules\n\n- Never merge.';
+    for (const [heading, task] of [
+      ['## Your task\n\n', 'When does Acme renew?'],
+      ['### The job\n', 'When does Acme renew?'],
+      ['# Task 12: ', 'Find when Acme renews.'],
+      ['Your task: ', 'find when Acme renews.'],
+      ['<request>\n', 'When does Acme renew?\n</request>\nAnswer it.'],
+    ]) {
+      const asked = askedOf(`${opening}\n\n${heading}${task}${rules}`);
+      expect(asked).toBe(task?.split('\n')[0]);
+    }
+    // No such line, one in a sentence or a bold one, or nothing of its own under it: the start.
+    for (const rest of [
+      `When does Acme renew?${rules}`,
+      `Read the task list, then say when Acme renews.${rules}`,
+      `**Goal:** one plan for all its tasks.${rules}`,
+      `## Task\n\nSee below.${rules}`,
+      `## Task${rules}`,
+    ]) {
+      const prompt = `${opening}\n\n${rest}`;
+      expect(askedOf(prompt)).toBe(queryOf(prompt));
+    }
+    // A short prompt asks as before, whatever it holds.
+    const short = 'Acme\n## Task\nWhen does it renew?';
+    expect(askedOf(short)).toBe(queryOf(short));
+  });
+
+  it('asks a question with what was pasted under it by its start, not by a line of the paste', () => {
+    const question = 'Why does the Acme import fail since the last deploy?';
+    const rows = (line: string) => `${line}\n`.repeat(30);
+    for (const paste of [
+      `export async function run(\n  request: Request,\n) {}\n${rows('  const id = nextId();')}`,
+      `request: Request,\n${rows('const id = nextId();')}`,
+      `jobs:\n  job: nightly\njob: weekly\n${rows('  runs-on: ubuntu-latest')}`,
+      `Request: GET /v1/shipments\nJob: 1234 failed\n${rows('at import.ts:12 Timeout')}`,
+      `\`\`\`md\n## Your task\nTask: send the Invoice\n\`\`\`\n${rows('Invoice 12 is open.')}`,
+      `\`\`\`\n# Task: rebuild the Index\n${rows('make index')}`,
+      `  ## Task\n${rows('Indented Rows of Acme')}`,
+    ]) {
+      const prompt = `${question}\n\n${paste}`;
+      expect(askedOf(prompt)).toBe(queryOf(prompt));
+    }
+    // A task line after a fenced block still counts.
+    const after = `${question}\n\`\`\`\n${rows('make index').repeat(2)}\`\`\`\nYour request: find the Acme renewal.`;
+    expect(askedOf(after)).toBe('find the Acme renewal.');
+  });
+
+  it('takes secrets out of a brief before it picks the task, and keeps its lines for that', async () => {
+    const { home } = (SIGNED_IN[0] as (typeof SIGNED_IN)[number])[1]();
+    const token = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
+    const opening = `Use ${token} to sign in. ${'The opening is the same for all. '.repeat(20)}`;
+    const prompt = `${opening}\n\n## Your task\n\nAsk why ${token} fails for Acme.\n## Rules\nNone.`;
+    for (const way of [quickRecall, longWay]) {
+      seen = [];
+      await way(ARGS, ioFor(home, {}, JSON.stringify({ prompt })));
+      const asked = seen.map(({ body }) => (body as { query: string }).query);
+      expect(asked).toEqual(['Ask why fails for Acme.']);
     }
   });
 
@@ -359,7 +423,7 @@ describe('the short way of recall', () => {
     }
   });
 
-  // On a busy CI machine recall said nothing: 250 ms after it began, Node dropped a connection that was
+  // On a busy machine recall said nothing: 250 ms after it began, Node dropped a connection that was
   // open for the name's second address, where nobody listens.
   it('keeps the first address of a name when the process is busy while that one opens', async () => {
     const home = newHome();

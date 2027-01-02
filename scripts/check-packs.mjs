@@ -14,8 +14,8 @@
 // such a command needs a line in STARTS. A hook as `onebrain capture on` writes it is in that home, and
 // disconnect has to take it out. So is one of messages for each client that STARTS names, without which
 // `onebrain mcp` takes none.
-// With --version, every public package must be at that version too: the release workflow passes the
-// tag without its v, so a tag that does not match the packages fails before anything is published.
+// With --version, every public package must be at that version too: a release passes its tag
+// without the v, so a tag that does not match the packages fails before anything is published.
 //
 //   node scripts/check-packs.mjs [--version <x.y.z>] [<folder to keep the tarballs in>]
 //

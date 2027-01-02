@@ -37,7 +37,7 @@ export const TAKEN_FOR: Record<string, string> = {
  *   table, and still does. It is read a second time as this one (`ALSO`).
  * - `symbols`: no letter, no digit and no mark, such as a circle for o and a bar for i. It may
  *   stand between two letters of a word, and a letter may not. A name is said without it. In the
- *   text of a message it stays as typed: decided at the re-check of pull request 1208 (DEV-38286).
+ *   text of a message it stays as typed.
  */
 export const LEFT_OUT: Record<string, string> = {
   marks: 'b03 c02 c82 d02 d82 1bea 11302 11445',

@@ -1,0 +1,57 @@
+{"question":"What is the notice period to cancel the Quillfen contract?","expected":["clients/quillfen/contract.md"],"type":"words"}
+{"question":"How many seats does Quillfen have on the Growth tier?","expected":["clients/quillfen/pricing.md"],"type":"words"}
+{"question":"Which Quillfen contact approves invoices?","expected":["clients/quillfen/contacts.md"],"type":"words"}
+{"question":"Which packing shed went first in the Quillfen rollout?","expected":["clients/quillfen/onboarding.md"],"type":"words"}
+{"question":"Where does Harrowgate Dairy data stay?","expected":["clients/harrowgate/contract.md"],"type":"words"}
+{"question":"How fast are Harrowgate priority one tickets answered?","expected":["clients/harrowgate/support.md"],"type":"words"}
+{"question":"What time do weekday deploys run from the release branch?","expected":["engineering/deploy.md"],"type":"words"}
+{"question":"How long is an on-call rotation and which pager app do we use?","expected":["engineering/on-call.md"],"type":"words"}
+{"question":"How often are Postgres backups taken and how long are they kept?","expected":["engineering/database.md"],"type":"words"}
+{"question":"What caused the September ingest gateway outage?","expected":["engineering/incident-2026-09.md"],"type":"words"}
+{"question":"How many requests per minute does the public API allow per key?","expected":["engineering/api-limits.md"],"type":"words"}
+{"question":"What discount can an account manager give without the head of sales?","expected":["sales/discount-policy.md"],"type":"words"}
+{"question":"When is the weekly pipeline review and how long does a trial last?","expected":["sales/pipeline-review.md"],"type":"words"}
+{"question":"How many days of annual leave do we get?","expected":["people/holidays.md"],"type":"words"}
+{"question":"What is the daily meal limit on expenses when travelling?","expected":["people/expenses.md"],"type":"words"}
+{"question":"When is a new starter's laptop shipped?","expected":["people/new-starters.md"],"type":"words"}
+{"question":"What is the hotel cap per night in London?","expected":["people/travel.md"],"type":"words"}
+{"question":"What is on the product roadmap for yield forecasting?","expected":["product/roadmap.md"],"type":"words"}
+{"question":"How much does the Enterprise tier cost and what does it add?","expected":["product/tiers.md"],"type":"words"}
+{"question":"What is the liability cap in the Quillfen contract?","expected":["clients/quillfen/contract.md"],"type":"words"}
+{"question":"What is the restore drill schedule for the database replica?","expected":["engineering/database.md"],"type":"words"}
+{"question":"What should a client do after a 429 status from the API?","expected":["engineering/api-limits.md"],"type":"words"}
+{"question":"How much warning must the orchard customer give before walking away from the deal?","expected":["clients/quillfen/contract.md"],"type":"meaning"}
+{"question":"What does the apple grower pay each month per user?","expected":["clients/quillfen/pricing.md"],"type":"meaning"}
+{"question":"Whom do I escalate to at the orchard customer when things go wrong?","expected":["clients/quillfen/contacts.md"],"type":"meaning"}
+{"question":"Which dairy client must keep its information inside one country?","expected":["clients/harrowgate/contract.md"],"type":"meaning"}
+{"question":"Can I ship code to production late on a Friday?","expected":["engineering/deploy.md"],"type":"meaning"}
+{"question":"Which engineer gets called at night when production breaks?","expected":["engineering/on-call.md"],"type":"meaning"}
+{"question":"How far back can we recover lost customer records?","expected":["engineering/database.md"],"type":"meaning"}
+{"question":"Why did data intake go down for most of an hour this autumn?","expected":["engineering/incident-2026-09.md"],"type":"meaning"}
+{"question":"What happens when an integration hammers our interface too quickly?","expected":["engineering/api-limits.md"],"type":"meaning"}
+{"question":"Which executive must sign off a 25 percent price cut?","expected":["sales/discount-policy.md"],"type":"meaning"}
+{"question":"What do we say when a farm thinks a spreadsheet is cheaper?","expected":["sales/objections.md","memory:s-pricing-objection"],"type":"meaning"}
+{"question":"Is the office open over the festive break?","expected":["people/holidays.md"],"type":"meaning"}
+{"question":"How much can I spend on dinner during a work trip?","expected":["people/expenses.md"],"type":"meaning"}
+{"question":"What should a newcomer expect from their first days?","expected":["people/new-starters.md"],"type":"meaning"}
+{"question":"Should I fly or take the rail for a four hour journey?","expected":["people/travel.md"],"type":"meaning"}
+{"question":"When will handheld scanners work without a connection?","expected":["product/roadmap.md"],"type":"meaning"}
+{"question":"Where should the Quillfen renewal paperwork be sent?","expected":["memory:q-renewal-owner"],"type":"words"}
+{"question":"What did we decide about a renewal offer for Quillfen?","expected":["memory:q-discount"],"type":"words"}
+{"question":"Which day does Quillfen prefer for calls?","expected":["memory:q-call-time"],"type":"words"}
+{"question":"Why does Quillfen single sign-on break?","expected":["memory:q-sso-bug"],"type":"words"}
+{"question":"Which client is buying a fifth orchard?","expected":["memory:q-expansion"],"type":"words"}
+{"question":"Is Harrowgate at risk of leaving us?","expected":["memory:h-churn-risk"],"type":"meaning"}
+{"question":"Are deploys allowed during the apple harvest?","expected":["memory:e-deploy-freeze"],"type":"words"}
+{"question":"Where do most night pages come from?","expected":["memory:e-pager-volume"],"type":"words"}
+{"question":"How to run a schema migration safely?","expected":["memory:e-migrations"],"type":"words"}
+{"question":"What did we decide about trial length for small orchards?","expected":["memory:s-trial-length"],"type":"words"}
+{"question":"Which competitor undercuts our price?","expected":["memory:s-competitor"],"type":"words"}
+{"question":"How to run the sales demo?","expected":["memory:s-demo"],"type":"words"}
+{"question":"Where is the team offsite going?","expected":["memory:p-offsite"],"type":"words"}
+{"question":"How long is parental leave?","expected":["memory:p-parental"],"type":"words"}
+{"question":"Do existing customers keep the old Starter price?","expected":["memory:pr-pricing-change"],"type":"words"}
+{"question":"How should the company name be capitalised?","expected":["memory:g-brand"],"type":"meaning"}
+{"question":"What breaks the orchard customer's login, and which person there looks after it?","expected":["clients/quillfen/contacts.md","memory:q-sso-bug"],"type":"meaning"}
+{"question":"Where is customer data hosted and backed up?","expected":["engineering/database.md","memory:e-region"],"type":"meaning"}
+{"question":"Which prospect did Quillfen refer to us?","expected":["memory:s-referral"],"type":"words"}

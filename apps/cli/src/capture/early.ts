@@ -12,14 +12,9 @@ import { isOff } from './switch.ts';
 import { liveFile, type Target } from './target.ts';
 
 /**
- * The hook that sends sessions runs at their end where `onebrain init` wrote it. So the two that print
- * something, at the start of a session and at each prompt, note where it starts (start.ts) for a sign-in that
- * has not begun here: all that is said from then on goes. The entry asks for that beside their own work.
- *
- * And a session that goes on under another sign-in is that one's from its first hook on: what it says next
- * would else go to the one before, whose sender still looks at it. So they note the session as the hook
- * that sends does (handleHook), where another sign-in noted it, or none did and there is another one here:
- * all that it says by now stays here.
+ * The session-start and prompt hooks note where a session starts (start.ts) for a sign-in that has
+ * not begun here. A session that goes on under another sign-in is that one's from its first hook:
+ * they note it as the sending hook does (handleHook), so all said until now stays here.
  */
 export async function noteEarly(
   args: string[],
@@ -45,10 +40,8 @@ export async function noteEarly(
   const sends = client.installedHook(io.home, io.env);
   if (sends === null) return;
   const isPrivate = [cwd, ...folders].some((folder) => whyPrivate(folder, io.home) !== null);
-  // A prompt does not say how its session started. Claude Code writes the file of one that it forked, or took
-  // up again in a new file, with the first prompt, as it does that of a new one: nobody can tell them apart
-  // then, so all that is in it when the sender first sees it stays here. Codex says in the file what it
-  // forked. Of Gemini CLI no such file is known, and Cursor has no hook at a prompt.
+  // Claude Code writes a forked or resumed session's file with the first prompt, as for a new one,
+  // so all in it when the sender first sees it stays here. Codex says in the file what it forked.
   const mayGoOn = goesOn || (name === 'claude-code' && args[0] === 'recall');
   const known = readSession(io.home, path);
   // A build before 0.3.0 noted the key and no connection: by the key it is another sign-in's too.
@@ -69,7 +62,7 @@ export async function noteEarly(
   if (!isTheirs && !(known?.taken && isOurs) && !isNewFork) return;
   const none = () => null;
   // A fork's sender starts now: only what its file holds when a sender first sees it counts as the other
-  // session's, and after onebrain init alone the next hook that starts one is the session's end.
+  // session's, and on a machine only `onebrain init` set up, the next hook that starts one is the session's end.
   const flags = [name, isShared(sends) ? SHARED : PRIVATE];
   await handleHook(flags, io, isNewFork ? startSender : none, none, input);
 }

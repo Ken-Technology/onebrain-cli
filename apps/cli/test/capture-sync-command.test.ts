@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redact } from '@useonebrain/sdk/redaction';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isPrivateFolder } from '../src/capture/private.ts';
+import { whyPrivate } from '../src/capture/private.ts';
 import { captureStatus, readSessions, registerSession, startOf } from '../src/capture/state.ts';
 import type { SendPart } from '../src/capture/sync.ts';
 import { senderLock, targetOf } from '../src/capture/target.ts';
@@ -230,11 +230,11 @@ describe('hooks and the sender', () => {
 
   it('names the repository of the folder, and when the transcript was last written', async () => {
     const m = machine();
-    writeFileSync(join(m.project, '.onebrain.json'), JSON.stringify({ repo: 'Ken-Backend' }));
+    writeFileSync(join(m.project, '.onebrain.json'), JSON.stringify({ repo: 'Acme-Backend' }));
     m.write('s1', said('one'));
     await m.hook('claude-code', 's1', {}, '--shared');
     await m.sync();
-    expect(m.field('repo')).toEqual(['ken-backend']);
+    expect(m.field('repo')).toEqual(['acme-backend']);
     expect(m.field('occurredAt')).toEqual([statSync(m.pathOf('s1')).mtime.toISOString()]);
     expect(m.field('folder')).toEqual([null]);
   });
@@ -402,13 +402,13 @@ describe('who may see a session', () => {
     expect(m.state('s2')?.private).toBe(false);
   });
 
-  it('isPrivateFolder: what the file says there or above, and yes in doubt', () => {
+  it('whyPrivate: what the file says there or above, and yes in doubt', () => {
     const home = mkdtempSync(join(tmpdir(), 'onebrain-private-'));
     const at = (name: string, text?: string) => {
       const dir = join(home, name, 'deep', 'er');
       mkdirSync(dir, { recursive: true });
       if (text !== undefined) mark(join(home, name), text);
-      return isPrivateFolder(dir, home);
+      return whyPrivate(dir, home) !== null;
     };
     expect(at('none')).toBe(false);
     expect(at('yes', '{"private":true}')).toBe(true);
@@ -422,12 +422,12 @@ describe('who may see a session', () => {
     expect(at('folder')).toBe(true);
     // A folder below cannot take back what one above says.
     mark(join(home, 'yes', 'deep'), '{"private":false}');
-    expect(isPrivateFolder(join(home, 'yes', 'deep'), home)).toBe(true);
+    expect(whyPrivate(join(home, 'yes', 'deep'), home) !== null).toBe(true);
     // Of one that is gone only the folders above still speak: the hook takes it for private when
     // it never saw it there.
-    expect(isPrivateFolder(join(home, 'none', 'gone'), home)).toBe(false);
-    expect(isPrivateFolder(join(home, 'yes', 'gone'), home)).toBe(true);
-    expect(isPrivateFolder(null, home)).toBe(true);
+    expect(whyPrivate(join(home, 'none', 'gone'), home) !== null).toBe(false);
+    expect(whyPrivate(join(home, 'yes', 'gone'), home) !== null).toBe(true);
+    expect(whyPrivate(null, home) !== null).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')('finds the mark through a link to the folder', () => {
@@ -435,7 +435,7 @@ describe('who may see a session', () => {
     mark(join(home, 'own'));
     mkdirSync(join(home, 'own', 'app'));
     symlinkSync(join(home, 'own', 'app'), join(home, 'link'));
-    expect(isPrivateFolder(join(home, 'link'), home)).toBe(true);
+    expect(whyPrivate(join(home, 'link'), home) !== null).toBe(true);
   });
 });
 
@@ -648,7 +648,7 @@ describe('masking', () => {
     `SMTP_PASSWORD=${PASSWORD}`,
     `db:\n  password: ${PASSWORD}\n`,
     `{"user": "app", "password": "${PASSWORD}"}`,
-    `mysql -u root -p${PASSWORD} ken`,
+    `mysql -u root -p${PASSWORD} shop`,
     `psql --password ${PASSWORD} -h db.example.test`,
     `Cookie: appSession=${HEX}`,
     `curl -s https://api.example.test/me -b 'sid=${HEX}'`,

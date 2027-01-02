@@ -1,18 +1,32 @@
 {
-  "name": "onebrain-cli",
+  "name": "onebrain",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "typecheck": "pnpm -r typecheck",
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "pnpm --filter @onebrain/api dev",
+    "dev:worker": "pnpm --filter @onebrain/worker dev",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:generate": "pnpm --filter @onebrain/db generate",
+    "db:migrate": "pnpm --filter @onebrain/db migrate",
+    "sdk:generate": "pnpm --filter @onebrain/api openapi && pnpm --filter @useonebrain/sdk generate",
+    "typecheck": "pnpm -r --no-sort --workspace-concurrency=10 --no-bail typecheck",
+    "lint": "biome check .",
+    "format": "biome check --write .",
     "test": "vitest run"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.7",
     "@types/node": "^22.18.0",
+    "jscpd": "5.5.0",
+    "knip": "6.59.0",
+    "oxlint": "1.100.0",
+    "oxlint-tsgolint": "7.1.2000",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }

@@ -1,0 +1,568 @@
+#!/usr/bin/env bash
+# Builds and renews the indexes search and recall walk on a big table (LISTS_INDEX and the two beside it in
+# packages/domain/src/search/query.ts, DEV-33138, DEV-35179): the vectors in lists, each around a centre
+# (ivfflat). First one of every vector, then, from PARTS_FROM vectors on, one of the memories' and one of the
+# files', which search walks in its place once they are there. Run it any number of times, as the database's
+# admin: of each it looks, and does nothing, builds it, or builds a new one beside the old. Before that, once,
+# four small indexes that search counts in (packages/db/sql/365-recall-stem-counts.sql,
+# 443-recall-stems-over.sql, 401-search-kept.sql).
+#
+# Nobody has to run it. A self-hosted server's `backup` service does, at its start and each day
+# (onebrain-backup), where the database's disk is mounted. Where the database is a managed Postgres,
+# the operator runs it after a deploy and on a timer: its admin is no superuser and sees neither the
+# server's memory nor its disk, so the setup names them (ONEBRAIN_DATABASE_MEMORY, ONEBRAIN_DATABASE_DISK).
+# It prints a sentence, and one more for an index of memories or files that it built or that is due. Exit 1:
+# something is missing or failed, which is all it prints then, and search goes on as before.
+#
+#   onebrain-search-index        builds or renews what is due, takes away what nothing walks any more, and
+#                                loads what it built into Postgres's memory
+#   onebrain-search-index load   only loads what is there, at any hour, and never ends with an error
+#
+# When: from FROM vectors on, where the graph (46-vector-index.sql) at its highest setting finds the
+# nearest memory for fewer than 95% of the prompts, and again when the vectors have doubled since,
+# or most are another model's. That of memories or files from PARTS_FROM vectors in all on, under which the
+# one index is as quick, and again also when it would get a quarter more lists than it has. The centres are
+# learned from the rows there are, so no migration can make an index. README.md, "The nearest memory at size"
+# and "The memories alone", has the measurements behind every number here.
+#
+# Once both are there, search walks them alone, and the one of every vector is taken away: when they hold
+# the model most of their vectors are, from PARTS_FROM vectors on, and once a search has walked the
+# memories' and none has walked the one of everything for a day (ONEBRAIN_DROP_AFTER). That day is for a
+# version of One Brain that walks the one alone, as one a deploy rolls back to may (deploy/cloud/README.md,
+# "The search index"). With the switch at `whole` it is the other way round: it builds the one of everything
+# first, and takes away those of memories and of files once that one is there.
+#
+# A build is gentle while search has another index to walk: it takes two cores, not three, and starts from
+# 05:00 to 07:00 UTC alone, after the nightly work. The first index, and one for another model, start at once:
+# until they are there search finds less.
+#
+# The session lock ends a second run at once. A migration that needs the table cancels the build
+# (packages/db/src/migrate.ts): the run says so and ends without an error, and the next one starts over.
+# A build that fails or is cancelled takes away what it made.
+set -uo pipefail
+
+FROM=${ONEBRAIN_INDEX_FROM:-20000}
+PARTS_FROM=${ONEBRAIN_PARTS_FROM:-2000000}
+# How long no search may have walked the index of everything before it is taken away.
+DROP_AFTER=${ONEBRAIN_DROP_AFTER:-1 day}
+# The tests put files of their own here.
+CGROUP=${ONEBRAIN_CGROUP:-/sys/fs/cgroup}
+MEMINFO=${ONEBRAIN_MEMINFO:-/proc/meminfo}
+# What the database's server has, such as 16GB and 256GB, where it cannot be seen from here.
+MEMORY=${ONEBRAIN_DATABASE_MEMORY:-}
+DISK=${ONEBRAIN_DATABASE_DISK:-}
+# `off` builds nothing, as `alter database onebrain set onebrain.search_index = 'off'` does, which only
+# a superuser may. `whole`, in either place, builds the index of everything alone and none for memories or files.
+SWITCH=${ONEBRAIN_SEARCH_INDEX:-}
+# Any value renews at whatever hour it is, for a person who cannot wait.
+night=${ONEBRAIN_INDEX_NOW:+on}
+case $(date -u +%H) in 05 | 06) night=on ;; esac
+# psql's own variables, never an address from DATABASE_URL, which may hold the admin's password:
+# everybody on the host can read a command line.
+export PGUSER=${PGUSER:-postgres} PGDATABASE=${PGDATABASE:-onebrain}
+
+# What is held in Postgres's own memory, the most needed first: each one that fits, together with those
+# before it, with a quarter of shared_buffers to spare.
+LOADED=(chunk_embeddings_memory_lists_idx chunk_embeddings_file_lists_idx chunk_embeddings_embedding_lists_idx)
+
+# A walk then copies no page from the system's cache, and takes 43 ms where it took 74 (README.md, "The
+# nearest memory at size"). An index scan does not keep what it reads there, so it is loaded when it is new,
+# after a backup and after a restart, and only then: a load also pushes out what other searches read, which
+# costs more than it brings while most of the index is still there (deploy/cloud/README.md, "Held in memory").
+# It is not worth a failure: without the extension, or with less memory, search reads as it did. It prints
+# one sentence, or Postgres's error.
+# One round does not keep it there: when the memory is full of busier pages, the pages it loads take
+# each other's place, and only the next round finds the busier ones worn down (after one load a
+# server held 20% of it, after two more 99%). So it goes round until a round finds 99% of
+# the pages in memory, five times at most, and says "in memory" only then.
+# A gigabyte a transaction, so that no lock is held for long, and none beside a pg_dump: a load that finds
+# one stops, and the one after the backup does it. Its lock is not the build's, which a migration cancels.
+load_indexes() {
+  psql -XAtq -v ON_ERROR_STOP=1 -v indexes="${LOADED[*]}" -f - 2>&1 <<'SQL' || true
+\o /dev/null
+set client_min_messages = warning;
+set statement_timeout = 0;
+select not pg_try_advisory_lock(33138002) as busy \gset
+\if :busy
+\echo Another run is loading the search index. This one has nothing to do.
+\quit
+\endif
+select coalesce(string_agg(name, ' ' order by n), '') as fitting, count(*) = 0 as none
+  from (select name, n, sum(pg_relation_size(indexrelid)) over (order by n) as size
+          from string_to_table(:'indexes', ' ') with ordinality as l(name, n)
+          join pg_index on indexrelid = to_regclass('public.' || name) and indisvalid) i
+ where 4 * size <= 3 * pg_size_bytes(current_setting('shared_buffers')) \gset
+\if :none
+\echo The search index is not loaded: it is not there, or shared_buffers cannot hold it with a quarter to spare.
+\quit
+\endif
+create extension if not exists pg_prewarm;
+-- It asks for the right to read the index, which is its owner's.
+select format('set role %s', relowner::regrole)
+  from pg_class where oid = 'public.chunk_embeddings'::regclass \gexec
+select set_config('onebrain.load', :'fitting', false);
+\set SHOW_CONTEXT never
+do $$
+declare
+  part record;
+  hits bigint;
+  found bigint;
+  total bigint;
+begin
+  for round in 1..5 loop
+    found := 0;
+    total := 0;
+    for part in
+      select 'public.' || name as index, first, least(first + 131072, pages) as next
+        from string_to_table(current_setting('onebrain.load'), ' ') with ordinality as l(name, n),
+             lateral (select pg_relation_size(to_regclass('public.' || name)) / 8192) as p(pages),
+             lateral generate_series(0, pages - 1, 131072) as first
+       order by n, first
+    loop
+      commit;
+      if exists (select from pg_stat_activity where application_name = 'pg_dump') then
+        perform set_config('onebrain.load', 'A backup is running, so the search index is loaded after it.', false);
+        return;
+      end if;
+      -- What this session itself found in memory: nobody else's reads are in it.
+      hits := pg_stat_get_xact_blocks_hit(part.index::regclass);
+      perform pg_prewarm(part.index::regclass, 'buffer', 'main', part.first, part.next - 1);
+      found := found + pg_stat_get_xact_blocks_hit(part.index::regclass) - hits;
+      total := total + part.next - part.first;
+    end loop;
+    exit when found > 0.99 * total;
+  end loop;
+  perform set_config('onebrain.load', case when found > 0.99 * total then 'The search index is in memory.'
+    else format('The search index is not all in memory: the last of 5 loads found %s%% of it there.',
+                100 * found / total) end, false);
+end $$;
+select current_setting('onebrain.load') as said \gset
+\echo :said
+SQL
+}
+if [[ ${1-} == load ]]; then
+  load_indexes
+  # backup.sh on a cloud VM sources this file.
+  return 0 2>/dev/null || exit 0
+fi
+
+# One index: its name without the end, what a sentence calls it, which vectors it holds, and how it orders
+# them (inLists in query.ts). The sentence goes to `said`, with a ! before it when something is missing.
+look() {
+if ! said=$(
+  psql -XAtq -v ON_ERROR_STOP=1 -v from="$FROM" -v cgroup="$CGROUP" -v meminfo="$MEMINFO" \
+    -v server_memory="$MEMORY" -v server_disk="$DISK" -v switch="$SWITCH" \
+    -v night="${night:-off}" -v index="$1_idx" -v new="$1_new" -v old="$1_old" -v of="$2" \
+    -v held="$3" -v ops="$4" -v part="$5" -v parts_from="$PARTS_FROM" -f - <<'SQL'
+set client_min_messages = warning;
+set statement_timeout = 0;
+set lock_timeout = 0;
+-- A build ends when its psql does, as when the `backup` service stops, and a connection that is quiet
+-- for the minutes a build takes is not taken for a dead one on its way. A managed Postgres may keep the
+-- first setting for itself: where a server refuses one, the build goes on without it.
+\set ON_ERROR_STOP off
+set client_connection_check_interval = '10s';
+set tcp_keepalives_idle = 60;
+\set ON_ERROR_STOP on
+
+select 'off' in (current_setting('onebrain.search_index', true), :'switch') is true
+       or :'part' and 'whole' in (current_setting('onebrain.search_index', true), :'switch') is true as off,
+       'whole' in (current_setting('onebrain.search_index', true), :'switch') is true as whole \gset
+\if :off
+\echo The search index:of is switched off.
+\quit
+\endif
+select to_regclass('public.chunk_embeddings') is null as no_table \gset
+\if :no_table
+\echo The search index is not needed yet: the database has no tables.
+\quit
+\endif
+-- A superuser, or a cloud's admin, who has the role that owns the tables. Reading the machine's files
+-- takes both: the function, and the role that lets it leave the data directory.
+select pg_has_role(current_user, relowner, 'member') as admin, relowner::regrole as owner,
+       has_function_privilege('pg_read_file(text,boolean)', 'execute')
+       and pg_has_role(current_user, 'pg_read_server_files', 'usage') as sees
+  from pg_class where oid = 'public.chunk_embeddings'::regclass \gset
+\if :admin
+\else
+\echo !The search index can only be built by the admin of the database.
+\quit
+\endif
+select not pg_try_advisory_lock(33138001)
+       or exists (select 1 from pg_stat_progress_create_index
+                   where datname = current_database()
+                     and relid = 'public.chunk_embeddings'::regclass) as busy \gset
+\if :busy
+\echo Another run is building the search index. This one has nothing to do.
+\quit
+\endif
+
+-- What a build may take. Where Postgres may read its machine's files, that is what it has left: its
+-- container's limit less what is in use (its shared buffers count whole, and the files it caches not
+-- at all) and a tenth, and never more than the machine has left. In a container whose own limit is
+-- `max`, the size the setup names stands in for it (MEMORY).
+\if :sees
+with raw as (
+  select replace(pg_read_file(:'cgroup' || '/memory.max', true), 'max',
+                 coalesce(pg_size_bytes(nullif(:'server_memory', ''))::text, 'max')) as most,
+         pg_read_file(:'cgroup' || '/memory.current', true) as used,
+         pg_read_file(:'cgroup' || '/memory.stat', true) as stat,
+         pg_read_file(:'meminfo', true) as machine
+)
+select greatest(least(
+         substring(machine from 'MemAvailable:\s+(\d+)')::numeric * 1024,
+         case when most ~ '^\d' then
+           trim(E'\n' from most)::numeric * 0.9 - trim(E'\n' from used)::numeric
+           + substring(stat from '(?n)^file (\d+)')::numeric
+           - greatest(substring(stat from '(?n)^shmem (\d+)')::numeric,
+                      pg_size_bytes(current_setting('shared_buffers')))
+         when most is null then 0 end), 0) as memory
+  from raw \gset
+show data_directory \gset
+\set free `df --output=avail -B1 :'data_directory' | tail -n 1`
+-- A cloud's service shows neither, and restarts a server that runs out of memory. So a build takes an
+-- eighth of it at most, which is half of what the shared buffers have. The memory is what the setup
+-- names, or what the server's own settings say, by the smaller of the two: the clouds set the shared
+-- buffers to a quarter of it, and effective_cache_size is usually three quarters. The disk is
+-- looked at only where the setup names it: a managed disk may grow by itself.
+\else
+select coalesce(pg_size_bytes(nullif(:'server_memory', '')),
+                least(4 * pg_size_bytes(current_setting('shared_buffers')),
+                      pg_size_bytes(current_setting('effective_cache_size')) * 4 / 3)) / 8 as memory,
+       coalesce(pg_size_bytes(nullif(:'server_disk', ''))
+                - (select sum(pg_database_size(oid)) from pg_database
+                    where has_database_privilege(oid, 'connect')), 'infinity') as free \gset
+\endif
+-- From here on as the tables' owner, whom row-level security hides no vector.
+set role :owner;
+
+-- What a run that was cut off left: a build under its own name, an index already replaced, and
+-- under the index's name one that is not valid, which no search reads.
+select format('drop index concurrently public.%I', c.relname)
+  from pg_index i join pg_class c on c.oid = i.indexrelid
+ where i.indrelid = 'public.chunk_embeddings'::regclass
+   and (c.relname in (:'new', :'old') or (c.relname = :'index' and not i.indisvalid)) \gexec
+
+select count(*) filter (where :held) as vectors,
+       count(*) < case when :'part' then :'parts_from'::bigint else :from end as few,
+       coalesce(mode() within group (order by model_id) filter (where :held), '') as model,
+       to_char(count(*) filter (where :held), 'FM999,999,999,999') as many
+  from public.chunk_embeddings where embedding is not null \gset
+
+-- Four small indexes the migrate step may not build on a big table; search does without each until it
+-- is valid. The words of one chunk in sixteen, by its random id, where recall counts a prompt's common
+-- words (365-recall-stem-counts.sql), those of one in 256 and the memories that are not live, for the same
+-- (443-recall-stems-over.sql), and the memories of a kind by time, which tell how few "how do I
+-- ... last month" keeps (401-search-kept.sql). At 2 million memories 10 s and 22 MB, 1 s
+-- and 3 MB, 3 s and 3 MB, 6 s and 111 MB. The one of 256 keeps no list of new rows: every recall reads it first.
+-- One that is there and not valid is what a run that was cut off left.
+\set small '(values (''chunks_search_sample_idx'', ''chunks using gin (search) where id < ''''10000000-0000-0000-0000-000000000000''''''), (''chunks_search_fine_idx'', ''chunks using gin (search) with (fastupdate = off) where id < ''''01000000-0000-0000-0000-000000000000''''''), (''memories_not_live_idx'', ''memories (id) where status not in (''''unreviewed'''', ''''accepted'''') or valid_to is not null''), (''memories_kind_valid_from_idx'', ''memories (workspace_id, kind, valid_from)'')) s(name, def) left join pg_index i on i.indexrelid = to_regclass(''public.'' || s.name)'
+select format('drop index concurrently public.%I', name) from :small where not i.indisvalid \gexec
+select :vectors >= :from and bool_or(i.indexrelid is null) as no_small,
+       :'free' < :vectors * 128.0 + 5e9 as no_disk,
+       to_char((:vectors * 128.0 + 5e9) / 1e9, 'FM99990.0') as needs_disk,
+       to_char(:'free' / 1e9, 'FM99990.0') as has_disk,
+       coalesce(min(build) filter (where name = 'chunks_search_sample_idx'), 'select where false') as build_words,
+       coalesce(min(build) filter (where name = 'chunks_search_fine_idx'), 'select where false') as build_fine,
+       coalesce(min(build) filter (where name = 'memories_not_live_idx'), 'select where false') as build_ended,
+       coalesce(min(build) filter (where name = 'memories_kind_valid_from_idx'), 'select where false') as build_kinds
+  from :small cross join lateral (
+    select case when i.indexrelid is null
+                then format('create index concurrently %I on public.%s', name, def) end) b(build) \gset
+\set also
+\if :part
+\set no_small off
+\endif
+\if :no_small
+\if :no_disk
+\echo !The search index needs :needs_disk GB of free disk for :many vectors, and the database has :has_disk GB.
+\quit
+\endif
+\set ON_ERROR_STOP off
+:build_words;
+:build_fine;
+:build_ended;
+:build_kinds;
+\set ON_ERROR_STOP on
+select bool_or(i.indisvalid is not true) as failed,
+       bool_or(i.indisvalid is not true) and :'LAST_ERROR_SQLSTATE' = '57014' as cancelled from :small \gset
+\if :cancelled
+select format('drop index concurrently public.%I', name) from :small where not i.indisvalid \gexec
+\echo The build of the search index was cancelled, as a deploy does that needs its table. The next run tries again.
+\quit
+\elif :failed
+\echo !
+\quit
+\endif
+\set also ', and the small indexes beside it are built'
+\endif
+
+-- What a build takes is what pgvector asks for: 50 rows for each list, 2 vectors and 4 KB of sums,
+-- and 4 bytes for each pair of a row or a list and a list. 32 MB more is for the rest of the session.
+-- The lists of all vectors are one for each 100 of them, up to 3,000: on a test table of 2 million more of
+-- them found no more, and the time to learn the centres, on one core, grows with their square. From 9 million
+-- on they are the square root of the count, as pgvector recommends. Those of memories or of files go up to
+-- 4,300 so, and on with one for each 300 vectors, as far as the memory allows: so a walk compares as many at
+-- any size (README.md, "The memories alone"). With less memory they are fewer, one for each 300 vectors at
+-- least and never fewer than half of the most of 3,000: as good, and slower to read.
+with wanted as (
+  select :memory as memory,
+         ceil(least(:vectors / 300.0, greatest(1500, sqrt(:vectors::numeric) / 2))) as least,
+         ceil(least(:vectors / 100.0, case when :'part' then greatest(4300, :vectors / 300.0)
+                                            else greatest(3000, sqrt(:vectors::numeric)) end)) as most,
+         floor((sqrt(111500.0 ^ 2 + 4 * 204 * greatest(:memory - 32e6, 0)) - 111500) / (2 * 204)) as fit
+)
+select fit < least as no_memory, least(most, fit, 32768)::int as lists,
+       ceil((204 * least(most, fit) ^ 2 + 111500 * least(most, fit) + 32e6) / 1024)::bigint as work_mem,
+       to_char((204 * least ^ 2 + 111500 * least + 32e6) / 1e9, 'FM99990.0') as needs_memory,
+       to_char(memory / 1e9, 'FM99990.0') as has_memory
+  from wanted \gset
+
+-- The note the last build left on the index. One without a note was not built here: build it anew.
+-- `walked`: search has lists to walk while this one is built. `idle`: nothing walks the index of everything,
+-- as both parts have their own. It is built and renewed no more, and retire takes it away. `beside`: search
+-- walks the parts while the one of everything is built for the switch `whole`, which does not wait for the night.
+select note is not null as there,
+       coalesce(substring(note from '^Built for (\d+) vectors')::bigint, 0) as built,
+       coalesce(substring(note from ', most of (.*)$'), '') as built_model,
+       coalesce((select substring(array_to_string(reloptions, ',') from 'lists=(\d+)')::int
+                   from pg_class where oid = to_regclass('public.' || :'index')), 0) as has_lists,
+       note is not null or valid @> '{chunk_embeddings_embedding_lists_idx}' as walked,
+       not :'part' and valid @> '{chunk_embeddings_memory_lists_idx,chunk_embeddings_file_lists_idx}' as beside,
+       not :'part' and not :'whole' and valid @> '{chunk_embeddings_memory_lists_idx,chunk_embeddings_file_lists_idx}' as idle
+  from (select (select coalesce(obj_description(i.indexrelid, 'pg_class'), '') from pg_index i
+                 where i.indexrelid = to_regclass('public.' || :'index')) as note,
+               array(select c.relname::text from pg_index i join pg_class c on c.oid = i.indexrelid
+                      where i.indrelid = 'public.chunk_embeddings'::regclass and i.indisvalid) as valid) n \gset
+-- Without a vector there is no centre to learn: an emptied table keeps the index it has, or none. A part is
+-- due sooner than when its vectors have doubled: as soon as it would get a quarter more lists than it has, so
+-- a walk grows by a quarter at most. Where memory allows no more lists a new build would not shorten it.
+select :vectors = 0 or :'idle'
+       or case when :'there' then :vectors < 2 * :built and :'model' = :'built_model'
+                                  and not (:'part' and :lists >= 1.25 * :has_lists)
+               else :'few' end as fine \gset
+\if :fine
+\if :there
+\echo The search index:of is up to date:also.
+\elif :idle
+\echo The search index is not needed: memories and files have their own.
+\else
+\echo The search index:of is not needed yet: :many vectors.
+\endif
+\quit
+\endif
+\if :no_memory
+\echo !The search index:of needs :needs_memory GB of memory for :many vectors, and a build may take :has_memory GB here.
+\quit
+\endif
+
+-- 8 KB a vector: about 2.7 for the index, as much of write-ahead log, and 2.3 while it sorts them.
+-- 5 GB stay free for Postgres, as the API and the backup keep them (ORIGINALS_MIN_FREE_BYTES).
+select :'free' < :vectors * 8192.0 + 5e9 as no_disk,
+       to_char((:vectors * 8192.0 + 5e9) / 1e9, 'FM99990.0') as needs_disk,
+       to_char(:'free' / 1e9, 'FM99990.0') as has_disk \gset
+\if :no_disk
+\echo !The search index:of needs :needs_disk GB of free disk for :many vectors, and the database has :has_disk GB.
+\quit
+\endif
+
+-- Longer lists cost a search time, not hits, so that can wait for the night, and so can the first index of a
+-- part while search walks the one of everything. What is missing is said above at any hour.
+select :'walked' and (not :'there' or :'model' = :'built_model') and not :'night' as wait,
+       case when :'there' then 'renewed' else 'built' end as todo \gset
+\if :wait
+\echo The search index:of is due to be :todo: :many vectors. That waits for the next run from 05:00 to 07:00 UTC.
+\quit
+\endif
+-- Search walks the old one, or the parts, meanwhile, and needs the other cores. One worker beside the session in place
+-- of Postgres's two makes the build a third longer. Without any it would take over twice as long: putting
+-- each vector in its list is most of the work, and all that the workers share (README.md, "The nearest
+-- memory at size").
+select :'walked' or :'beside' as gentle \gset
+\if :gentle
+select set_config('max_parallel_maintenance_workers',
+                  least(1, current_setting('max_parallel_maintenance_workers')::int)::text, false) \g /dev/null
+\endif
+
+\set where
+\if :part
+\set where ' where ' :held
+\endif
+-- Reads and writes go on all the while. The names change in one short transaction that waits for no
+-- reader, so there is always a whole index under the name search looks for.
+select set_config('maintenance_work_mem', :work_mem || 'kB', false) \g /dev/null
+\set ON_ERROR_STOP off
+create index concurrently :"new" on public.chunk_embeddings
+  using ivfflat ((l2_normalize(embedding)::halfvec(1024)) :ops) with (lists = :lists):where;
+select :'ERROR' as failed, :'SQLSTATE' = '57014' as cancelled \gset
+-- Somebody cancelled it, as a migration does that needs the table: no error, so it alerts nobody. After
+-- any other failure a `!` alone leaves the rest to the shell below.
+\if :cancelled
+drop index concurrently if exists public.:"new";
+\echo The build of the search index was cancelled, as a deploy does that needs its table. The next run tries again.
+\quit
+\elif :failed
+\echo !
+\quit
+\endif
+\set ON_ERROR_STOP on
+select format('Built for %s vectors, most of %s', :vectors, :'model') as note \gset
+begin;
+comment on index public.:"new" is :'note';
+alter index if exists public.:"index" rename to :"old";
+alter index public.:"new" rename to :"index";
+commit;
+drop index concurrently if exists public.:"old";
+\echo The search index:of is built: :many vectors in :lists lists.
+SQL
+) || [[ $said == '!' ]]; then
+  said="!The search index$2 could not be built. The lines above this one in the log say why."
+  # What it made goes at once: after a full disk that is the space that is missing. These two are a
+  # build and an index already replaced, never the one search reads, and never another table's of that name.
+  # The lock comes free once the failed session has ended, and no other run builds while it is held. The
+  # log keeps the first error alone: when this fails too, as while Postgres is down, the next run does it.
+  psql -Xq -v ON_ERROR_STOP=1 -v new="$1_new" -v old="$1_old" -f - >/dev/null 2>&1 <<'SQL' || true
+set lock_timeout = '30s';
+select pg_advisory_lock(33138001);
+set lock_timeout = 0;
+select format('set role %s', relowner::regrole)
+  from pg_class where oid = 'public.chunk_embeddings'::regclass \gexec
+select format('drop index concurrently public.%I', c.relname)
+  from pg_index i join pg_class c on c.oid = i.indexrelid
+ where i.indrelid = 'public.chunk_embeddings'::regclass and c.relname in (:'new', :'old') \gexec
+select format('drop index concurrently %s', indexrelid::regclass) from pg_index
+ where indexrelid in (to_regclass('public.chunks_search_sample_idx'), to_regclass('public.chunks_search_fine_idx'),
+                      to_regclass('public.memories_not_live_idx'), to_regclass('public.memories_kind_valid_from_idx'))
+   and not indisvalid \gexec
+SQL
+fi
+}
+
+# Takes away what no search walks any more (the top of this file): the index of everything once those of
+# memories and of files are there, or with the switch at `whole` those two once the one of everything is. It
+# prints one sentence, `in use` in it when another try may get through, or nothing when there is nothing to do.
+retire() {
+  psql -XAtq -v ON_ERROR_STOP=1 -v switch="$SWITCH" -v parts_from="$PARTS_FROM" -v after="$DROP_AFTER" -f - <<'SQL'
+set client_min_messages = warning;
+set statement_timeout = 0;
+select 'off' in (current_setting('onebrain.search_index', true), :'switch') is true
+       or to_regclass('public.chunk_embeddings') is null as off,
+       'whole' in (current_setting('onebrain.search_index', true), :'switch') is true as whole \gset
+\if :off
+\quit
+\endif
+select case when :'whole' then '{chunk_embeddings_memory_lists_idx,chunk_embeddings_file_lists_idx}'
+            else '{chunk_embeddings_embedding_lists_idx}' end as gone,
+       case when :'whole' then '{chunk_embeddings_embedding_lists_idx}'
+            else '{chunk_embeddings_memory_lists_idx,chunk_embeddings_file_lists_idx}' end as stay,
+       case when :'whole' then 'The search indexes of memories and of files'
+            else 'The search index of everything' end as what,
+       case when :'whole' then 'search walks the one of everything'
+            else 'memories and files have their own' end as why \gset
+select count(*) = 0 as none from unnest(:'gone'::text[]) n where to_regclass('public.' || n) is not null \gset
+\if :none
+\quit
+\endif
+-- The builds' lock: nothing is built while an index goes, and nothing goes while one is built.
+select not pg_try_advisory_lock(33138001)
+       or exists (select 1 from pg_stat_progress_create_index
+                   where datname = current_database()
+                     and relid = 'public.chunk_embeddings'::regclass) as busy \gset
+\if :busy
+\quit
+\endif
+select format('set role %s', relowner::regrole)
+  from pg_class where oid = 'public.chunk_embeddings'::regclass \gexec
+-- Each that stays is valid and was built for the model most of its vectors are now.
+select bool_and(i.indisvalid is true and coalesce(
+         substring(obj_description(i.indexrelid, 'pg_class') from ', most of (.*)$')
+         = (select mode() within group (order by e.model_id) from public.chunk_embeddings e
+             where e.embedding is not null
+               and case s.name when 'chunk_embeddings_memory_lists_idx' then e.file_chunk is not true
+                               when 'chunk_embeddings_file_lists_idx' then e.file_chunk is true
+                               else true end), false)) as ready
+  from unnest(:'stay'::text[]) s(name)
+  left join pg_index i on i.indexrelid = to_regclass('public.' || s.name) \gset
+\if :ready
+\else
+\quit
+\endif
+\if :whole
+\else
+select count(*) < :'parts_from'::bigint as few from public.chunk_embeddings where embedding is not null \gset
+\if :few
+\quit
+\endif
+-- A search has walked the memories', so a version that knows them runs, and none has walked the one of
+-- everything for so long. A statistics reset forgets both, and then the memories' is waited for again.
+select (select s.last_idx_scan from pg_stat_all_indexes s
+         where s.indexrelid = to_regclass('public.chunk_embeddings_memory_lists_idx')) is not null
+       and coalesce((select s.last_idx_scan from pg_stat_all_indexes s
+                      where s.indexrelid = to_regclass('public.chunk_embeddings_embedding_lists_idx'))
+                    <= now() - :'after'::interval, true) as quiet \gset
+\if :quiet
+\else
+select format('%s is still there, until no search has walked it for %s.', :'what', :'after');
+\quit
+\endif
+\endif
+-- `concurrently` waits for every transaction that has touched the table, and holds up no read or write.
+-- A wait that runs out leaves an index that no search walks (not valid), which the next try takes away.
+set lock_timeout = '2s';
+-- One statement each, so that what failed is known (\gexec would report its own success).
+select (:'gone'::text[])[1] as one, coalesce((:'gone'::text[])[2], 'no_second_index') as other \gset
+\set ON_ERROR_STOP off
+drop index concurrently if exists public.:"one";
+drop index concurrently if exists public.:"other";
+select :'LAST_ERROR_SQLSTATE' = '57014' as cancelled, :'LAST_ERROR_SQLSTATE' = '55P03' as locked,
+       count(*) = 0 as taken from unnest(:'gone'::text[]) n where to_regclass('public.' || n) is not null \gset
+\if :taken
+select format('%s: taken away, as %s.', :'what', :'why');
+\elif :cancelled
+\echo :what': not taken away, as a deploy needs the table. The next run tries again.'
+\elif :locked
+\echo :what': not taken away, as the table was in use. The next run tries again.'
+\else
+select format('!%s: could not be taken away. The lines above this one in the log say why.', :'what');
+\endif
+SQL
+}
+
+# The index of everything first: search walks it until the parts have their own, and so does the version
+# before those. They stop where it does: no table, not the admin, switched off, another run, a cancel.
+says=()
+look chunk_embeddings_embedding_lists '' true halfvec_ip_ops off
+says+=("$said")
+if [[ $said == ?(!)'The search index '@('is up to date'|'is built'|'is due'|'is not needed:'|needs)* ]]; then
+  look chunk_embeddings_memory_lists ' of memories' 'file_chunk is not true' halfvec_cosine_ops on
+  [[ $said == *cancelled* || $said == Another* ]] && rest= || rest=on
+  says+=("$said")
+  if [[ $rest ]]; then
+    look chunk_embeddings_file_lists ' of files' 'file_chunk is true' halfvec_cosine_ops on
+    says+=("$said")
+  fi
+fi
+# After the builds: what this run made may be what lets another go. Where the parts were looked at, so not
+# beside a run that builds, nor after a build a deploy cancelled. A few tries, as the table may be in use.
+if ((${#says[@]} > 1)) && [[ "${says[*]}" != *@(cancelled|'Another run')* ]]; then
+  for try in 1 2 3 4 5; do
+    took=$(retire) || took='!The search index of everything, or those of memories and of files, could not be taken away. The lines above this one in the log say why.'
+    [[ $took == *'was in use'* ]] || break
+    ((try == 5)) || sleep 2
+  done
+  # One sentence of the index of everything says what became of it.
+  [[ $took == 'The search index of everything'* && ${says[0]} == 'The search index is '@('up to date'|'not needed')* ]] && unset 'says[0]'
+  if [[ $took ]]; then says+=("$took"); fi
+fi
+# Only what this run built. One that is up to date stays as it is: each deploy comes by here.
+if [[ "${says[*]}" == *'The search index'?( of memories| of files)' is built'* ]]; then load_indexes >/dev/null; fi
+# What is missing alone, when something is: the status shows that, and holds 300 characters, two sentences. Else
+# what each index says, but for a part that has nothing to say. (backup.sh on a cloud's VM sources this file, and
+# `lacks` is a name of its own.)
+missing=() others=()
+for said in "${says[@]}"; do
+  if [[ $said == !* ]]; then missing+=("${said#!}"); fi
+  if [[ $said != 'The search index of '*' is '@('up to date'|'not needed'|'switched off')* ]]; then others+=("$said"); fi
+done
+if ((${#missing[@]})); then echo "${missing[*]:0:2}"; else echo "${others[*]}"; fi
+((${#missing[@]} == 0))

@@ -13,19 +13,15 @@ import { goOnAs, keepOlder, rename } from './connection.ts';
 import { connectionOfKey, targetOf } from './target.ts';
 
 /**
- * Whose a sign-in is, and which workspace of theirs it goes to. A connection (connection.ts) has its name by
- * both, so this machine notes them as soon as it can ask the server: a key file that a setup script put here
- * names no person, and a login of an older version neither person nor workspace.
+ * Whose sign-in and which workspace: a connection is named by both, noted as soon as the server can
+ * be asked.
  */
 
 /** How long the server may take to say it, once. */
 const ASK_MS = 10_000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * What GET /v1/me says. False: that it does not take this sign-in. Null: there was no clear answer, also when
- * it was asked again.
- */
+/** GET /v1/me. False: sign-in not taken. Null: no clear answer, asked twice. */
 export async function askWho(
   client: (options: Parameters<Io['client']>[0]) => Promise<Pick<CliClient, 'api'>>,
   tries: number,
@@ -62,10 +58,7 @@ export function noteLogin(
   writeConfig(home, { person: me.principal.id, workspace: slug });
 }
 
-/**
- * The login that is saved here, as hooks go by it: without the key or token the environment may hold, or a
- * workspace that one command names. `url`: when it names no server.
- */
+/** The saved login as hooks use it, without environment key or one-command workspace. */
 export function savedLogin(io: Io, url?: string): Io {
   const { home } = io;
   const env = {
@@ -77,10 +70,7 @@ export function savedLogin(io: Io, url?: string): Io {
   return { ...io, env, workspace: null, client: (given) => getClient({ ...given, env, home }) };
 }
 
-/**
- * Makes sure that this machine knows whose its sign-in is. False: there was no answer, and what it says may
- * still change. A hook does not ask, as it never waits for the network: what runs before and after it does.
- */
+/** Makes sure this machine knows whose its sign-in is. A hook never asks (it never waits). */
 export async function settle(io: Io, tries = 1): Promise<boolean> {
   const { home, env } = io;
   const was = targetOf(io);

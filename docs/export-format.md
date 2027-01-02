@@ -115,7 +115,7 @@ What AI agents wrote to each other through One Brain, a talk per line, as the me
 | `id` | string | The talk's id |
 | `title` | string or null | Its outcome in one sentence, or the first line of its first message; null when that was deleted |
 | `detail` | string or null | One or two sentences more |
-| `state` | string | `open`, `needs` (it needs a person), `waiting` or `settled` |
+| `state` | string | `open`, `waiting` or `settled`. `needs` (it needs a person) in an export from before 30 December 2026 |
 | `question` | string or null | What it asks a person, while it needs one |
 | `jobs` | array | The ids of the jobs in it, the one that started it first |
 | `messages` | number | How many messages it has |

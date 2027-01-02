@@ -1,0 +1,32 @@
+# Postgres 17 with pgvector and pgBackRest, for `onebrain server up`, which pulls it as
+# ghcr.io/ken-technology/onebrain-server-postgres:<version>.
+#
+# The base is the image deploy/compose.yml runs, by the same digest: move both together
+# (apps/api/test/selfhost-image.test.ts). Nothing is configured here and nothing is secret: the
+# server's own files are mounted into /etc/pgbackrest. The `backup` service runs this image too, with
+# /usr/local/bin/onebrain-backup as its command, which runs onebrain-search-index beside it.
+FROM pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+
+LABEL org.opencontainers.image.source=https://github.com/Ken-Technology/onebrain-app
+
+# The base image already has the PostgreSQL project's apt repository. It keeps only the newest few
+# pgBackRest versions, so an exact pin would stop building within months. The check is for a build
+# that cannot reach it: apt would then take Debian's own 2.45 and say nothing.
+# ca-certificates: the base image has none, and pgBackRest refuses an S3 endpoint it cannot check.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates pgbackrest \
+  && rm -rf /var/lib/apt/lists/* \
+  && dpkg --compare-versions "$(dpkg-query -W -f '${Version}' pgbackrest)" ge 2.58
+
+# The package ships a sample /etc/pgbackrest.conf, which pgBackRest reads when /etc/pgbackrest holds
+# no config. Both directories belong to postgres, and so does a new volume mounted on either.
+RUN rm -rf /etc/pgbackrest.conf /etc/pgbackrest /var/lib/pgbackrest \
+  && install -d -o postgres -g postgres -m 750 /etc/pgbackrest /var/lib/pgbackrest
+
+# The backup's state, which the API reads (755), and the weekly restore test's copy of the whole
+# database, which nobody else may (700).
+RUN install -d -o postgres -g postgres -m 755 /var/lib/onebrain-status \
+  && install -d -o postgres -g postgres -m 700 /var/lib/onebrain-scratch
+
+# The mode is set here: a checkout with a strict umask would leave a script postgres cannot read.
+COPY --chmod=755 onebrain-backup onebrain-search-index /usr/local/bin/

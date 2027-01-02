@@ -1,8 +1,8 @@
 // The whole way with real containers: `server up`, a memory saved, the server destroyed, and
 // `server restore` elsewhere from the backup folder and the recovery key alone. The Postgres image is
 // the real one, and the server is this checkout's own code in a plain Node image, with the stand-in for
-// the embedding model. Skipped where there is no Docker, but in CI, and in the public copy of the
-// CLI, which has no server code.
+// the embedding model. Skipped where there is no Docker, but in CI, and where deploy/selfhost is not in
+// the checkout.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -24,14 +24,13 @@ import { restore } from '../src/server/restore.ts';
 import type { Named } from '../src/server/servers.ts';
 import { thisMachine, up } from '../src/server/up.ts';
 
-// On a loaded CI box Docker stalls for minutes at a time. This starts about 90 containers. Half of
-// them took 10 minutes on a box with five times the load it has threads for.
+// On a loaded machine Docker stalls for minutes at a time, and this starts about 90 containers.
 const LIMIT = 1_800_000;
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const selfhost = join(root, 'deploy', 'selfhost');
 const here = existsSync(join(selfhost, 'Dockerfile.postgres'));
 const noDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status !== 0;
-// Its own names: many agents and CI jobs share one Docker, and one may run a real server there.
+// Its own names: other jobs may share this Docker, and a real server may run there.
 const name = `onebrain-restore-${process.env.GITHUB_RUN_ID ?? process.pid}-${randomBytes(4).toString('hex')}`;
 const image = `${name}:test`;
 

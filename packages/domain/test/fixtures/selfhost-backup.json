@@ -1,0 +1,11 @@
+{
+  "lastFullAt": "2026-12-20T02:10:00Z",
+  "lastFullOk": true,
+  "lastWalAt": "2026-12-20T09:00:00Z",
+  "lastTestAt": "2026-12-20T02:30:00Z",
+  "lastTestOk": true,
+  "lastTestSeconds": 1200,
+  "failing": null,
+  "since": null,
+  "searchIndex": null
+}

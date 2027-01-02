@@ -8,11 +8,8 @@ const AT_ONCE = 5;
 export type Found = { data: unknown; print: (out: Pick<Io, 'stdout' | 'stderr'>) => void };
 
 /**
- * Finds each target with `find`, side by side, and prints them in the order asked (DEV-32859). One
- * target prints and fails as the command always did. Several print a heading before each, and
- * start each line on stderr with the target it is about; with `json`, one list instead, each
- * answer (or error) beside its target under `name`. The ones that failed do not stop the others:
- * the exit code is 1, or that of an error that is not the API's answer, which is thrown last.
+ * Finds targets side by side and prints them in order (DEV-32859). Several get headings, stderr
+ * lines prefixed, and with `json` one list. Exit 1 on any failure; a non-API error is thrown last.
  */
 export async function printEach(
   io: Io,

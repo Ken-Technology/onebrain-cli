@@ -1,0 +1,32 @@
+none + installCaptureHooks: "~/.codex/hooks.json" | .codex/hooks.json=19779ab764d1
+none + installContextHooks: {"file":"~/.codex/hooks.json","prompt":true} | .codex/hooks.json=e5a57227cfae
+none + installMessageHooks: "~/.codex/hooks.json" | .codex/hooks.json=fa3f6a0d4a76
+none + removeCaptureHooks: []
+none + installedHook: null
+none + registerStdioMcp: "~/.codex/config.toml" | .codex/config.toml=48e0c34f0b56
+none + mcpUrl: null
+none + everything: ["\"~/.codex/hooks.json\"","{\"file\":\"~/.codex/hooks.json\",\"prompt\":true}","\"~/.codex/hooks.json\"","[\"~/.codex/hooks.json\"]","null","\"~/.codex/config.toml\"","null"] | .codex/config.toml=48e0c34f0b56 | .codex/hooks.json=b140d2ce610e
+theirs + installCaptureHooks: "~/.codex/hooks.json" | .codex/hooks.json=41258ed53913 | .codex/hooks.json.onebrain-backup=dfd834879604
+theirs + installContextHooks: {"file":"~/.codex/hooks.json","prompt":true} | .codex/hooks.json=4fcd79cf8cb3 | .codex/hooks.json.onebrain-backup=dfd834879604
+theirs + installMessageHooks: "~/.codex/hooks.json" | .codex/hooks.json=9faa11298920 | .codex/hooks.json.onebrain-backup=dfd834879604
+theirs + removeCaptureHooks: []
+theirs + installedHook: null
+theirs + registerStdioMcp: "~/.codex/config.toml" | .codex/config.toml=8bf023833a63 | .codex/config.toml.onebrain-backup=8cb2eab46323
+theirs + mcpUrl: "https://one.example/mcp"
+theirs + everything: ["\"~/.codex/hooks.json\"","{\"file\":\"~/.codex/hooks.json\",\"prompt\":true}","\"~/.codex/hooks.json\"","[\"~/.codex/hooks.json\"]","null","\"~/.codex/config.toml\"","null"] | .codex/config.toml=8bf023833a63 | .codex/config.toml.onebrain-backup=8cb2eab46323 | .codex/hooks.json=7c7eb31a43f3 | .codex/hooks.json.onebrain-backup=dfd834879604
+older + installCaptureHooks: "~/.codex/hooks.json" | .codex/hooks.json=72cda10e9ff4 | .codex/hooks.json.onebrain-backup=ee677bcbe74c
+older + installContextHooks: {"file":"~/.codex/hooks.json","prompt":true} | .codex/hooks.json=70144abc25c5 | .codex/hooks.json.onebrain-backup=ee677bcbe74c
+older + installMessageHooks: "~/.codex/hooks.json" | .codex/hooks.json.onebrain-backup=ee677bcbe74c
+older + removeCaptureHooks: ["~/.codex/hooks.json"] | .codex/hooks.json=d4f16d5e1987 | .codex/hooks.json.onebrain-backup=ee677bcbe74c
+older + installedHook: "'/old/node' '/old/cli.js' init hook codex"
+older + registerStdioMcp: "~/.codex/config.toml" | .codex/config.toml=8bf023833a63 | .codex/config.toml.onebrain-backup=8cb2eab46323
+older + mcpUrl: "https://one.example/mcp"
+older + everything: ["\"~/.codex/hooks.json\"","{\"file\":\"~/.codex/hooks.json\",\"prompt\":true}","\"~/.codex/hooks.json\"","[\"~/.codex/hooks.json\"]","null","\"~/.codex/config.toml\"","null"] | .codex/config.toml=8bf023833a63 | .codex/config.toml.onebrain-backup=8cb2eab46323 | .codex/hooks.json=7c7eb31a43f3 | .codex/hooks.json.onebrain-backup=ee677bcbe74c
+odd + installCaptureHooks: "~/.codex/hooks.json" | .codex/hooks.json=3500031b3b8c | .codex/hooks.json.onebrain-backup=6f77832ec4e9
+odd + installContextHooks: {"file":"~/.codex/hooks.json","prompt":true} | .codex/hooks.json=30a8bd88bb7c | .codex/hooks.json.onebrain-backup=6f77832ec4e9
+odd + installMessageHooks: threw Cannot read properties of null (reading 'hooks')
+odd + removeCaptureHooks: []
+odd + installedHook: null
+odd + registerStdioMcp: "~/.codex/config.toml" | .codex/config.toml=48e0c34f0b56 | .codex/config.toml.onebrain-backup=e3b0c44298fc
+odd + mcpUrl: null
+odd + everything: ["\"~/.codex/hooks.json\"","{\"file\":\"~/.codex/hooks.json\",\"prompt\":true}","threw Cannot read properties of null (reading 'hooks')","[\"~/.codex/hooks.json\"]","null","\"~/.codex/config.toml\"","null"] | .codex/config.toml=48e0c34f0b56 | .codex/config.toml.onebrain-backup=e3b0c44298fc | .codex/hooks.json=ead9cb74dfd0 | .codex/hooks.json.onebrain-backup=6f77832ec4e9

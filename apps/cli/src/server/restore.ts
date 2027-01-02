@@ -107,15 +107,11 @@ import {
 } from './up.ts';
 import { type Files, writeServer } from './write.ts';
 
-// `onebrain server restore`: a server from its backups and its recovery key. It is made in places of
-// its own, beside a server that is here, and its last step has this machine run it (servers.ts). So
-// nothing has to be undone when it fails or is cut off: the old server was only stopped, and starts
-// again. `--back` is the same step the other way.
-//
-// A restored Postgres starts a line of its own in the stream of changes, and the next restore follows
-// the newest line. So it sends nothing to the backup before that step: with the line of a restore
-// that failed in there, what the old server wrote after it would be lost to the next. Nor does it
-// come to that step while another server still writes there.
+// `onebrain server restore`: a server from backups and recovery key, made beside the present one;
+// only the last step switches (servers.ts), so a failure undoes nothing and `--back` reverses it. A
+// restored Postgres starts its own line, and the next restore follows the newest, so it sends
+// nothing to the backup before that step (the old server's later writes would be lost), nor gets
+// there while another server still writes.
 
 const FLAGS = {
   dir: { type: 'string' },
@@ -823,9 +819,8 @@ function saveLines(files: string, saved: Saved, lines: Saved['lines']): Saved {
 }
 
 /**
- * Tells the backups of a restored server that it is not in use any more, but the line that it came
- * after. The other server has backups of its own, so nothing else there would say that this one was
- * only tried, and the next restore from there would take it for the newest state.
+ * Tells the backups that a restored server is out of use, by taking up the line it came after again.
+ * Else the next restore would take it for the newest state.
  */
 async function leave(
   files: string,
@@ -859,8 +854,7 @@ async function leave(
 }
 
 /**
- * Has this machine run the server again that it ran before the last restore. It holds what it held
- * when it stopped. The other one stays as it is, so the same command goes to that one again.
+ * Runs the server from before the last restore again; the other stays, so this goes back and forth.
  */
 async function goBack(
   flag: string | undefined,
@@ -922,8 +916,8 @@ async function goBack(
     /** The command that has the part run again beside the server that is here. */
     const partAgain = `${goTo('up', from)}${left?.orchestration ? '' : ' --with orchestration'}`;
     /**
-     * How the part stands after a run that ends here, for a person: its units, and each of its
-     * addresses. Empty when this run changed nothing of it, and only then was nothing changed.
+     * The part's units and addresses after a run that ends here; empty when this run changed
+     * nothing of it.
      */
     const partNow = async (): Promise<string> => {
       const stopped = part.stoppedBy(partAgain);

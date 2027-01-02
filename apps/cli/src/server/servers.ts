@@ -8,16 +8,11 @@ import { readSettings, type Saved, SETTINGS_FILE } from './settings.ts';
 import { DATA_VOLUME, imagesOf, PGVOLUME, PROJECT, RESTORING } from './templates.ts';
 import { servicesOf } from './up.ts';
 
-// Which server this machine runs. The data of each is a folder in one volume, and its files are in a
-// folder of this machine. A restore makes a server beside the one that is here and never touches that
-// one. The file NAMED in the volume says which of them runs. Without it, as on a machine that was never
-// restored, that is the one `up` made: its data is in `pgdata`.
-//
-// A restore starts with a mark in the volume, <name>.next, which holds what NAMED is to say. Its last
-// step moves that file to NAMED. This one rename ends the mark and changes the server, so a restore
-// that is cut off anywhere leaves the old server whole and a place that says it is unfinished. The next
-// run that has the lock renames the mark to <name>.left first. What the run before it may still have
-// under way in Docker then finds no mark, and changes nothing any more.
+// Which server this machine runs. Each server's data is a folder in one volume; a restore makes one
+// beside the present one. The volume file NAMED says which runs (without it: `pgdata`, made by
+// `up`). A restore writes <name>.next and as its last step renames it to NAMED, one atomic switch,
+// so a cut-off leaves the old server whole. The next lock holder renames the mark to <name>.left
+// first, so leftovers of the earlier run change nothing.
 
 const NAMED = 'server.json';
 /** The mark of `restore --back`. It makes no place, so nothing of it is ever left. */
@@ -90,8 +85,8 @@ export const switchTo = (run: Run, image: string, name: string) =>
   inVolume(run, image, `mv "$1.next" ${NAMED}\nsync .`, name);
 
 /**
- * Removes what unfinished restores left: only a place that carries the mark, and the mark last. Answers
- * why it could not remove one, such as the files of another user. That one keeps its mark.
+ * Removes unfinished restores: only marked places, the mark last. Answers why one could not be
+ * removed (it keeps its mark).
  */
 export async function removeLeft(run: Run, image: string, left: Place[]): Promise<string[]> {
   const problems: string[] = [];
@@ -175,8 +170,8 @@ export const removal = (image: string, data: string) =>
   `docker run --rm --network none --entrypoint rm --volume ${DATA_VOLUME}:/data ${image} -rf /data/${data}`;
 
 /**
- * The databases of servers that no command goes to any more, each with its size and what removes it,
- * for a person to read. '' when there is none. `used` are the ones that NAMED says, or will say.
+ * Databases no command goes to, with size and removal command; '' when none. `used`: what NAMED
+ * says or will.
  */
 export async function olderData(run: Run, image: string, used: string[]): Promise<string> {
   const script = `for one in */; do
@@ -224,10 +219,7 @@ async function imageNear(run: Run, dir: string, label: string): Promise<string |
   return images[0] ?? null;
 }
 
-/**
- * What this machine holds. `given` is the folder of a command, which only helps to look. `alone` is for
- * a run that has the lock: no run before it changes the server after this.
- */
+/** What this machine holds. `given` only helps to look. `alone`: the caller holds the lock. */
 export async function lookHere(
   run: Run,
   given: string,

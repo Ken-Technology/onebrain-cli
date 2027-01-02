@@ -23,7 +23,7 @@ export default {
     'Only memories close enough to the prompt, none flagged untrusted; a new or imported one not',
     'confirmed yet comes last, marked (new, not confirmed). RECALL_MIN_CONFIDENCE, when set, is the',
     'lowest confidence shown. A prompt with no subject of its own (a slash command, "yes", "undo that")',
-    'asks nothing. --hook <client> reads the prompt from the hook input on stdin (onebrain init',
+    'asks nothing. --hook <client> reads the prompt from the hook input on stdin (onebrain connect',
     'writes it). It gives up after 1.5 seconds and prints nothing on any error, so it never holds',
     'up a prompt.',
   ].join('\n'),

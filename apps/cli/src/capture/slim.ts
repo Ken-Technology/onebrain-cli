@@ -1,16 +1,9 @@
 /**
- * Leaves out of a session's transcript what the server never reads, so an upload is small.
- *
- * The rule for every client: what the server reads of the slimmed lines is what it reads of the
- * whole ones. Kept is what a person, an agent or the assistant wrote, each tool call and the text
- * of each tool's output. That text is never cut here: the server cuts it, and says by how much.
- * Left out are the client's own records (hook output, listings, instruction files, copies of each
- * request, reasoning), images, and any field of a kept record that is not read and not small.
- *
- * Each line is slimmed by itself, so the lines of a tail are the ones the whole session gives.
- * That is why some lines the server does not read stay, cut to their ids. The server puts a
- * marker where One Brain's own answers were, and finds them by the ids of the calls they answer,
- * in every record. One line alone does not show whose call it answers.
+ * Leaves out of a transcript what the server never reads; what it reads of the slimmed lines is
+ * what it reads of the whole ones. Kept: what a person, agent or assistant wrote, tool calls and
+ * output text (the server cuts that). Out: the client's own records, images, unread large fields.
+ * Each line is slimmed by itself. Some unread lines stay cut to their ids: the server marks where
+ * One Brain's own answers were and finds them by call id.
  */
 
 type Json = Record<string, unknown>;
@@ -37,9 +30,8 @@ const MCP_NAME =
 const CLI_READ =
   /(?:^|[\s;&|()`'"/])(?:onebrain|@useonebrain\/cli\/dist\/index\.js|@useonebrain\/cli(?:@[\w.-]+)?|apps\/cli\/src\/index\.ts)(?:\s+--workspace(?:=|\s+)\S+)*\s+(?:search|read|review|skills|digest|context|recall|message|agents)(?=$|[\s;&|()`'"])/;
 /**
- * A message of One Brain that the server reads where it was received: a person's, from the message
- * board, and one of a sub-agent inside a session. READ_HERE in own-recall.ts, with `<` as it is and
- * as Codex writes what its stop hook goes on with.
+ * A message of One Brain the server reads where received (from the message board, or to a
+ * sub-agent). READ_HERE in own-recall.ts, with `<` plain and as Codex writes it.
  */
 const READ_HERE =
   /(?:<|&lt;)onebrain-message from="(?:[^"]* \((?:your user|a person on your user's team)\)|[a-z2-9]{4,6}\.\d+ \([^"]*\))"/;
@@ -93,10 +85,7 @@ function callOf(at: Json): 'own' | 'other' | null {
   return MCP_NAME.test(name) || CLI_READ.test(commandOf(input)) ? 'own' : 'other';
 }
 
-/**
- * What ties One Brain's answers to its calls in a value that is not read, `depth` levels into its
- * record: its own calls, whole, and the ids of the calls answered. Undefined when there is none.
- */
+/** One Brain's own calls, whole, and the ids of calls answered, `depth` levels into a record. */
 function ties(value: unknown, depth: number): unknown {
   if (depth > DEPTH || typeof value !== 'object' || value === null) return undefined;
   if (Array.isArray(value)) {
@@ -364,9 +353,8 @@ function messageEnds(bytes: Buffer): number[] {
 }
 
 /**
- * The lines of a transcript without what the server never reads, in the same order. `client`:
- * `claude-code`, `codex` or `gemini`; any other client's bytes come back as they are, and so does
- * a line this does not understand. Empty when nothing in it is read. Never throws.
+ * `client`: claude-code, codex or gemini; others and lines not understood come back as they are.
+ * Never throws.
  */
 export function slim(client: string, bytes: Uint8Array): Uint8Array {
   const format = FORMATS.get(client);
@@ -398,9 +386,8 @@ function callsAndAnswers(client: string, record: Json): { calls: unknown[]; answ
 }
 
 /**
- * How much of the lines in `bytes` one part may hold, so that no tool call in it has its answer after
- * it. `waits`: the first line calls a tool, and only its answer lets a part end after it. `end` is
- * then where a part ends that waits no longer for that one.
+ * How much of `bytes` one part may hold so no tool call's answer comes after it. `waits`: the first
+ * line calls a tool and only its answer lets a part end after it; `end` is where it ends otherwise.
  */
 export function partEnd(client: string, bytes: Uint8Array): { end: number; waits: boolean } {
   const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);

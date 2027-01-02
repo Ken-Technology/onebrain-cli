@@ -1,0 +1,62 @@
+-- The vectors of file chunks, by node, inside the index (DEV-33592). The check "a file in this
+-- folder already says this" (filesThatSay, packages/domain/src/memories/precision.ts) compares
+-- statements with every file chunk of their folder, once for each session window of the loop and
+-- once for each save. chunk_embeddings_node_idx found the rows, but a vector is stored outside its
+-- row, so each one cost about four more pages: 15,098 pages a call in a folder of 3,405 file
+-- chunks, and 2,954 from this index, which Postgres reads alone (an index-only scan). That is 80%
+-- fewer at about 11 chunks a file. Each file is looked up by itself, so files of one chunk save
+-- less: 49%, 12,198 pages and 6,200 for 1,500 of them.
+--
+-- A search reads its file vectors here too when it finds no memories through the nodes (narrowed,
+-- packages/domain/src/search/query.ts): for files or skills alone, with a time range, or with a tag
+-- or a sensitivity. In a folder of up to 20,000 file chunks that is cheaper; "What it costs" has the
+-- case that is dearer.
+--
+-- Every column is there because the check cannot do without it: the three keys find the vectors,
+-- chunk_id is what it returns, embedding is what it compares, and owner_principal_id is read by the
+-- policy of onebrain_app (32-access-fast.sql). With one of them missing Postgres reads each row,
+-- and its vector outside it, as before. file_chunk is not there: the index holds only rows where it
+-- is true, so Postgres does not check it again. known-in-file-plan.test.ts holds the plan.
+--
+-- What it costs: 266 MB at 67,000 file chunks (two vectors fit a page), and 3.6 to 5.2 KB more WAL
+-- for each new file chunk. A memory's vector is not in it and costs what it did. A btree entry
+-- holds at most 2,704 bytes, so a file chunk whose model id is over about 570 characters is
+-- refused; a model's name is at most 200 (MODEL_NAME, embeddings/settings.ts).
+--
+-- And one count is dearer. A search that keeps over 20,000 file chunks counts them first and gives
+-- up (exactly, search/query.ts), and that count reads more pages here, with a folder, a scope or
+-- neither. How much more depends on the workspace. Files alone, on a small test table (66,926 file chunks,
+-- 140,000 memories):
+--   one folder of 30,069 file chunks                              8,915 before, 17,350 now
+--   a scope of 20 folders with over 20,000                        9,738 before, 18,627 now
+--   no folder                                                    10,834 before, 19,688 now
+-- And on a table of 2 million vectors in many workspaces, no folder, the list of files the caller
+-- reads included:
+--   files alone                                                  33,728 before, 38,573 now
+--   all kinds, with "today" in the question                      33,728 before, 38,573 now
+--   all kinds, with "last week" in it                            34,202 before, 38,573 now
+--   a common tag                                                 29,919 before, 38,087 now
+-- "yesterday", "last month" and "since March" give a time range as "today" does.
+--
+-- This folder runs inside one transaction, so the index cannot be built concurrently here, and "if
+-- not exists" makes every later run a no-op. onebrain_deploy.index refuses to build it on a table
+-- of over 100,000 rows. There, run this first with the admin connection, then deploy. Reads and
+-- writes go on while it builds, but it waits for every older open transaction, so not during a
+-- backup:
+--   create index concurrently if not exists chunk_embeddings_file_read_idx on chunk_embeddings
+--     (workspace_id, node_id, model_id)
+--     include (chunk_id, owner_principal_id, embedding) where file_chunk;
+-- Then check that it is valid, whatever the command said. A build that fails or is cancelled leaves
+-- an invalid index, and over one the same command says CREATE INDEX and builds nothing:
+--   select indisvalid from pg_index where indexrelid = 'chunk_embeddings_file_read_idx'::regclass;
+-- When that is false, drop it (drop index concurrently chunk_embeddings_file_read_idx;) and build
+-- again. The planner ignores an invalid index, file writes may still add to it, and
+-- onebrain_deploy.index refuses it.
+--
+-- To take the index away, deploy without this file first and then drop it by hand. The other way
+-- round, the next deploy that still has this file and changes any file of this folder stops here.
+select onebrain_deploy.index($ddl$
+create index if not exists chunk_embeddings_file_read_idx on chunk_embeddings
+  (workspace_id, node_id, model_id)
+  include (chunk_id, owner_principal_id, embedding) where file_chunk
+$ddl$);
